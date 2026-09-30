@@ -80,7 +80,8 @@ function main() {
   console.log(`Publishing ${spec} from the verified tarball`);
   runNpm(["publish", options.tarball, "--access", "public"], { inherit: true });
 
-  for (let attempt = 1; attempt <= 20; attempt += 1) {
+  const deadline = Date.now() + 5 * 60_000;
+  while (true) {
     const visible = publishedIntegrity(spec);
     const visibility = comparePublishedIntegrity(visible, options.integrity);
     if (visibility === "matching") {
@@ -92,9 +93,13 @@ function main() {
         `${spec} became visible with integrity ${visible}, not ${options.integrity}`,
       );
     }
-    if (attempt < 20) sleep(3_000);
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) break;
+    sleep(Math.min(3_000, remaining));
   }
-  throw new Error(`${spec} was not visible on npm after 60 seconds`);
+  throw new Error(
+    `${spec} was not visible on npm within 5 minutes; rerun the release workflow to verify publication`,
+  );
 }
 
 const isMain =
