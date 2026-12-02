@@ -203,6 +203,67 @@ test("a hidden float paragraph survives refresh()", async ({ page }) => {
   expect(await read()).toEqual(before);
 });
 
+test("applyLayoutOptions() re-lays out a float paragraph without restoring it", async ({
+  page,
+}) => {
+  await page.evaluate(async () => {
+    const style = document.createElement("style");
+    style.textContent = `
+      #options-float { width: 340px; margin: 0; font: 17px/24px Georgia, serif; text-align: justify; }
+      #options-float > .marker { float: left; width: 76px; height: 72px; margin-right: 8px; }
+    `;
+    document.head.append(style);
+    const p = document.createElement("p");
+    p.id = "options-float";
+    p.innerHTML = `<span class="marker"></span>Among the numerous advantages promised by a well constructed Union, none deserves to be more accurately developed than its tendency to break and control the violence of faction. The careful setting of every line makes the relationship visible.`;
+    document.getElementById("host")!.replaceChildren(p);
+    window.__justif.controller = window.__justif.justify([p]);
+    await window.__justif.controller.ready;
+  });
+  await waitForQuiescence(page, "#options-float");
+  const read = () =>
+    page.evaluate(() => {
+      const p = document.getElementById("options-float")!;
+      const left = p.getBoundingClientRect().left;
+      return {
+        enhanced: p.hasAttribute("data-justif"),
+        lines: window.__justifLines(p).lines.map((line) => line.texts.join(" ")),
+        intruded: [...p.querySelectorAll<HTMLElement>(":scope > .justif-seg")].filter(
+          (el) => el.getBoundingClientRect().left > left + 20,
+        ).length,
+      };
+    });
+  const before = await read();
+  expect(before.enhanced).toBe(true);
+  expect(before.intruded).toBeGreaterThanOrEqual(2);
+
+  const kept = await page.evaluate(async () => {
+    const p = document.getElementById("options-float")!;
+    const clone = p.querySelector(".marker");
+    let restored = false;
+    // The rendered clone leaving the paragraph means it went back to the
+    // author's DOM on the way.
+    const watch = new MutationObserver((records) => {
+      for (const record of records) {
+        if ([...record.removedNodes].includes(clone!)) restored = true;
+      }
+    });
+    watch.observe(p, { childList: true });
+    // A wider tracking budget moves this paragraph's breaks.
+    window.__justif.controller!.applyLayoutOptions({ tracking: { max: 0.1, shrink: 0.1 } });
+    await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+    watch.disconnect();
+    return { restored, same: p.querySelector(".marker") === clone };
+  });
+  await waitForQuiescence(page, "#options-float");
+  const after = await read();
+  expect(kept).toEqual({ restored: false, same: true });
+  // A real re-layout, still beside the float.
+  expect(after.lines).not.toEqual(before.lines);
+  expect(after.enhanced).toBe(true);
+  expect(after.intruded).toBeGreaterThanOrEqual(2);
+});
+
 test("under a strict CSP the author's inline declarations come back live", async ({ page }) => {
   // fixture-csp.html refuses inline style attributes: setAttribute("style")
   // changes the attribute's text there but not the declarations in force, so

@@ -701,7 +701,10 @@ export function justify(
       expansion = resolved.expansion;
       spacing = resolved.spacing;
       protrusionCtx = resolved.protrusionCtx;
-      floats.refreshNativeIntrusions();
+      // Float geometry on record stands: it is the author's CSS that sizes a
+      // float, never these options, and re-reading it natively would restore
+      // every float paragraph first (a fresh clone, a lost selection) for an
+      // answer that cannot have changed. refresh() is the path that re-reads.
       remeasureAll(true, false);
     },
     destroy() {
