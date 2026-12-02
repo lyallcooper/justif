@@ -23,9 +23,21 @@ import {
 } from "./types.js";
 
 const SOFT_HYPHEN = "\u00AD";
-/** Letters-only word core eligible for pattern hyphenation. */
-const WORD_CORE = /^(\P{L}*)(\p{L}+)(\P{L}*)$/u;
+/**
+ * Word core eligible for pattern hyphenation: letters, optionally joined by
+ * apostrophes into parts (French and Italian elision, "l\u2019organisation",
+ * "dell'amministrazione"; English possessives and contractions). Each part
+ * long enough is hyphenated on its own; no break is ever offered at the
+ * apostrophe itself.
+ */
+const WORD_CORE = /^(\P{L}*)(\p{L}+(?:['\u2019]\p{L}+)*)(\P{L}*)$/u;
 const MIN_HYPHENATION_LENGTH = 5;
+
+/** U+0027 APOSTROPHE or U+2019 RIGHT SINGLE QUOTATION MARK, the two
+ * characters an elision is written with. */
+function isApostrophe(code: number): boolean {
+  return code === 0x27 || code === 0x2019;
+}
 
 /**
  * Dash characters a line may break AFTER: hyphen-minus, U+2010 HYPHEN, en
@@ -817,28 +829,39 @@ export function buildItems(
         const prefix = m[1]!;
         const core = m[2]!;
         const suffix = m[3]!;
-        const parts = opts.hyphenate(core.toLowerCase());
-        // The offsets come from the lowercased core; reject output whose
-        // total length differs (length-changing case mappings, e.g. İ→i̇,
-        // would misalign every subsequent break point). Empty parts are
-        // skipped in place rather than filtered into a new array: they move
-        // neither the offsets nor the length total.
-        let nonEmpty = 0;
-        let joined = 0;
-        for (const part of parts) {
-          if (part.length > 0) nonEmpty++;
-          joined += part.length;
-        }
-        if (nonEmpty > 1 && joined === core.length) {
-          // Slice the original (cased) core at the hyphenator's offsets.
-          const first = pieceCount;
-          let off = 0;
-          for (const part of parts) {
-            if (part.length > 0) {
-              pieceText[pieceCount++] = core.slice(off, off + part.length);
+        const first = pieceCount;
+        // Start of the core text not yet emitted as a fragment.
+        let from = 0;
+        for (let partStart = 0; partStart < core.length; ) {
+          let partEnd = partStart;
+          while (partEnd < core.length && !isApostrophe(core.charCodeAt(partEnd))) partEnd++;
+          if (partEnd - partStart >= MIN_HYPHENATION_LENGTH) {
+            const part =
+              partStart === 0 && partEnd === core.length ? core : core.slice(partStart, partEnd);
+            const syllables = opts.hyphenate(part.toLowerCase());
+            // The offsets come from the lowercased part; reject output whose
+            // total length differs (length-changing case mappings, e.g.
+            // İ→i̇, would misalign every subsequent break point). Empty
+            // syllables are skipped in place rather than filtered into a new
+            // array: they move neither the offsets nor the length total.
+            let joined = 0;
+            for (const syllable of syllables) joined += syllable.length;
+            if (joined === part.length) {
+              // Slice the original (cased) core at the hyphenator's offsets.
+              let off = partStart;
+              for (const syllable of syllables) {
+                off += syllable.length;
+                if (syllable.length > 0 && off < partEnd) {
+                  pieceText[pieceCount++] = core.slice(from, off);
+                  from = off;
+                }
+              }
             }
-            off += part.length;
           }
+          partStart = partEnd + 1;
+        }
+        if (pieceCount > first) {
+          pieceText[pieceCount++] = core.slice(from);
           if (prefix.length > 0) pieceText[first] = prefix + pieceText[first]!;
           if (suffix.length > 0) {
             pieceText[pieceCount - 1] = pieceText[pieceCount - 1]! + suffix;

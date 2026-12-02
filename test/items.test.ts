@@ -9,6 +9,10 @@ import {
   ItemType,
 } from "../src/core/types.js";
 import { hangingPunctuation, latinProtrusion } from "../src/core/protrusion.js";
+import { hyphenateCa } from "../src/hyphenation/ca.js";
+import { hyphenateEnUS } from "../src/hyphenation/en-us.js";
+import { hyphenateFr } from "../src/hyphenation/fr.js";
+import { hyphenateIt } from "../src/hyphenation/it.js";
 import { charWidth, kernedMeasure, mockMeasure, mockRun } from "./helpers/mock.js";
 
 function build(text: string, opts: Partial<BuildOptions> = {}) {
@@ -407,6 +411,44 @@ describe("buildItems", () => {
     const pen = para.items[1]!;
     if (pen.type !== ItemType.Penalty) throw new Error("expected penalty");
     expect(pen.hyphen).toBe(true); // masked in pass 1
+  });
+
+  describe("words joined by an apostrophe", () => {
+    const fragments = (text: string, hyphenate: (w: string) => readonly string[]) =>
+      build(text, { hyphenate })
+        .items.filter((it) => it.type === ItemType.Box)
+        .map((it) => (it as Extract<Item, { type: typeof ItemType.Box }>).text);
+
+    it.each([
+      ["l\u2019organisation", hyphenateFr, ["l\u2019or", "ga", "ni", "sa", "tion"]],
+      ["L'organisation", hyphenateFr, ["L'or", "ga", "ni", "sa", "tion"]],
+      ["dell'amministrazione", hyphenateIt, ["dell'am", "mi", "ni", "stra", "zio", "ne"]],
+      ["l\u2019administració", hyphenateCa, ["l\u2019ad", "mi", "nis", "tra", "ció"]],
+      ["«\u00A0l\u2019organisation\u00A0»", hyphenateFr, ["«\u00A0l\u2019or", "ga", "ni", "sa", "tion\u00A0»"]],
+      // Both sides, when the part before the apostrophe is long enough.
+      ["quelqu\u2019organisation", hyphenateFr, ["quel", "qu\u2019or", "ga", "ni", "sa", "tion"]],
+    ])("hyphenates %s after the elision, never at it", (text, hyphenate, expected) => {
+      expect(fragments(text, hyphenate)).toEqual(expected);
+    });
+
+    it("hands the hyphenator each part on its own", () => {
+      const calls: string[] = [];
+      build("Quelqu\u2019Organisation dell'amministrazione", {
+        hyphenate: (w) => {
+          calls.push(w);
+          return [w];
+        },
+      });
+      expect(calls).toEqual(["quelqu", "organisation", "amministrazione"]);
+    });
+
+    it("leaves English possessives and contractions with ordinary breaks only", () => {
+      expect(fragments("typography\u2019s", hyphenateEnUS)).toEqual(["ty", "pog", "ra", "phy\u2019s"]);
+      expect(fragments("typography's", hyphenateEnUS)).toEqual(["ty", "pog", "ra", "phy's"]);
+      for (const word of ["don\u2019t", "shouldn\u2019t", "couldn't", "o\u2019clock", "rock\u2019n\u2019roll"]) {
+        expect(fragments(word, hyphenateEnUS)).toEqual([word]);
+      }
+    });
   });
 
   it("does not hyphenate short words", () => {
