@@ -37,12 +37,13 @@
  * Controllers are exposed at `window.justif.controllers` (with `justify`
  * and `unjustify`) as an escape hatch for debugging or teardown, and
  * `window.justif.booted` settles once every group's fonts settled and its
- * layout converged. FULL teardown must await `booted` first: language
- * groups whose patterns load on demand may not have pushed their final
- * controller yet (tearing down an interim-committed group by any route —
- * destroy(), unjustify(), a manual restore — cancels its pending
- * upgrade, but a group that committed no interim has nothing to tear
- * down until its pattern module lands).
+ * layout converged. `window.justif.destroy()` is the complete teardown, at
+ * any time. A teardown through the controllers instead must await `booted`
+ * first: language groups whose patterns load on demand may not have pushed
+ * their final controller yet (tearing down an interim-committed group by
+ * any route — destroy(), unjustify(), a manual restore — cancels its
+ * pending upgrade, but a group that committed no interim has nothing to
+ * tear down until its pattern module lands).
  */
 import { justify, unjustify } from "./index.js";
 import type { LayoutOptions } from "./options.js";
@@ -97,6 +98,14 @@ declare global {
        * changes periodically it would never settle.
        */
       reconfigure: () => Promise<void>;
+      /**
+       * Stop the drop-in for good: destroy every controller, stop watching the
+       * CSS (removing the watcher's listeners, stylesheets, and attributes),
+       * cancel a pattern module still in flight, and settle `booted`. Callable
+       * at any time, before the boot included; later calls, and later
+       * `reconfigure()` calls, do nothing. `controllers` is left empty.
+       */
+      destroy: () => void;
     };
   }
 }
@@ -141,6 +150,10 @@ const booted = new Promise<void>((resolve) => {
 /** Set by the boot; absent until then, which is what makes `reconfigure()`
  * a no-op rather than a wait on a boot that may never be asked for. */
 let reconfigureImpl: (() => Promise<void>) | null = null;
+/** Set by `window.justif.destroy()`: nothing may start or reconcile after it. */
+let stopped = false;
+/** Set by the boot: undoes everything it started. */
+let teardown: (() => void) | null = null;
 
 const STYLESHEET_LINK = 'link[rel~="stylesheet" i][href]:not([rel~="alternate" i])';
 
@@ -199,6 +212,7 @@ function pendingStylesheets(): Promise<void> | undefined {
 async function boot(): Promise<void> {
   const styles = pendingStylesheets();
   if (styles) await styles;
+  if (stopped) return;
   // document.currentScript is null inside module scripts, so configuration
   // is looked up by attribute on whichever script tag carries it.
   const selector =
@@ -246,14 +260,23 @@ async function boot(): Promise<void> {
    * baseline, manages it no longer, and did not decline it in between. Neither
    * a paragraph that was declined all along nor a group still waiting for its
    * patterns (no controller, so an empty baseline) can read as torn down.
+   *
+   * A released paragraph also leaves its group's membership, which is what
+   * lets that group keep its controller at the next reconciliation instead of
+   * reading as regrouped and being rebuilt around the paragraphs left.
    */
   const noteReleases = (): void => {
     for (const entry of entries) {
       if (entry.controller === null) continue;
       const now = new Set<Element>(entry.controller.managed);
+      let lost = false;
       for (const el of entry.managed) {
-        if (!now.has(el) && !declined.has(el)) released.add(el);
+        if (now.has(el) || declined.has(el)) continue;
+        released.add(el);
+        watcher?.disarm(el as HTMLElement);
+        lost = true;
       }
+      if (lost) entry.els = entry.els.filter((el) => !released.has(el));
       for (const el of now) declined.delete(el);
       entry.managed = now;
     }
@@ -272,9 +295,17 @@ async function boot(): Promise<void> {
     // Every controller is offered the whole set; each keeps only its own.
     rescan: (targets) => {
       for (const entry of entries) entry.controller?.rescan(targets);
+      noteReleases();
     },
     debug,
   });
+  teardown = (): void => {
+    watcher?.destroy();
+    for (const entry of entries) entry.controller?.destroy();
+    // Empty, so a pattern module still in flight finds its entry superseded
+    // and starts nothing.
+    entries = [];
+  };
 
   /**
    * Scan the page into (language, configuration) groups. Paragraphs configured
@@ -403,8 +434,10 @@ async function boot(): Promise<void> {
       // host, say. The interim (spacing-only) IS the final rendering then, so
       // replacing it would rewrite identical output.
       if (loaded === undefined && interim !== null) return;
+      // Part of the interim torn down: only the rest is replaced.
+      noteReleases();
       interim?.destroy();
-      entry.controller = justify(els, { ...entry.options, hyphenate: loaded, onSkip });
+      entry.controller = justify(entry.els, { ...entry.options, hyphenate: loaded, onSkip });
       entry.managed = new Set(entry.controller.managed);
       syncControllers();
     });
@@ -419,7 +452,18 @@ async function boot(): Promise<void> {
    * recalculating — not a re-layout. Under-firing is the only real failure.
    */
   const reconcile = (): void => {
+    if (stopped) return;
+    // Whatever called: the watcher, reconfigure(), or anything later. A
+    // teardown from outside has to be on record before the page is re-read,
+    // or the scan below would adopt its paragraphs again.
+    noteReleases();
     const target = collectGroups();
+    // Paragraphs that left every group (no longer matched by the selector,
+    // removed from the page) are no longer the watcher's business either.
+    const collected = new Set(target.flatMap((group) => group.els));
+    for (const entry of entries) {
+      for (const el of entry.els) if (!collected.has(el)) watcher?.disarm(el);
+    }
     const unmatched = new Map(target.map((group) => [group.key, group]));
     const kept: Entry[] = [];
     const orphaned: Entry[] = [];
@@ -481,9 +525,6 @@ async function boot(): Promise<void> {
     .then(() => Promise.allSettled(controllers.map((c) => c.ready)))
     .then(resolveBooted);
   reconfigureImpl = (): Promise<void> => {
-    // Record teardowns from outside before re-reading, so the reconciliation
-    // below does not re-adopt them.
-    noteReleases();
     watcher?.cancelPendingReconcile();
     reconcile();
     return Promise.allSettled(controllers.map((c) => c.ready)).then(() => undefined);
@@ -505,6 +546,14 @@ window.justif = {
   controllers,
   booted,
   reconfigure: () => reconfigureImpl?.() ?? Promise.resolve(),
+  destroy: () => {
+    if (stopped) return;
+    stopped = true;
+    reconfigureImpl = null;
+    teardown?.();
+    controllers.length = 0;
+    resolveBooted();
+  },
 };
 
 /**

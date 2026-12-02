@@ -156,3 +156,161 @@ test("reconfigure() while a pattern module loads does not drop that language", a
   expect(languages).toEqual([["de"], ["en"]]);
   await expect(page.locator("#de .justif-hyphen")).not.toHaveCount(0);
 });
+
+const TWO_PARAGRAPHS = `${COLUMN_STYLE}
+  <p id="p1">${PROSE}</p>
+  <p id="p2">${PROSE}</p>
+  <script type="module" src="/dist/auto.js"></script>`;
+
+async function bootLive(page: Page): Promise<void> {
+  await page.waitForFunction(() => window.justif !== undefined);
+  await page.evaluate(() => window.justif!.booted);
+  const live = await page.evaluate(
+    () =>
+      typeof CSS.registerProperty === "function" &&
+      CSS.supports("transition-behavior", "allow-discrete"),
+  );
+  test.skip(!live, "engine lacks @property or allow-discrete: no watcher to drive");
+}
+
+/** Change p2's configuration through the cascade alone and let the watcher
+ * answer: its reconciliation runs two frames after the transition starts. */
+async function reconfigureP2ByCss(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    document.getElementById("p2")!.style.setProperty("--justif-tracking", "none");
+    for (let i = 0; i < 6; i++) await new Promise(requestAnimationFrame);
+  });
+}
+
+test("a paragraph unjustified by hand stays torn down through a CSS change", async ({ page }) => {
+  await open(page, TWO_PARAGRAPHS);
+  await bootLive(page);
+  await page.evaluate(() => window.justif!.unjustify([document.getElementById("p1")!]));
+  await reconfigureP2ByCss(page);
+  const state = await page.evaluate(() => ({
+    p1: document.getElementById("p1")!.hasAttribute("data-justif"),
+    p2: document.getElementById("p2")!.hasAttribute("data-justif"),
+    p1Watched: document.getElementById("p1")!.hasAttribute("data-justif-watch"),
+    managed: window.justif!.controllers.flatMap((c) => c.managed.map((p) => p.id)),
+  }));
+  expect(state).toEqual({ p1: false, p2: true, p1Watched: false, managed: ["p2"] });
+});
+
+test("the documented teardown loop survives a later CSS change", async ({ page }) => {
+  await open(page, TWO_PARAGRAPHS);
+  await bootLive(page);
+  await page.evaluate(() => {
+    for (const controller of window.justif!.controllers) controller.destroy();
+  });
+  await reconfigureP2ByCss(page);
+  const state = await page.evaluate(() => ({
+    enhanced: document.querySelectorAll("[data-justif]").length,
+    watched: document.querySelectorAll("[data-justif-watch]").length,
+    controllers: window.justif!.controllers.length,
+  }));
+  expect(state).toEqual({ enhanced: 0, watched: 0, controllers: 0 });
+});
+
+test("a paragraph torn down before its patterns land stays torn down", async ({ page }) => {
+  await page.route("**/dist/hyphenate/de.js", async (route) => {
+    await new Promise((r) => setTimeout(r, 400));
+    await route.continue();
+  });
+  // Unpainted at boot, so the German group commits an interim layout that the
+  // teardown below can reach before the patterns arrive.
+  await page.addInitScript(() => {
+    new MutationObserver((_, observer) => {
+      if (document.documentElement === null) return;
+      observer.disconnect();
+      const style = document.createElement("style");
+      style.textContent = "body { visibility: hidden; }";
+      document.documentElement.append(style);
+    }).observe(document, { childList: true });
+  });
+  await open(
+    page,
+    `<html lang="de">${COLUMN_STYLE}
+    <p id="de1">${DE_PROSE}</p>
+    <p id="de2">${DE_PROSE}</p>
+    <script type="module" src="/dist/auto.js"></script>`,
+  );
+  await page.waitForFunction(() => window.justif !== undefined);
+  const state = await page.evaluate(async () => {
+    const de1 = document.getElementById("de1")!;
+    const interim = de1.hasAttribute("data-justif");
+    window.justif!.unjustify([de1]);
+    await window.justif!.booted;
+    return {
+      interim,
+      de1: de1.hasAttribute("data-justif"),
+      de2Hyphens: document.querySelectorAll("#de2 .justif-hyphen").length > 0,
+    };
+  });
+  expect(state).toEqual({ interim: true, de1: false, de2Hyphens: true });
+});
+
+/** Whatever the watcher installed: its rule, its registrations, its marks. */
+function watcherArtifacts(page: Page) {
+  return page.evaluate(() => ({
+    watched: document.querySelectorAll("[data-justif-watch]").length,
+    sheets: [...document.adoptedStyleSheets, ...[...document.styleSheets]].filter((sheet) => {
+      try {
+        return [...sheet.cssRules].some(
+          (rule) =>
+            rule.cssText.includes("data-justif-watch") || rule.cssText.startsWith("@property"),
+        );
+      } catch {
+        return false;
+      }
+    }).length,
+  }));
+}
+
+test("window.justif.destroy() stops the drop-in for good", async ({ page }) => {
+  await open(page, TWO_PARAGRAPHS);
+  await bootLive(page);
+  expect(await watcherArtifacts(page)).toEqual({ watched: 2, sheets: 2 });
+  const after = await page.evaluate(async () => {
+    const before = document.getElementById("p1")!.textContent;
+    window.justif!.destroy();
+    window.justif!.destroy();
+    document.documentElement.style.setProperty("--justif-tracking", "none");
+    await window.justif!.reconfigure();
+    for (let i = 0; i < 6; i++) await new Promise(requestAnimationFrame);
+    return {
+      enhanced: document.querySelectorAll("[data-justif]").length,
+      controllers: window.justif!.controllers.length,
+      textRestored: document.getElementById("p1")!.textContent === before,
+    };
+  });
+  expect(after).toEqual({ enhanced: 0, controllers: 0, textRestored: true });
+  expect(await watcherArtifacts(page)).toEqual({ watched: 0, sheets: 0 });
+});
+
+test("window.justif.destroy() during a pattern load settles booted with nothing enhanced", async ({
+  page,
+}) => {
+  await page.route("**/dist/hyphenate/de.js", async (route) => {
+    await new Promise((r) => setTimeout(r, 400));
+    await route.continue();
+  });
+  await open(
+    page,
+    `<html lang="en">${COLUMN_STYLE}
+    <p id="en">${PROSE}</p>
+    <p id="de" lang="de">${DE_PROSE}</p>
+    <script type="module" src="/dist/auto.js"></script>`,
+  );
+  await page.waitForFunction(() => window.justif !== undefined);
+  const state = await page.evaluate(async () => {
+    window.justif!.destroy();
+    await window.justif!.booted;
+    // Past the pattern arrival, which must not start anything either.
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    return {
+      enhanced: document.querySelectorAll("[data-justif]").length,
+      controllers: window.justif!.controllers.length,
+    };
+  });
+  expect(state).toEqual({ enhanced: 0, controllers: 0 });
+});

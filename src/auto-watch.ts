@@ -44,9 +44,14 @@ export interface Watcher {
    * transition introduced after boot.
    */
   arm(el: HTMLElement, style: CSSStyleDeclaration): void;
+  /** Stop watching one paragraph, for one the loader no longer manages. */
+  disarm(el: HTMLElement): void;
   /** Drop a reconciliation queued but not yet run, for a caller about to do
    * that work itself. */
   cancelPendingReconcile(): void;
+  /** Remove everything this installed — listeners, stylesheets, property
+   * registrations, marks — and drop any pass still queued. */
+  destroy(): void;
 }
 
 const KNOWN_PROPERTIES = new Set<string>(CSS_PROPERTIES);
@@ -143,19 +148,22 @@ function liveUpdatesSupported(): boolean {
 
 /** Install `cssText` at a root, preferring a constructable sheet: it also works
  * under a strict Content-Security-Policy, where an inline `<style>` is blocked
- * by `style-src` without 'unsafe-inline'. */
-function adopt(root: Document | ShadowRoot, cssText: string): void {
+ * by `style-src` without 'unsafe-inline'. Returns the uninstall. */
+function adopt(root: Document | ShadowRoot, cssText: string): () => void {
   try {
     const sheet = new CSSStyleSheet();
     sheet.replaceSync(cssText);
     root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
-    return;
+    return () => {
+      root.adoptedStyleSheets = root.adoptedStyleSheets.filter((s) => s !== sheet);
+    };
   } catch {
     // Pre-2023 engines: fall through to an element.
   }
   const style = document.createElement("style");
   style.textContent = cssText;
   (root instanceof Document ? root.head : root).append(style);
+  return () => style.remove();
 }
 
 /**
@@ -168,11 +176,8 @@ function adopt(root: Document | ShadowRoot, cssText: string): void {
  * pages whose paragraphs all stay one-line would behave differently depending on
  * whether some other paragraph happened to be enhanced first.
  */
-let registered = false;
-function registerProperties(): void {
-  if (registered) return;
-  registered = true;
-  adopt(
+function registerProperties(): () => void {
+  return adopt(
     document,
     CSS_PROPERTIES.map(
       (property) =>
@@ -230,7 +235,8 @@ function watcherViable(style: CSSStyleDeclaration): boolean {
  */
 export function createWatcher(host: WatchHost): Watcher | null {
   if (!liveUpdatesSupported()) return null;
-  registerProperties();
+  /** Everything `destroy()` has to undo, in installation order. */
+  const uninstall: Array<() => void> = [registerProperties()];
 
   /** Roots already carrying the watcher rule and its listener. */
   const watchedRoots = new WeakSet<Document | ShadowRoot>();
@@ -308,40 +314,60 @@ export function createWatcher(host: WatchHost): Watcher | null {
     // Plain rules do not pierce shadow boundaries and neither does
     // `transitionstart` — measured in all three engines — so the rule AND the
     // listener are per root, even though the registration above is not.
-    adopt(root, watcherRule);
-    root.addEventListener("transitionstart", (event) => {
+    uninstall.push(adopt(root, watcherRule));
+    const onStart = (event: Event): void => {
       if (KNOWN_PROPERTIES.has((event as TransitionEvent).propertyName)) scheduleReconcile();
-    });
+    };
     // Scan inputs are taken at the END of their transition, not the start.
     // Transition events bubble, so this listener sees the page's own animations
     // too, and those have real durations: sampling two frames in (which is right
     // for our own 1ms rule) would re-lay out a paragraph from a value still
     // interpolating, with no later event to correct it. `transitioncancel` counts
     // as an ending — an interrupted transition still leaves a new value.
-    for (const type of ["transitionend", "transitioncancel"]) {
-      root.addEventListener(type, (event) => {
-        const property = (event as TransitionEvent).propertyName;
-        if (!isScanProperty(property)) return;
-        // Our own check echoing back, not a change to answer.
-        if (ECHO_PROPERTIES.has(property) && event.timeStamp < echoUntil) return;
-        // Only from a watched paragraph itself. Every property in the set
-        // inherits, so a change made above one arrives as its own event on it;
-        // an event from anything else is some other element's animation.
-        const target = event.target;
-        if (!(target instanceof HTMLElement) || !target.hasAttribute(WATCH_ATTRIBUTE)) {
-          return;
-        }
-        scheduleRescan(target);
-      });
-    }
+    const onEnd = (event: Event): void => {
+      const property = (event as TransitionEvent).propertyName;
+      if (!isScanProperty(property)) return;
+      // Our own check echoing back, not a change to answer.
+      if (ECHO_PROPERTIES.has(property) && event.timeStamp < echoUntil) return;
+      // Only from a watched paragraph itself. Every property in the set
+      // inherits, so a change made above one arrives as its own event on it;
+      // an event from anything else is some other element's animation.
+      const target = event.target;
+      if (!(target instanceof HTMLElement) || !target.hasAttribute(WATCH_ATTRIBUTE)) {
+        return;
+      }
+      scheduleRescan(target);
+    };
+    const listeners: Array<[string, (event: Event) => void]> = [
+      ["transitionstart", onStart],
+      ["transitionend", onEnd],
+      ["transitioncancel", onEnd],
+    ];
+    for (const [type, listener] of listeners) root.addEventListener(type, listener);
+    uninstall.push(() => {
+      for (const [type, listener] of listeners) root.removeEventListener(type, listener);
+    });
+  };
+
+  const cancelPendingReconcile = (): void => {
+    if (frame === 0) return;
+    cancelAnimationFrame(frame);
+    frame = 0;
   };
 
   return {
     arm,
-    cancelPendingReconcile: () => {
-      if (frame === 0) return;
-      cancelAnimationFrame(frame);
-      frame = 0;
+    disarm: (el) => el.removeAttribute(WATCH_ATTRIBUTE),
+    cancelPendingReconcile,
+    destroy: () => {
+      cancelPendingReconcile();
+      cancelAnimationFrame(rescanFrame);
+      rescanFrame = 0;
+      dirty.clear();
+      for (const undo of uninstall.splice(0)) undo();
+      for (const el of document.querySelectorAll(`[${WATCH_ATTRIBUTE}]`)) {
+        el.removeAttribute(WATCH_ATTRIBUTE);
+      }
     },
   };
 }
