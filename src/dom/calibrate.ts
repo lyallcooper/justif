@@ -1,4 +1,4 @@
-import { applyFontSpec, type FontSpec } from "./measure.js";
+import { applyFontSpec, type FontSpec, PROBE_HOST_CSS } from "./measure.js";
 
 /**
  * Canvas cannot measure at arbitrary font-stretch values (keyword-only API,
@@ -98,8 +98,7 @@ export function calibrateStretch(
   if (typeof document === "undefined" || document.body === null) return NO_EXPANSION;
 
   const host = document.createElement("div");
-  host.style.cssText =
-    "position:absolute;left:-100000px;top:0;visibility:hidden;white-space:pre;width:max-content;contain:layout style;";
+  host.style.cssText = PROBE_HOST_CSS;
   const span = document.createElement("span");
   // Expansion must be calibrated with the same substitutions/features the
   // run renders with: small caps, alternate figures, stylistic sets, and

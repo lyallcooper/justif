@@ -70,6 +70,15 @@ export interface FontSpec {
    */
   kerning: string;
   /**
+   * Computed `text-rendering` ("auto" default; engines serialize it in lower
+   * case). Part of the cache key: `optimizeSpeed` turns kerning and, in
+   * WebKit, ligatures off. Applied as canvas context state where the engine has
+   * `textRendering`; where it does not, `optimizeSpeed` forces DOM measurement.
+   * The other values measure as `auto` does in both engines, so they stay on
+   * canvas there, since many pages set `optimizeLegibility` on the body.
+   */
+  textRendering: string;
+  /**
    * Computed direction, applied as canvas context state so RTL words are
    * shaped under the same base direction the DOM renders them with.
    * Deliberately NOT part of the cache key: measureText advances are
@@ -145,6 +154,7 @@ export function fontSpecOf(style: CSSStyleDeclaration): FontSpec {
     variantPosition: computed("font-variant-position"),
     textTransform: computed("text-transform", "none"),
     kerning: computed("font-kerning", "auto"),
+    textRendering: computed("text-rendering", "auto").toLowerCase(),
     direction: style.direction === "rtl" ? "rtl" : "ltr",
     key: "",
     needsDomMeasurement: false,
@@ -170,9 +180,11 @@ export function fontSpecOf(style: CSSStyleDeclaration): FontSpec {
     spec.variantPosition,
     spec.textTransform,
     spec.kerning,
+    spec.textRendering,
   ].join("|");
   spec.needsDomMeasurement =
-    (spec.kerning !== "auto" && !canvasAppliesKerning()) ||
+    (spec.kerning !== "auto" && !canvasHas("fontKerning")) ||
+    (spec.textRendering === "optimizespeed" && !canvasHas("textRendering")) ||
     spec.textTransform !== "none" ||
     spec.sizeAdjust !== "none" ||
     spec.variantCaps !== "normal" ||
@@ -218,14 +230,27 @@ function getCtx(): MeasureCtx {
   return sharedCtx;
 }
 
-let kerningSupport: boolean | undefined;
+const canvasSupport = new Map<string, boolean>();
 
-/** Whether the measuring canvas can turn kerning on and off
- * (`CanvasRenderingContext2D.fontKerning`; absent in WebKit). */
-function canvasAppliesKerning(): boolean {
-  kerningSupport ??= "fontKerning" in getCtx();
-  return kerningSupport;
+/** Whether the measuring canvas has a text-state property (`fontKerning` and
+ * `textRendering` are both absent in WebKit). */
+function canvasHas(property: "fontKerning" | "textRendering"): boolean {
+  let has = canvasSupport.get(property);
+  if (has === undefined) {
+    has = property in getCtx();
+    canvasSupport.set(property, has);
+  }
+  return has;
 }
+
+/** CSS `text-rendering` values (as computed, lower case) by their canvas
+ * spelling, which is case-sensitive. */
+const CANVAS_TEXT_RENDERING: Record<string, CanvasTextRendering> = {
+  auto: "auto",
+  optimizespeed: "optimizeSpeed",
+  optimizelegibility: "optimizeLegibility",
+  geometricprecision: "geometricPrecision",
+};
 
 /** Dedicated context for raw font-string probes (font readiness / change
  * detection). Separate from the shared measuring context on purpose:
@@ -274,6 +299,9 @@ function setFont(ctx: MeasureCtx, spec: FontSpec): void {
   // Without the property a non-auto spec never reaches here (it takes the DOM
   // path), and canvas kerns as `auto` does.
   if ("fontKerning" in ctx) ctx.fontKerning = spec.kerning as CanvasFontKerning;
+  if ("textRendering" in ctx) {
+    ctx.textRendering = CANVAS_TEXT_RENDERING[spec.textRendering] ?? "auto";
+  }
   // Always reset caps state. Engines differ on whether assigning the font
   // shorthand also resets this longhand, so relying on either retained or
   // reset state would make the next measurement engine-dependent. Canvas
@@ -300,6 +328,7 @@ export function applyFontSpec(el: HTMLElement, spec: FontSpec): void {
   el.style.fontStretch = spec.stretch;
   el.style.setProperty("font-size-adjust", spec.sizeAdjust);
   el.style.setProperty("font-kerning", spec.kerning);
+  el.style.setProperty("text-rendering", spec.textRendering);
   el.style.fontVariationSettings = spec.variationSettings;
   // Not a font property: it decides which glyphs get shaped at all, so the
   // probe renders the run's actual text rather than its source.
@@ -323,8 +352,10 @@ export function applyFontSpec(el: HTMLElement, spec: FontSpec): void {
  * ~11px/line apart), and Firefox's OffscreenCanvas has desynced its caps
  * state before. A styled DOM probe shapes with exactly the engine that
  * renders. Every other variant/feature value likewise, any
- * `font-size-adjust`, which canvas cannot apply at all, and a non-auto
- * `font-kerning` on engines whose canvas has no `fontKerning`. */
+ * `font-size-adjust`, which canvas cannot apply at all, a non-auto
+ * `font-kerning` on engines whose canvas has no `fontKerning`, and
+ * `text-rendering: optimizeSpeed` on engines whose canvas has no
+ * `textRendering`. */
 export function requiresDomMeasurement(spec: FontSpec): boolean {
   return spec.needsDomMeasurement;
 }
@@ -457,6 +488,22 @@ function queueDomWidth(text: string, spec: FontSpec): void {
   pending.texts.add(text);
 }
 
+/**
+ * Styling for an off-screen measuring host appended to `document.body`.
+ *
+ * A probe inherits from the body, not from the run it stands in for, so
+ * `applyFontSpec` writes everything that sets a run's advance. What it does
+ * not write must not reach the probe either: an inherited `text-indent` or
+ * `hanging-punctuation` acts on the first line of every block, which each probe
+ * is, and a vertical `writing-mode` would turn its width into its height. None
+ * of them changes the advance of a run inside a paragraph, so the host resets
+ * them.
+ */
+export const PROBE_HOST_CSS =
+  "position:absolute;left:-100000px;top:0;visibility:hidden;pointer-events:none;" +
+  "white-space:pre;width:max-content;contain:layout style paint;" +
+  "text-indent:0;hanging-punctuation:none;writing-mode:horizontal-tb;";
+
 /** Measure all queued variant-bearing strings in one DOM layout. */
 function flushDomWidths(): void {
   if (pendingDomWidths.size === 0) return;
@@ -466,9 +513,7 @@ function flushDomWidths(): void {
   }
 
   const host = document.createElement("div");
-  host.style.cssText =
-    "position:absolute;left:-100000px;top:0;visibility:hidden;pointer-events:none;" +
-    "white-space:pre;width:max-content;contain:layout style paint;";
+  host.style.cssText = PROBE_HOST_CSS;
   const probes: Array<{ span: HTMLSpanElement; text: string; perFont: Map<string, number> }> = [];
 
   trimDeferred = true;

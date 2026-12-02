@@ -156,6 +156,43 @@ test("DOM probes take a run's kerning, not the page's", async ({ page }) => {
   );
 });
 
+test("DOM probes ignore page styles that do not reach a run's width", async ({ page }) => {
+  // A page-level indent (and hanging punctuation, where the engine has it)
+  // applies to the first line of every block, which a probe is; neither
+  // touches the advance of a run inside a paragraph that resets them.
+  await page.evaluate(() => {
+    document.body.style.textIndent = "40px";
+    document.body.style.setProperty("hanging-punctuation", "first allow-end last");
+  });
+  expectHonestSpacing(
+    await spacingOf(
+      page,
+      "font:17px/1.45 Georgia, serif;margin:0;text-indent:0;hanging-punctuation:none;" +
+        "font-variant-numeric:oldstyle-nums",
+      `“${PROSE}”`,
+    ),
+    "probed paragraph under an indented page",
+  );
+});
+
+test("text-rendering: optimizeSpeed is measured as the browser renders it", async ({ page }) => {
+  // Both engines drop kerning (and WebKit ligatures) under optimizeSpeed.
+  expectHonestSpacing(
+    await spacingOf(page, `${KERNED_FACE};text-rendering:optimizeSpeed`, KERNED),
+    "text-rendering: optimizeSpeed",
+  );
+});
+
+test("DOM probes take a run's text-rendering, not the page's", async ({ page }) => {
+  await page.evaluate(() => {
+    document.body.style.textRendering = "optimizeSpeed";
+  });
+  expectHonestSpacing(
+    await spacingOf(page, `${KERNED_FACE};text-rendering:auto;font-variant-numeric:oldstyle-nums`, KERNED),
+    "probed paragraph under an optimizeSpeed page",
+  );
+});
+
 test("font-size-adjust is measured at the size the browser renders", async ({ page }) => {
   for (const adjust of ["0.55", "0.7"]) {
     const report = await spacingOf(
