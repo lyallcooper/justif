@@ -94,6 +94,9 @@ export interface DrainHost {
   /** Stop width observation of `p` for the rest of this frame, because it is
    * about to be re-broken inside the observer's own delivery. */
   suspendWidthObservation(p: HTMLElement): void;
+  /** Re-measure every paragraph if the content's faces no longer measure what
+   * they did; true if it did. */
+  reconcileFonts(): boolean;
   /** Re-break and re-write one paragraph, never throwing. */
   readonly patch: Pick<PatchPass, "safePatch">;
   /** Measure and apply the wrap-guarantee corrections for a batch. A
@@ -340,6 +343,17 @@ export function createDrain(host: DrainHost) {
     if (host.destroyed) {
       reset();
       return;
+    }
+    // A pass re-breaks from the measurements on record, never re-measuring,
+    // and those describe the letterforms as they were when last measured.
+    // What a font string draws can change with no font event at all (an
+    // engine switching the system fallback for a script, a face edited in
+    // place), so the first slice of each pass checks the font probes, once
+    // for the whole pass. On a change every paragraph is re-measured and
+    // re-broken at the width it has now, and a queued width that matches it
+    // is then skipped below as already done.
+    if (pendingCursor === 0 && pendingOrder.length > 0 && host.reconcileFonts()) {
+      if (host.destroyed) return;
     }
     const start = performance.now();
     // Scroll anchoring: off-screen patches land frames after the visible

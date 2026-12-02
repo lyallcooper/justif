@@ -82,6 +82,11 @@ export interface ControllerOperations {
   /** Take the font-probe baselines again, against the paragraphs as they
    * stand. */
   reprobeBaselines(): void;
+  /** If the content's faces no longer measure what the font-probe baselines
+   * say, re-measure every paragraph against them, as a font load does, and
+   * return true. For layout work that would otherwise reuse the measurements
+   * on record: what a font string draws can change with no font event. */
+  reconcileFonts(): boolean;
 }
 
 export interface ControllerContext extends ControllerPasses, ControllerOperations {
@@ -174,6 +179,7 @@ export function createControllerContext(
     resyncObservation: operations.resyncObservation,
     suspendWidthObservation: operations.suspendWidthObservation,
     reprobeBaselines: operations.reprobeBaselines,
+    reconcileFonts: operations.reconcileFonts,
     get metrics() {
       return pass("metrics");
     },

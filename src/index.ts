@@ -70,9 +70,12 @@ export interface JustifyController {
    */
   readonly ready: Promise<void>;
   /**
-   * Re-measure with the currently loaded font files and re-layout (also runs
-   * automatically when webfonts finish loading). The original scan is reused, so
-   * CSS changes need `rescan()` and content changes a fresh controller.
+   * Re-measure with the currently loaded font files and re-layout. The same
+   * happens automatically when webfonts finish loading, and when a later
+   * layout (a resize, `rescan()`, `applyLayoutOptions()`) finds that the fonts
+   * now measure differently, as when an engine switches the system fallback
+   * it draws a script with. The original scan is reused, so CSS changes need
+   * `rescan()` and content changes a fresh controller.
    */
   refresh(): void;
   /**
@@ -152,9 +155,21 @@ function fontSetNow(): Array<readonly [FontFace, FontFaceLoadStatus]> {
   return faces;
 }
 
-/** The font probes of every live controller, read when the caches are
- * dropped so that each probe knows what it measured at that moment. */
-const liveFontProbes = new Set<() => readonly FontProbe[]>();
+/** What every live controller shares with the others about its fonts. */
+interface LiveController {
+  /** Its font probes, read when the caches are dropped so that each probe
+   * knows what it measured at that moment. */
+  fontProbes(): readonly FontProbe[];
+  /** Its probe guard (`reconcileFonts` in `justify`), run when another
+   * controller finds that the faces changed without a font event. */
+  reconcileFonts(): boolean;
+}
+
+const liveControllers = new Set<LiveController>();
+
+/** True while one controller's finding is being passed on to the others, so
+ * that each of them reacts to it without passing it on again. */
+let reconcilingOthers = false;
 
 /**
  * Drop the measurement caches every controller shares, which describe the
@@ -199,7 +214,7 @@ function clearFontCaches(unlessCurrentFor?: readonly FontProbe[]): void {
     return;
   }
   fontsAtLastClear = now;
-  for (const probes of liveFontProbes) recordClearAdvances(probes());
+  for (const controller of liveControllers) recordClearAdvances(controller.fontProbes());
   clearMeasureCache();
   clearCalibrationCache();
   // Measured protrusion is derived from rasterized glyphs, so it goes stale
@@ -253,7 +268,7 @@ export function justify(
   const fixedOptions: JustifyOptions = { ...options };
   for (const key of LAYOUT_OPTION_KEYS) delete fixedOptions[key];
 
-  // Every pass, and the state they share, lives in ./dom/context.js. The four
+  // Every pass, and the state they share, lives in ./dom/context.js. The
   // operations handed over here belong to this controller rather than to any
   // one pass.
   const ctx = createControllerContext(paragraphs, options, layoutSettingsOf(initialResolution), {
@@ -261,6 +276,7 @@ export function justify(
     resyncObservation,
     suspendWidthObservation,
     reprobeBaselines: reprobeFontBaselines,
+    reconcileFonts,
   });
   const { emitRelayout, emitSkip, ownedState, queues, bailToNative } = ctx;
   const { awaitingImages, bailed, decidedStyleKey, floatDecisions, scanned } = ctx.record;
@@ -340,9 +356,9 @@ export function justify(
   /** Font probes for this controller's content; baselines are refreshed at
    * every commit and re-measure. */
   let fontProbes: FontProbe[] = [];
-  /** This controller's entry in `liveFontProbes`, registered for as long as
+  /** This controller's entry in `liveControllers`, registered for as long as
    * its font listeners are. */
-  const currentFontProbes = (): readonly FontProbe[] => fontProbes;
+  const live: LiveController = { fontProbes: () => fontProbes, reconcileFonts };
   /** True once the needed faces settled (loaded or failed) and the layout
    * was reconciled with them — the module-level measure caches then hold
    * settled-font metrics that a future controller may safely reuse. */
@@ -480,6 +496,58 @@ export function justify(
   };
 
   /**
+   * The same probe guard, for the layout work that would otherwise reuse the
+   * measurements on record: a re-break at a new width, a re-read, a
+   * reconfiguration, an object resized by its image. Font events are not the
+   * only way widths change. An engine can switch the system fallback it draws
+   * a script with (Chromium does so while capturing a full-page screenshot,
+   * for text the first-listed face has no glyphs for), and a FontFace edited
+   * in place changes what its family draws; neither fires anything. Without
+   * this, such a change would surface only as lines laid out short of their
+   * measure, which the correction pass cannot tell from deliberate raggedness.
+   *
+   * Costs two canvas measurements per distinct font in the content, and the
+   * callers run it once per operation, never per paragraph.
+   *
+   * A change found here is passed on to every other live controller, which
+   * re-measures if its own probes moved too. With no font event, nothing else
+   * would tell one whose paragraphs happen not to be laid out again (a fixed
+   * width the resize did not reach, a language the drop-in gave a controller
+   * of its own) that its widths, measured in the same fonts, are stale.
+   */
+  function reconcileFonts(): boolean {
+    if (ctx.destroyed || !probesChanged(fontProbes)) return false;
+    // The drain runs this inside the width observer's delivery, where
+    // rewriting a paragraph the observer is still watching trips its loop
+    // guard (see createWidthObserver), and this rewrites all of them, not
+    // just the ones whose width moved. Suspending is harmless anywhere else:
+    // observation resumes next frame by reporting the size already on record.
+    for (const p of paragraphs) {
+      if (ownedState(p) !== undefined) suspendWidthObservation(p);
+    }
+    floats.refreshNativeIntrusions();
+    remeasureAll(true, "loaded");
+    if (!reconcilingOthers) {
+      reconcilingOthers = true;
+      try {
+        for (const other of [...liveControllers]) {
+          if (other === live) continue;
+          // Isolated: another controller's failure must not abort this
+          // controller's own work, which may be a drain slice.
+          try {
+            other.reconcileFonts();
+          } catch (err) {
+            console.error("justif: re-measuring after a font change threw", err);
+          }
+        }
+      } finally {
+        reconcilingOthers = false;
+      }
+    }
+    return true;
+  }
+
+  /**
    * Re-lay out `p` if one of its atomic objects has changed width: an image
    * inside one has loaded since the object was measured. Nothing else would
    * notice, because the paragraph's own measure does not move when an object
@@ -489,6 +557,8 @@ export function justify(
   const relayoutResizedObjects = (p: HTMLElement): void => {
     const state = ownedState(p);
     if (ctx.destroyed || state === undefined) return;
+    // The re-measure refreshes every object's width too, this one included.
+    if (reconcileFonts()) return;
     if (!refreshAtomicWidths(state.scan)) {
       drain.promote(p);
       return;
@@ -530,7 +600,11 @@ export function justify(
       if ((event.target as Node | null)?.nodeName !== "IMG") return;
       if (ownedState(p) !== undefined) relayoutResizedObjects(p);
       // Re-read once every image has settled; the pass checks that itself.
-      else if (awaitingImages.has(p)) reread([p]);
+      // The faces are checked first, as rescan() does.
+      else if (awaitingImages.has(p)) {
+        reconcileFonts();
+        reread([p]);
+      }
       // Released, or taken over by another controller.
       else syncImageWatch(p);
     };
@@ -565,7 +639,7 @@ export function justify(
     }
     document.fonts.addEventListener("loadingdone", onFontsLoaded);
     document.fonts.addEventListener("loading", onFontsLoading);
-    liveFontProbes.add(currentFontProbes);
+    liveControllers.add(live);
   };
 
   /**
@@ -697,6 +771,9 @@ export function justify(
       const considered = candidates.filter(
         (p) => ownedState(p) !== undefined || bailed.has(p),
       );
+      // Before the re-read, so that a paragraph it re-enhances is measured
+      // with caches that describe the faces rendering now.
+      reconcileFonts();
       return reread(considered);
     },
     applyLayoutOptions(config) {
@@ -718,7 +795,9 @@ export function justify(
       // float, never these options, and re-reading it natively would restore
       // every float paragraph first (a fresh clone, a lost selection) for an
       // answer that cannot have changed. refresh() is the path that re-reads.
-      remeasureAll(true, "unchanged");
+      // Unless the faces have changed under the layout since it was last
+      // measured, in which case this is a font change as well.
+      if (!reconcileFonts()) remeasureAll(true, "unchanged");
     },
     destroy() {
       ctx.destroyed = true;
@@ -734,7 +813,7 @@ export function justify(
       leaveClipboardCleanup?.();
       document.fonts.removeEventListener("loadingdone", onFontsLoaded);
       document.fonts.removeEventListener("loading", onFontsLoading);
-      liveFontProbes.delete(currentFontProbes);
+      liveControllers.delete(live);
       drain.disconnect();
       observer?.disconnect();
       observer = null;
