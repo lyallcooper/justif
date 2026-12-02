@@ -3514,6 +3514,102 @@ await controller.ready;</code></pre>
     return check;
   }
 
+  // Scripts set without word spaces break lines between characters, so a
+  // word that spans lines says nothing about hyphenation there.
+  const UNSPACED_LANG = /^(ja|zh|ko)\b/i;
+
+  // A break after one of these leaves a hyphen at the end of the line.
+  const HYPHEN_CHAR = /[-‐­]/;
+  const LETTER = /\p{L}/u;
+
+  /**
+   * Lines that end in a hyphen, counted the same way in both columns: from
+   * where the text renders, not from either engine's markup. A word is a run
+   * of non-space text that may cross inline elements (justif sets the two
+   * halves of a hyphenated word in separate segments) but not atomic ones.
+   * A break inside one counts when it follows a hyphen already in the text,
+   * or falls between two letters, where only an inserted hyphen can break;
+   * a break after a dash or a slash leaves no hyphen and does not count.
+   * Null where the count is meaningless.
+   */
+  function hyphenatedBreaksIn(p, inFlow) {
+    if (UNSPACED_LANG.test(p.closest("[lang]")?.getAttribute("lang") ?? "")) return null;
+    // The nearest box a text run is laid out in: the paragraph, or an inline
+    // block, formula or other atomic box inside it.
+    const containers = new Map();
+    const containerOf = (el) => {
+      if (el === p) return p;
+      let box = containers.get(el);
+      if (box === undefined) {
+        const display = getComputedStyle(el).display;
+        box = display === "inline" || display === "contents" ? containerOf(el.parentElement) : el;
+        containers.set(el, box);
+      }
+      return box;
+    };
+    let breaks = 0;
+    // The current word's pieces (one per text node) and its rendered tops.
+    let pieces = [];
+    let tops = [];
+    let wordBox = null;
+    const endWord = () => {
+      const minTop = Math.min(...tops);
+      const spansLines = tops.some((top) => top - minTop >= 10);
+      if (spansLines) {
+        // Rare enough to afford a rect per character: find each line change
+        // and the characters either side of it.
+        let prev = null;
+        for (const { node, start, end } of pieces) {
+          for (let i = start; i < end; i++) {
+            sharedRange.setStart(node, i);
+            sharedRange.setEnd(node, i + 1);
+            const rect = [...sharedRange.getClientRects()].find((r) => r.width > 0);
+            if (rect === undefined) continue;
+            const char = node.nodeValue[i];
+            if (prev !== null && rect.top - prev.top >= 10 &&
+                (HYPHEN_CHAR.test(prev.char) || (LETTER.test(prev.char) && LETTER.test(char)))) {
+              breaks++;
+            }
+            prev = { char, top: rect.top };
+          }
+        }
+      }
+      pieces = [];
+      tops = [];
+    };
+    const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+    for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+      if (node.nodeType === Node.ELEMENT_NODE) {
+        // A forced break or a replaced element (an image, say) ends a word.
+        if (node.localName === "br" || containerOf(node) === node) endWord();
+        continue;
+      }
+      const parent = node.parentElement ?? p;
+      if (!inFlow(parent)) {
+        endWord();
+        continue;
+      }
+      if (containerOf(parent) !== wordBox) {
+        endWord();
+        wordBox = containerOf(parent);
+      }
+      const re = /\s+|\S+/g;
+      let m;
+      while ((m = re.exec(node.nodeValue)) !== null) {
+        if (/^\s/.test(m[0])) {
+          endWord();
+          continue;
+        }
+        sharedRange.setStart(node, m.index);
+        sharedRange.setEnd(node, m.index + m[0].length);
+        for (const r of sharedRange.getClientRects()) if (r.width > 0) tops.push(r.top);
+        pieces.push({ node, start: m.index, end: m.index + m[0].length });
+      }
+    }
+    endWord();
+    return breaks;
+  }
+
   function paragraphGeometry(p) {
     const words = []; // { rects: DOMRect[], natural }
     const inFlow = inFlowChecker(p);
@@ -3534,10 +3630,6 @@ await controller.ready;</code></pre>
         }
       }
     }
-
-    // A word rendered in two rects sits across a line break (native
-    // hyphenation or mid-word overflow).
-    const splitWords = words.filter((w) => w.rects.length > 1).length;
 
     // Cluster rects into lines by vertical position.
     const boxes = words.flatMap((w) =>
@@ -3582,7 +3674,7 @@ await controller.ready;</code></pre>
     return {
       el: p,
       lines,
-      splitWords,
+      hyphenatedBreaks: hyphenatedBreaksIn(p, inFlow),
       left: rect.left + (parseFloat(pcs.paddingLeft) || 0),
       right: rect.right - (parseFloat(pcs.paddingRight) || 0),
     };
@@ -3627,15 +3719,12 @@ await controller.ready;</code></pre>
       para.lines.slice(0, -1).flatMap((line) => line.gaps.map((g) => g.width / g.natural)),
     );
     // Spaceless samples (Japanese: justification lives BETWEEN characters,
-    // not at word gaps) yield no ratios; report neutral spacing stats.
+    // not at word gaps) yield no ratios, and so no spacing stats.
     const noGaps = ratios.length === 0;
-    const mean = noGaps ? 1 : ratios.reduce((a, b) => a + b, 0) / ratios.length;
-    const variance = noGaps
-      ? 0
-      : ratios.reduce((a, b) => a + (b - mean) ** 2, 0) / ratios.length;
-    const deviation = noGaps
-      ? 0
-      : ratios.reduce((a, b) => a + Math.abs(b - 1), 0) / ratios.length;
+    const mean = ratios.reduce((a, b) => a + b, 0) / ratios.length;
+    const variance = ratios.reduce((a, b) => a + (b - mean) ** 2, 0) / ratios.length;
+    const deviation = ratios.reduce((a, b) => a + Math.abs(b - 1), 0) / ratios.length;
+    const counted = paragraphs.filter((para) => para.hyphenatedBreaks !== null);
 
     const allGaps = paragraphs.flatMap((para) => para.lines.flatMap((line) => line.gaps));
 
@@ -3685,15 +3774,16 @@ await controller.ready;</code></pre>
       shortLastLines,
       paragraphs,
       lineCount: paragraphs.reduce((a, p) => a + p.lines.length, 0),
-      splitWords: paragraphs.reduce((a, p) => a + p.splitWords, 0),
-      stats: {
+      hyphenatedBreaks: counted.length === 0
+        ? null
+        : counted.reduce((a, p) => a + p.hyphenatedBreaks, 0),
+      stats: noGaps ? null : {
         mean,
         sd: Math.sqrt(variance),
         deviation,
-        max: noGaps ? 1 : Math.max(...ratios),
+        max: Math.max(...ratios),
       },
-      riverSpaces: allGaps.filter((g) => g.through >= 3).length,
-      longestRiver: allGaps.reduce((a, g) => Math.max(a, g.through), 0),
+      riverSpaces: allGaps.length === 0 ? null : allGaps.filter((g) => g.through >= 3).length,
     };
   }
 
@@ -3759,7 +3849,8 @@ await controller.ready;</code></pre>
     "hyphenated breaks",
     "overfull lines",
     "short last lines",
-    "rivers",
+    // Word spaces that sit in a river of three or more lines.
+    "spaces in rivers",
   ];
   const SPACING_LABELS = [
     "mean space (100% = natural)",
@@ -3769,24 +3860,26 @@ await controller.ready;</code></pre>
   ];
 
   function renderMetrics(nat, jus) {
-    const pct = (r) => Math.round(r * 100) + "%";
-    const relPct = (r) => (r >= 1 ? "+" : "−") + Math.round(Math.abs(r - 1) * 100) + "%";
-    const hyphens = (a, article) =>
-      article.querySelectorAll(".justif-hyphen").length || a.splitWords;
+    // A measure that does not apply to the text shows a dash, unranked.
+    const NONE = "–";
+    const count = (n) => (n === null ? NONE : n);
+    const pct = (r) => (r === undefined ? NONE : Math.round(r * 100) + "%");
+    const relPct = (r) =>
+      r === undefined ? NONE : (r >= 1 ? "+" : "−") + Math.round(Math.abs(r - 1) * 100) + "%";
 
     const lineRows = [
       [LINE_LABELS[0], nat.lineCount, jus.lineCount, "lower"],
-      [LINE_LABELS[1], hyphens(nat, native), hyphens(jus, enhanced), "lower"],
+      [LINE_LABELS[1], count(nat.hyphenatedBreaks), count(jus.hyphenatedBreaks), "lower"],
       [LINE_LABELS[2], nat.overfullLines, jus.overfullLines, "lower"],
       [LINE_LABELS[3], nat.shortLastLines, jus.shortLastLines, "lower"],
-      [LINE_LABELS[4], nat.riverSpaces, jus.riverSpaces, "lower"],
+      [LINE_LABELS[4], count(nat.riverSpaces), count(jus.riverSpaces), "lower"],
     ];
     const spacingRows = [
-      [SPACING_LABELS[0], pct(nat.stats.mean), pct(jus.stats.mean), 1,
-        nat.stats.mean, jus.stats.mean],
-      [SPACING_LABELS[1], pct(nat.stats.deviation), pct(jus.stats.deviation), "lower"],
-      [SPACING_LABELS[2], pct(nat.stats.sd), pct(jus.stats.sd), "lower"],
-      [SPACING_LABELS[3], relPct(nat.stats.max), relPct(jus.stats.max), "lower"],
+      [SPACING_LABELS[0], pct(nat.stats?.mean), pct(jus.stats?.mean), 1,
+        nat.stats?.mean, jus.stats?.mean],
+      [SPACING_LABELS[1], pct(nat.stats?.deviation), pct(jus.stats?.deviation), "lower"],
+      [SPACING_LABELS[2], pct(nat.stats?.sd), pct(jus.stats?.sd), "lower"],
+      [SPACING_LABELS[3], relPct(nat.stats?.max), relPct(jus.stats?.max), "lower"],
     ];
 
     const makeRow = ([label, a, b, direction, compareA = a, compareB = b]) => {
@@ -3794,7 +3887,9 @@ await controller.ready;</code></pre>
       const numeric = (v) => parseFloat(String(v).replace("−", "-").replace("+", ""));
       let aClass = "";
       let bClass = "";
-      if (direction === "lower" && numeric(a) !== numeric(b)) {
+      if (Number.isNaN(numeric(compareA)) || Number.isNaN(numeric(compareB))) {
+        // Nothing to rank.
+      } else if (direction === "lower" && numeric(a) !== numeric(b)) {
         [aClass, bClass] = numeric(a) < numeric(b) ? ["better", "worse"] : ["worse", "better"];
       } else if (typeof direction === "number") {
         const aDistance = Math.abs(numeric(compareA) - direction);

@@ -696,18 +696,71 @@ test("metrics read the drop cap as neither a word space nor a line", async ({ pa
   expect(counts.enhanced.reported).toBe(counts.enhanced.measured);
 });
 
-test("metrics leave equally natural spacing unranked", async ({ page }) => {
+test("metrics that do not apply to unspaced text are left out and unranked", async ({
+  page,
+}) => {
   await page.goto("/demo/");
   await page.click("#dock-toggle");
   await page.selectOption("#sample", "soseki");
 
-  const meanRow = page.locator("#metrics table").nth(1).locator("tbody tr").first();
-  const browserMean = meanRow.locator("td").nth(0);
-  const justifMean = meanRow.locator("td").nth(1);
-  await expect(browserMean).toHaveText("100%", { timeout: 15_000 });
-  await expect(justifMean).toHaveText("100%");
-  await expect(browserMean).not.toHaveClass(/better|worse/);
-  await expect(justifMean).not.toHaveClass(/better|worse/);
+  // The line count is measured for every text; wait for it to land.
+  const lineCount = page.locator("#metrics table").first().locator("tbody tr").first();
+  await expect(lineCount.locator("td").first()).toHaveText(/^\d+/, { timeout: 15_000 });
+  // Japanese has no word spaces to measure and breaks lines between
+  // characters, so the spacing, river and hyphenation rows have no value.
+  const rows = page.locator("#metrics tbody tr").filter({
+    has: page.getByRole("rowheader", {
+      name: /^(hyphenated breaks|spaces in rivers|mean space|avg deviation|spread|loosest)/,
+    }),
+  });
+  await expect(rows).toHaveCount(6);
+  for (const cell of await rows.locator("td").all()) {
+    await expect(cell).toHaveText("–");
+    await expect(cell).not.toHaveClass(/better|worse/);
+  }
+});
+
+test("hyphenated breaks count lines ending in a hyphen, alike in both columns", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await freshVisit(page);
+  await page.click("#dock-toggle");
+  await page.selectOption("#sample", "aliceExcerpt");
+  const row = page.locator("#metrics tbody tr").filter({
+    has: page.getByRole("rowheader", { name: "hyphenated breaks" }),
+  });
+  await expect(row.locator("td").first()).toHaveText(/^\d+/, { timeout: 15_000 });
+  await page.waitForTimeout(300);
+
+  // Breaks justif made, plus breaks after a hyphen already in the text: a
+  // segment ending in one whose successor starts a new line.
+  const expected = await page.evaluate(() => {
+    const column = document.getElementById("enhanced")!;
+    let existing = 0;
+    for (const p of column.querySelectorAll("p")) {
+      const segs = [...p.querySelectorAll(".justif-seg")];
+      segs.forEach((seg, i) => {
+        const next = segs[i + 1];
+        if (next === undefined || !/[-‐­]$/.test(seg.textContent ?? "")) return;
+        if (next.getBoundingClientRect().top > seg.getBoundingClientRect().top + 10) existing++;
+      });
+    }
+    return column.querySelectorAll(".justif-hyphen").length + existing;
+  });
+  expect(parseFloat((await row.locator("td").nth(1).textContent()) ?? "")).toBe(expected);
+
+  // The browser column, on text whose every break is known: one after an
+  // existing hyphen and one at a soft hyphen end lines in a hyphen; the one
+  // after the dash does not.
+  await page.evaluate(() => {
+    document.getElementById("native")!.innerHTML =
+      '<p style="width: 1px; hyphens: manual; -webkit-hyphens: manual">' +
+      "aaaa-bbbb cccc—dddd ex­am</p>";
+    // Any overlay toggle re-runs the analysis.
+    document.getElementById("rulers")!.click();
+  });
+  await expect(row.locator("td").first()).toHaveText(/^2\b/);
 });
 
 test("comparison controls stay stable and explain flicker once", async ({ page }) => {
