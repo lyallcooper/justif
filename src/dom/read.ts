@@ -736,6 +736,15 @@ function readAtomicBox(el: Element, elStyle: CSSStyleDeclaration): AtomicBox | s
   if (outOfFlow) {
     return { source: el, widthPx: 0, inFlow: false, fonts: [], rendered: null, style: [] };
   }
+  // An image that has not loaded can still resize the object after it is
+  // measured, for the reason images are rejected in the text itself (see
+  // REJECT_TAGS), and nothing re-measures the object when it arrives. Width
+  // and height attributes size the image before its bytes do.
+  for (const img of el.querySelectorAll("img")) {
+    if (!img.complete && !(img.hasAttribute("width") && img.hasAttribute("height"))) {
+      return `atomic <${name}> holds an image that is still loading`;
+    }
+  }
   // A transform scales the rect but not the advance the box occupies, so the
   // one number this model has for the object would be the wrong one. (An
   // ANCESTOR transform scales the paragraph's own measure by the same factor

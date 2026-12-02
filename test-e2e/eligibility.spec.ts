@@ -351,6 +351,59 @@ test("text-indent is resolved where the model can carry it and declined where no
   }
 });
 
+test("an atomic box with an image still sizing itself stays native", async ({ page }) => {
+  // The image arrives only when the test lets it: until then an <img> with no
+  // declared dimensions is 0px wide, and 60px once it loads.
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/late-image.svg", async (route) => {
+    await gate;
+    await route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="60" height="20"></svg>',
+    });
+  });
+  const object = (img: string) => `<span style="display:inline-block">${img}</span>`;
+  const markup =
+    `<p data-case="undimensioned" style="${CASE_STYLE}">${PROSE} An object ` +
+    `${object('<img src="/late-image.svg?a" alt="">')} sits in the text.</p>` +
+    `<p data-case="dimensioned" style="${CASE_STYLE}">${PROSE} An object ` +
+    `${object('<img src="/late-image.svg?b" alt="" width="60" height="20">')} sits in the text.</p>`;
+  const declined = await page.evaluate(async (html) => {
+    const host = document.getElementById("host")!;
+    host.innerHTML = html;
+    const reasons = new Map<Element, string>();
+    const cases = [...host.querySelectorAll<HTMLElement>("[data-case]")];
+    window.__justif.controller = window.__justif.justify(cases, {
+      protrusion: false,
+      hangingPunctuation: "none",
+      expansion: false,
+      tracking: false,
+      onSkip: (el: HTMLElement, reason: string) => reasons.set(el, reason),
+    });
+    return Object.fromEntries(
+      cases.map((el) => [el.dataset.case!, { enhanced: el.hasAttribute("data-justif"), reason: reasons.get(el) ?? null }]),
+    );
+  }, markup);
+  expect(declined["undimensioned"]!.enhanced).toBe(false);
+  expect(declined["undimensioned"]!.reason).toContain("image");
+  expect(declined["dimensioned"]!.enhanced, declined["dimensioned"]!.reason ?? "").toBe(true);
+
+  release();
+  const lines = await page.evaluate(async () => {
+    const p = document.querySelector<HTMLElement>('[data-case="dimensioned"]')!;
+    await Promise.all(
+      [...p.querySelectorAll("img")].map((img) => img.decode().catch(() => undefined)),
+    );
+    await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+    return window.__justifObjectLines(p);
+  });
+  for (const line of lines.lines.slice(0, -1)) {
+    expect.soft(Math.abs(line.right - lines.contentRight)).toBeLessThan(0.5);
+  }
+  expect(lines.objects.map((o) => Math.round(o.width))).toEqual([60]);
+});
+
 test("a stray byte-order mark does not read as right-to-left text", async ({ page }) => {
   // U+FEFF is ZERO WIDTH NO-BREAK SPACE, at the very end of the Arabic
   // Presentation Forms-B block but not one of its letters. Pasted text
