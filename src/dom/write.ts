@@ -454,8 +454,22 @@ export function disableTextAutosizing(el: HTMLElement): void {
   }
 }
 
-/** Roots (documents and shadow roots) that already carry the sheet. */
-const styledRoots = new WeakSet<Document | ShadowRoot>();
+/**
+ * The sheet installed at each root (document or shadow root): the adopted
+ * constructable sheet, or the fallback `<style>` element. Kept so a later
+ * write can tell whether it is still in force: page code that assigns its
+ * own `adoptedStyleSheets` list, or removes the element, takes it away.
+ */
+const rootSheets = new WeakMap<Document | ShadowRoot, CSSStyleSheet | HTMLStyleElement>();
+
+/** Whether the sheet recorded for `root` still applies there. */
+function sheetInForce(root: Document | ShadowRoot, sheet: CSSStyleSheet | HTMLStyleElement): boolean {
+  // Duck-typed like the root check below: another realm's sheet would fail
+  // an instanceof.
+  return "replaceSync" in sheet
+    ? root.adoptedStyleSheets.includes(sheet)
+    : sheet.isConnected && sheet.getRootNode() === root;
+}
 
 /**
  * Install the segment rules at the paragraph's ROOT — the document, or the
@@ -466,9 +480,13 @@ const styledRoots = new WeakSet<Document | ShadowRoot>();
  * inline `<style>` element is blocked by `style-src` without
  * 'unsafe-inline'. The `<style>` element is only the legacy fallback
  * (pre-2023 engines without adoptedStyleSheets).
+ *
+ * Runs on every write, and re-installs a sheet the page has since dropped,
+ * so the next write after that recovers. The check is one short list scan.
  */
 function ensureStylesheet(root: Document | ShadowRoot): void {
-  if (styledRoots.has(root)) return;
+  const installed = rootSheets.get(root);
+  if (installed !== undefined && sheetInForce(root, installed)) return;
   // Duck-typed, not instanceof: an iframe's document is another realm's
   // Document and instanceof would misclassify it.
   const isDoc = root.nodeType === 9; /* DOCUMENT_NODE */
@@ -476,24 +494,28 @@ function ensureStylesheet(root: Document | ShadowRoot): void {
   const win = doc.defaultView;
   if (win !== null && "adoptedStyleSheets" in root) {
     try {
-      const sheet = new win.CSSStyleSheet();
-      sheet.replaceSync(SHEET_TEXT);
+      let sheet = installed;
+      if (sheet === undefined || !("replaceSync" in sheet)) {
+        sheet = new win.CSSStyleSheet();
+        sheet.replaceSync(SHEET_TEXT);
+      }
       root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
-      styledRoots.add(root);
+      rootSheets.set(root, sheet);
       return;
     } catch {
       /* same-realm constraint or frozen list: fall through to <style> */
     }
   }
-  if (isDoc && doc.getElementById(STYLE_ID) !== null) {
-    styledRoots.add(root);
+  const existing = isDoc ? doc.getElementById(STYLE_ID) : null;
+  if (existing !== null) {
+    rootSheets.set(root, existing as HTMLStyleElement);
     return;
   }
   const style = doc.createElement("style");
   style.id = STYLE_ID;
   style.textContent = SHEET_TEXT;
   (isDoc ? doc.head : (root as ShadowRoot)).append(style);
-  styledRoots.add(root);
+  rootSheets.set(root, style);
 }
 
 export interface LineEntry {
