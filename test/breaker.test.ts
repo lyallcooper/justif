@@ -9,14 +9,16 @@ import {
   maxEndingStretch,
 } from "../src/core/badness.js";
 import { breakParagraph } from "../src/core/breaker.js";
-import { buildItems } from "../src/core/items.js";
+import { buildItems, withSums } from "../src/core/items.js";
 import { layoutLines, lineText } from "../src/core/layout.js";
-import { lineMetrics } from "../src/core/line-metrics.js";
+import { lineAdjustmentRatio } from "../src/core/line-fit.js";
+import { lineMetrics, renderedEndingWidth } from "../src/core/line-metrics.js";
 import {
   type BreakOptions,
   type BuildOptions,
   defaultBreakOptions,
   defaultBuildOptions,
+  type Item,
   ItemType,
   type LineWidths,
   type ParagraphItems,
@@ -393,6 +395,84 @@ describe("line metrics: the breaker's inner loop evaluates lineMetrics", () => {
     expect(checked).toBeGreaterThan(200);
     expect(firstLineHangs).toBeGreaterThan(10);
     expect(endBoxHangs).toBeGreaterThan(10);
+  });
+
+  it("layoutLines sets every line at the ratio the breaker priced", () => {
+    let endBoxHangs = 0;
+    for (const { para, widths, lastLineMinWidth } of randomParagraphs(400)) {
+      const opts = { ...pass2Opts, lastLineMinWidth };
+      const result = breakParagraph(para, widths, opts);
+      const lines = layoutLines(para, result, widths, {
+        ...defaultBuildOptions,
+        expansion: { max: 0.02, shrink: 0.02, step: 0.005 },
+        tracking: { max: 0.03, shrink: 0.03 },
+        lastLineMinWidth,
+      });
+      lines.forEach((line, i) => {
+        const m = lineMetrics(para, widths, line.start, result.breakpoints[i]!, i);
+        if ((m.endBox?.hangStretch ?? 0) > 0) endBoxHangs++;
+        expect(line.ratio).toBe(lineAdjustmentRatio(m.L, m.W, m.Y, m.Z, m.Yfil > 0));
+      });
+    }
+    expect(endBoxHangs).toBeGreaterThan(10);
+  });
+
+  it("judges an ending's reach with the pools the breaker priced it with", () => {
+    // An ending whose last box hangs flex, sitting exactly at the floor's
+    // reach: rendered at the threshold only if renderedEndingWidth computes
+    // the hang-net glue pool in the breaker's order. Zero-width content
+    // keeps the need equal to the measure, so the reach can be hit exactly.
+    const box = (hangStretch: number): Item => ({
+      type: ItemType.Box,
+      width: 0,
+      run: 0,
+      text: "x",
+      lp: 0,
+      lpFirst: 0,
+      rp: 0,
+      hangStretch,
+      hangShrink: 0,
+      expStretch: 0,
+      expShrink: 0,
+      trackStretch: 0,
+      trackShrink: 0,
+    });
+    const glue = (stretch: number, stretchFil = 0): Item => ({
+      type: ItemType.Glue,
+      width: 0,
+      stretch,
+      stretchFil,
+      shrink: 0,
+      run: 0,
+    });
+    const penalty = (value: number): Item => ({
+      type: ItemType.Penalty,
+      penalty: value,
+      width: 0,
+      flagged: false,
+      hyphen: false,
+      rp: 0,
+      run: 0,
+    });
+    const maxR = maxEndingStretch(1);
+    let found = 0;
+    for (let k = 1; k <= 200; k++) {
+      const [g0, g1, h] = [k * 0.37, 0.7, 0.3];
+      // Breaker order, and the order renderedEndingWidth once used.
+      const breakerPool = g0 + g1 - h - g0;
+      const otherPool = g0 + g1 - g0 - h;
+      if (!(otherPool * maxR < breakerPool * maxR)) continue;
+      found++;
+      const para = withSums(
+        [box(0), glue(g0), box(0), glue(g1), box(h), penalty(INF_PENALTY), glue(0, 1), penalty(-INF_PENALTY)],
+        [mockRun()],
+      );
+      const W = breakerPool * maxR;
+      const m = lineMetrics(para, W, 2, 7, 1);
+      expect(m.floorGlue).toBe(breakerPool);
+      expect(renderedEndingWidth(para, W, 2, 7, 1, 1)).toBe(W);
+    }
+    expect(found).toBeGreaterThan(0);
   });
 });
 

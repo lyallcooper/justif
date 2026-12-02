@@ -252,16 +252,12 @@ export function renderedEndingWidth(
   line: number,
   minWidth: number,
 ): number {
-  const { cumW, cumY } = para;
+  const { cumW } = para;
   const m = lineMetrics(para, widths, start, b, line);
   const L = cumW[b]! - cumW[start]! - m.leftHang - m.rightHang;
   const need = minWidth * m.W - L;
   if (need <= 0) return L;
-  const glueOnly = Math.max(
-    0,
-    cumY[b]! - cumY[start]! - m.trackY - (m.endBox?.hangStretch ?? 0),
-  );
-  return endingFloorRatio(need, glueOnly, m.floorFlex, maxEndingStretch(minWidth)) !== null
+  return endingFloorRatio(need, m.floorGlue, m.floorFlex, maxEndingStretch(minWidth)) !== null
     ? L + need
     : L;
 }

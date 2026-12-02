@@ -83,7 +83,7 @@ export function layoutLines(
   opts: BuildOptions,
   priorLastLineFit: Readonly<{ sum: number; count: number }> = { sum: 0, count: 0 },
 ): Line[] {
-  const { items, cumY, cumZ, firstBoxAfter } = para;
+  const { items, firstBoxAfter } = para;
   // A paragraph with no boxes (empty or whitespace-only input) has no lines.
   if (firstBoxAfter[0] === items.length) return [];
 
@@ -110,18 +110,18 @@ export function layoutLines(
 
     lineMetrics(para, widths, start, b, i, m);
     const { leftHang, rightHang, L, W, Yfil, trackY: Yt } = m;
-    const hangStretch = m.endBox?.hangStretch ?? 0;
-    const hangShrink = m.endBox?.hangShrink ?? 0;
     // The hang flex frozen into the end box is a subset of the line's own
     // flex, so the pools cannot go negative; the clamp enforces that even if
     // an absorbed glue were to sit before line.start.
-    const Yg = Math.max(0, cumY[b]! - cumY[start]! - hangStretch);
-    const Zg = Math.max(0, cumZ[b]! - cumZ[start]! - hangShrink);
+    const Yg = Math.max(0, m.glueY);
+    const Zg = Math.max(0, m.glueZ);
     const Ye = m.expY;
     const Ze = m.expZ;
 
     // Yg/Zg are the CONTINUOUS-flex pools: glue plus letterfit tracking
-    // (folded together in withSums); Ye/Ze is quantized expansion.
+    // (folded together in withSums); Ye/Ze is quantized expansion. Their
+    // sums are the breaker's Y and Z, so the line sets at the ratio it was
+    // priced at.
     const delta = W - L;
     let ratio = lineAdjustmentRatio(L, W, Yg + Ye, Zg + Ze, Yfil > 0);
 
@@ -254,7 +254,7 @@ export function layoutLines(
           // render against the SHRINK pool, so the bound converts there —
           // to the glue's own shrink, since this ending's letterfit stays
           // natural.
-          let Zfil = cumZ[b]! - cumZ[start]! - hangShrink;
+          let Zfil = m.glueZ;
           for (let j = start; j < end; j++) {
             const box = items[j]!;
             if (box.type === ItemType.Box) Zfil -= box.trackShrink;
