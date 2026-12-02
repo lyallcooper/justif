@@ -13,7 +13,7 @@
 import { describeError } from "./core/errors.js";
 import { clearCalibrationCache } from "./dom/calibrate.js";
 import { clearOpticalCache } from "./dom/optical.js";
-import { clearMeasureCache, supportsSpec, unsupportedSpecReason } from "./dom/measure.js";
+import { clearMeasureCache } from "./dom/measure.js";
 import { joinClipboardCleanup } from "./dom/clipboard.js";
 import { createControllerContext, layoutSettingsOf } from "./dom/context.js";
 import type { PatchEntry } from "./dom/corrections.js";
@@ -32,6 +32,8 @@ import {
   type ParagraphScan,
   readParagraph,
   refreshAtomicWidths,
+  supportsSpec,
+  unsupportedSpecReason,
 } from "./dom/read.js";
 import { styleKeyNow } from "./dom/reread.js";
 import { clearComposedProtrusionCache } from "./dom/protrusion-tables.js";

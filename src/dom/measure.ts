@@ -18,8 +18,9 @@ export interface FontSpec {
    * a plain length, as `property: value`; "" when both are. A percentage (or a
    * calc() holding one) stays a percentage in the computed value, so there is
    * no pixel figure to read, and the two spacing fields above hold 0 for it.
-   * Such a spec is unsupported (see `unsupportedSpecReason`), and the value is
-   * part of the key so that changing it is still a styling change.
+   * Such a spec is unsupported (see `unsupportedSpecReason` in read.ts), and
+   * the value is part of the key so that changing it is still a styling
+   * change.
    */
   unresolvedSpacing: string;
   /** The author's own font-stretch, e.g. "100%". */
@@ -450,29 +451,6 @@ export function applyFontSpec(el: HTMLElement, spec: FontSpec): void {
  * `textRendering`. */
 export function requiresDomMeasurement(spec: FontSpec): boolean {
   return spec.needsDomMeasurement;
-}
-
-/** Paragraphs whose styling neither measurement path can reproduce bail. */
-export function supportsSpec(spec: FontSpec): boolean {
-  return unsupportedSpecReason(spec) === null;
-}
-
-/** Why `supportsSpec` rejects `spec`, as an `onSkip` reason; null when it
- * does not. */
-export function unsupportedSpecReason(spec: FontSpec): string | null {
-  // Canvas measures at default stretch with no variation settings: an
-  // author-condensed/expanded or variation-pinned run is still outside the
-  // expansion model: our per-line font-stretch would overwrite it.
-  if (spec.stretch !== "100%" && spec.stretch !== "normal") {
-    return `author font-stretch: ${spec.stretch} on a run`;
-  }
-  if (spec.variationSettings !== "normal") return "font-variation-settings on a run";
-  // The writer emits spacing as px on every segment, so a value with no px
-  // figure cannot be reproduced; and a percentage's basis has differed
-  // between engines (the font size per CSS Text 4, the space's advance in
-  // older implementations).
-  if (spec.unresolvedSpacing !== "") return `${spec.unresolvedSpacing} on a run`;
-  return null;
 }
 
 const widthCache = new Map<string, Map<string, number>>();

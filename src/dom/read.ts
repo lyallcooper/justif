@@ -940,6 +940,29 @@ function readTextIndent(
   return indent;
 }
 
+/** Paragraphs whose styling neither measurement path can reproduce bail. */
+export function supportsSpec(spec: FontSpec): boolean {
+  return unsupportedSpecReason(spec) === null;
+}
+
+/** Why `supportsSpec` rejects `spec`, as an `onSkip` reason; null when it
+ * does not. */
+export function unsupportedSpecReason(spec: FontSpec): string | null {
+  // Canvas measures at default stretch with no variation settings: an
+  // author-condensed/expanded or variation-pinned run is still outside the
+  // expansion model: our per-line font-stretch would overwrite it.
+  if (spec.stretch !== "100%" && spec.stretch !== "normal") {
+    return `author font-stretch: ${spec.stretch} on a run`;
+  }
+  if (spec.variationSettings !== "normal") return "font-variation-settings on a run";
+  // The writer emits spacing as px on every segment, so a value with no px
+  // figure cannot be reproduced; and a percentage's basis has differed
+  // between engines (the font size per CSS Text 4, the space's advance in
+  // older implementations).
+  if (spec.unresolvedSpacing !== "") return `${spec.unresolvedSpacing} on a run`;
+  return null;
+}
+
 /**
  * Reads a paragraph into styled runs plus its available measure. Returns
  * a human-readable skip reason (string) when the content or styling is out
