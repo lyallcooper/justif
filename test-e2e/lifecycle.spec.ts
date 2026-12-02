@@ -202,3 +202,190 @@ test("a hidden float paragraph survives refresh()", async ({ page }) => {
   await waitForQuiescence(page, "#hidden-float");
   expect(await read()).toEqual(before);
 });
+
+test("under a strict CSP the author's inline declarations come back live", async ({ page }) => {
+  // fixture-csp.html refuses inline style attributes: setAttribute("style")
+  // changes the attribute's text there but not the declarations in force, so
+  // only what is put back through the CSSOM actually applies.
+  await page.goto("/test-e2e/fixture-csp.html");
+  await page.waitForFunction(() => window.__ready === true);
+  const r = await page.evaluate(async () => {
+    const violations: string[] = [];
+    document.addEventListener("securitypolicyviolation", (e) =>
+      violations.push(e.violatedDirective),
+    );
+    const host = document.getElementById("host")!;
+    const p = document.getElementById("p1")!;
+    const em = document.createElement("em");
+    em.style.color = "rgb(1, 2, 3)";
+    em.textContent = "whose";
+    const text = p.firstChild as Text;
+    const at = text.data.indexOf("whose");
+    text.splitText(at).deleteData(0, "whose".length);
+    p.insertBefore(em, text.nextSibling);
+    // Declined: capitalization is outside the supported text transforms.
+    const declined = document.createElement("p");
+    declined.style.fontFamily = "Georgia, serif";
+    declined.style.fontSize = "17px";
+    declined.style.textAlign = "justify";
+    declined.style.textTransform = "capitalize";
+    declined.textContent = "This paragraph keeps native justification throughout its life.";
+    host.append(declined);
+    const read = (el: HTMLElement) => ({
+      attribute: el.getAttribute("style"),
+      declarations: el.style.cssText,
+      textAlign: getComputedStyle(el).textAlign,
+    });
+    const before = { p: read(p), em: read(em), declined: read(declined) };
+    const controller = window.__justif.justify([p, declined]);
+    await controller.ready;
+    const during = {
+      enhanced: p.hasAttribute("data-justif"),
+      textAlign: getComputedStyle(p).textAlign,
+      declined: read(declined),
+      managed: controller.managed.length,
+    };
+    controller.destroy();
+    return { before, during, after: { p: read(p), em: read(em), declined: read(declined) }, violations };
+  });
+  expect(r.during.enhanced).toBe(true);
+  expect(r.during.managed).toBe(1);
+  expect(r.during.textAlign).toBe("left");
+  // The scan's temporary autosizing opt-out is gone from a paragraph it declined.
+  expect(r.during.declined).toEqual(r.before.declined);
+  // Teardown: the attribute text AND the declarations in force are the author's.
+  expect(r.after).toEqual(r.before);
+  expect(r.after.p.textAlign).toBe("justify");
+  // Nothing justif writes asks the policy for an exception it would refuse.
+  expect(r.violations).toEqual([]);
+});
+
+test("an author's inline edit survives every transition and teardown", async ({ page }) => {
+  const r = await page.evaluate(async () => {
+    const host = document.getElementById("host")!;
+    host.replaceChildren();
+    host.style.width = "900px";
+    // One line at 900px, several at 240px, and opening on a mark that hangs,
+    // so the native state carries justif's inline `text-indent`.
+    const make = () => {
+      const p = document.createElement("p");
+      p.textContent =
+        "“The careful setting of every line makes the relationship visible.”";
+      host.append(p);
+      return p;
+    };
+    const edited = make();
+    const untouched = make();
+    const controller = window.__justif.justify([edited, untouched], {
+      hangingPunctuation: "first-line-and-line-ends",
+    });
+    await controller.ready;
+    const frames = () =>
+      new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+    const until = async (enhanced: boolean) => {
+      for (let i = 0; i < 60 && edited.hasAttribute("data-justif") !== enhanced; i++) {
+        await frames();
+      }
+    };
+    const snapshot = () => ({
+      enhanced: edited.hasAttribute("data-justif"),
+      hang: edited.style.textIndent !== "",
+      opacity: edited.style.opacity,
+      managed: controller.managed.length,
+    });
+    const nativeAtStart = snapshot();
+    // A page script edits the paragraph while it sits in native layout...
+    edited.style.opacity = "0.5";
+    host.style.width = "240px";
+    await until(true);
+    const promoted = snapshot();
+    // ...and keeps it through the enhancement and back.
+    host.style.width = "900px";
+    await until(false);
+    const demoted = snapshot();
+    host.style.width = "240px";
+    await until(true);
+    controller.destroy();
+    return {
+      nativeAtStart,
+      promoted,
+      demoted,
+      editedStyle: edited.getAttribute("style"),
+      untouchedStyle: untouched.getAttribute("style"),
+    };
+  });
+  expect(r.nativeAtStart).toEqual({ enhanced: false, hang: true, opacity: "", managed: 2 });
+  expect(r.promoted).toEqual({ enhanced: true, hang: false, opacity: "0.5", managed: 2 });
+  expect(r.demoted).toEqual({ enhanced: false, hang: true, opacity: "0.5", managed: 2 });
+  // Teardown takes off justif's declarations and nothing else.
+  expect(r.editedStyle).toBe("opacity: 0.5;");
+  expect(r.untouchedStyle).toBeNull();
+});
+
+test("auto drop-in: an inline option edit survives the regroup it causes", async ({ page }) => {
+  await page.goto("/test-e2e/fixture-auto-css.html");
+  await page.waitForFunction(() => (window as Window & { justif?: unknown }).justif !== undefined);
+  const r = await page.evaluate(async () => {
+    const g = window as Window & {
+      justif?: {
+        booted: Promise<void>;
+        reconfigure: () => Promise<void>;
+        controllers: Array<{ paragraphs: readonly HTMLElement[]; managed: readonly HTMLElement[] }>;
+      };
+    };
+    await g.justif!.booted;
+    const p = document.getElementById("plain")!;
+    const groupOf = () =>
+      g.justif!.controllers.find((c) => c.managed.includes(p))?.paragraphs.map((q) => q.id) ?? [];
+    const before = groupOf();
+    const read = () => ({
+      group: groupOf(),
+      tracking: p.style.getPropertyValue("--justif-tracking"),
+    });
+    // Splits #plain off the group it shares, so that group's controller is torn
+    // down and rebuilt rather than reconfigured in place. The drop-in notices
+    // by itself, once the property's change has finished computing.
+    p.style.setProperty("--justif-tracking", "none");
+    const deadline = performance.now() + 3000;
+    while (performance.now() < deadline && groupOf().length !== 1) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    const split = read();
+    // Settled: the teardown that split it must not have taken the edit with it,
+    // or the next notice would merge the paragraph straight back.
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    await g.justif!.reconfigure();
+    return { before, split, settled: read(), enhanced: p.hasAttribute("data-justif") };
+  });
+  expect(r.before.length).toBeGreaterThan(1);
+  expect(r.split).toEqual({ group: ["plain"], tracking: "none" });
+  expect(r.settled).toEqual(r.split);
+  expect(r.enhanced).toBe(true);
+});
+
+test("a re-read gives back an author's empty class attribute", async ({ page }) => {
+  const r = await page.evaluate(async () => {
+    const host = document.getElementById("host")!;
+    host.replaceChildren();
+    const text =
+      "The extraordinarily complicated development of unquestionably international " +
+      "typographical conventions demonstrates considerable responsibility, naturally.";
+    const empty = document.createElement("p");
+    empty.setAttribute("class", "");
+    empty.textContent = text;
+    const none = document.createElement("p");
+    none.textContent = text;
+    host.append(empty, none);
+    const controller = window.__justif.justify([empty, none]);
+    await controller.ready;
+    const sheet = document.createElement("style");
+    sheet.textContent = "#host p { letter-spacing: 0.2px }";
+    document.head.append(sheet);
+    const reread = controller.rescan().length;
+    const result = { reread, empty: empty.getAttribute("class"), none: none.getAttribute("class") };
+    controller.destroy();
+    sheet.remove();
+    return result;
+  });
+  expect(r).toEqual({ reread: 2, empty: "", none: null });
+});

@@ -23,16 +23,15 @@
 
 import type { DrainQueues } from "./drain.js";
 import {
-  authorRewroteStyleAttribute,
   NO_TRANSITION_CLASS,
   type ParaState,
+  releaseAuthorStyle,
   restoreManagedOutput,
   restoreStyleAttribute,
   states,
-  unmaskAuthorStyle,
 } from "./paragraph-state.js";
 import { paragraphStyleKey, type ParagraphScan, refreshAtomicWidths } from "./read.js";
-import { disableTextAutosizing } from "./write.js";
+import { disableTextAutosizing, TEXT_AUTOSIZING_DECLARATIONS } from "./write.js";
 
 /**
  * The paragraph's styling as it computes right now.
@@ -67,12 +66,15 @@ export function suppressTransitions(targets: readonly HTMLElement[]): () => void
   // declaration. The style attribute is the author's, saved and restored on
   // their behalf, and anything justif leaves in it while a re-read is under way
   // is liable to be captured as theirs.
+  // Which of them had no class attribute at all: adding the class creates one,
+  // and only those get it removed again. An author's own `class=""` stays.
+  const unclassed = new Set(targets.filter((p) => !p.hasAttribute("class")));
   for (const p of targets) p.classList.add(NO_TRANSITION_CLASS);
   return () => {
     for (const p of targets) {
       p.classList.remove(NO_TRANSITION_CLASS);
       // An empty class attribute is not what the author wrote either.
-      if (p.classList.length === 0 && p.getAttribute("class") === "") {
+      if (unclassed.has(p) && p.classList.length === 0 && p.getAttribute("class") === "") {
         p.removeAttribute("class");
       }
     }
@@ -85,16 +87,43 @@ export function suppressTransitions(targets: readonly HTMLElement[]): () => void
  * through computed font sizes; applying the permanent opt-out only when output
  * was written would therefore measure boosted text and render it unboosted. Do
  * all writes up front so the first computed-style read pays one batched style
- * recalculation, then restore every style attribute byte-for-byte before
- * measurement or user code can observe the temporary declarations.
+ * recalculation, then restore every style attribute before measurement or user
+ * code can observe the temporary declarations.
+ *
+ * Descendants are written too, not just the paragraph: `text-size-adjust`
+ * inherits, but a descendant's own declaration (an author rule on `em`, say)
+ * outranks an inherited value, and the scan reads every run's computed size.
+ *
+ * The undo puts the author's two declarations back through the CSSOM first and
+ * only then the attribute's original text (`restoreStyleAttribute`): under a
+ * Content-Security-Policy that forbids inline styles, a restored attribute
+ * would not apply, and the opt-out would stay on every scanned element.
  */
 export function suppressAutosizingForScan(paragraphs: readonly HTMLElement[]): () => void {
-  const saved: Array<{ el: HTMLElement; style: string | null }> = [];
+  const saved: Array<{
+    el: HTMLElement;
+    style: string | null;
+    /** The element's own inline values for each autosizing declaration, read
+     * before either is written: the two are one property where both parse. */
+    author: ReadonlyArray<readonly [value: string, priority: string]> | null;
+  }> = [];
   const seen = new WeakSet<HTMLElement>();
   const disable = (el: HTMLElement): void => {
     if (seen.has(el)) return;
     seen.add(el);
-    saved.push({ el, style: el.getAttribute("style") });
+    const style = el.getAttribute("style");
+    saved.push({
+      el,
+      style,
+      // No attribute, no inline declarations to put back.
+      author:
+        style === null
+          ? null
+          : TEXT_AUTOSIZING_DECLARATIONS.map(([property]) => [
+              el.style.getPropertyValue(property),
+              el.style.getPropertyPriority(property),
+            ]),
+    });
     disableTextAutosizing(el);
   };
   for (const p of paragraphs) {
@@ -106,7 +135,16 @@ export function suppressAutosizingForScan(paragraphs: readonly HTMLElement[]): (
     }
   }
   return () => {
-    for (const { el, style } of saved) {
+    for (const { el, style, author } of saved) {
+      // Without an attribute to go back to, removing it takes every
+      // declaration with it, under any policy.
+      if (author !== null) {
+        for (const [index, [property]] of TEXT_AUTOSIZING_DECLARATIONS.entries()) {
+          const [value, priority] = author[index]!;
+          if (value === "") el.style.removeProperty(property);
+          else el.style.setProperty(property, value, priority);
+        }
+      }
       restoreStyleAttribute(el, style);
     }
   };
@@ -146,10 +184,8 @@ export interface AdoptionRecord {
    * survive a round trip (a fallback declaration pair, a property this engine
    * does not parse).
    *
-   * It stays the attribute as first seen, so an inline declaration the author
-   * added after enhancement lives on in the DOM and is honoured by every
-   * re-read, but is still restored away at teardown — exactly as it was before
-   * re-reading existed.
+   * Carried only while the author has not touched the attribute: once they
+   * have, it is theirs as it stands, and every later release honours it.
    */
   readonly carriedStyleAttr: WeakMap<HTMLElement, string | null>;
 }
@@ -277,19 +313,14 @@ export function createRereadPass(record: AdoptionRecord, host: RereadHost) {
         // off first — one property at a time, so that an inline edit the author
         // made since is honoured rather than reverted.
         const saved = state.originalStyleAttr;
-        unmaskAuthorStyle(p, state);
-        if (authorRewroteStyleAttribute(p, saved)) {
+        if (releaseAuthorStyle(p, state)) {
+          // Untouched: the author's own TEXT is back, and is carried across so
+          // `destroy()` still restores it byte-for-byte however many times this
+          // paragraph has been re-read.
+          record.carriedStyleAttr.set(p, saved);
+        } else {
           // Their attribute now, so let the next state save it as it stands.
           record.carriedStyleAttr.delete(p);
-        } else {
-          // Untouched: put the author's own TEXT back and carry it across, so
-          // `destroy()` still restores it byte-for-byte however many times this
-          // paragraph has been re-read. Undoing our declarations individually
-          // leaves a CSSOM serialization, which drops what does not survive a
-          // round trip — a fallback declaration pair, a property this engine
-          // does not parse.
-          restoreStyleAttribute(p, saved);
-          record.carriedStyleAttr.set(p, saved);
         }
         restoreManagedOutput(p, state, "keep");
         states.delete(p);

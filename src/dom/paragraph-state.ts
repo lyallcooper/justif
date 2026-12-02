@@ -82,11 +82,26 @@ export interface ParaState {
  * state carries the owner of the controller that created it. */
 export const states = new WeakMap<HTMLElement, ParaState>();
 
-/** Restore an inline style attribute exactly after CSSOM writes. Chromium can
- * rematerialize `style=""` when an element whose CSSStyleDeclaration handled
- * text-size-adjust is later cloned, even after removeAttribute(). Resetting
- * the attribute first severs that stale declaration before removal. */
+/**
+ * Put an inline style attribute's TEXT back exactly, after CSSOM writes have
+ * re-serialized it. A no-op when the text already matches.
+ *
+ * Only the text: callers put the DECLARATIONS back first, through the CSSOM
+ * (`setProperty`/`removeProperty`). Under a Content-Security-Policy whose
+ * `style-src` lacks `'unsafe-inline'`, `setAttribute("style", …)` changes the
+ * attribute but the engine refuses to apply it, and reports the attempt,
+ * while CSSOM writes are not governed by the policy (verified in Chromium and
+ * WebKit). So this write either re-parses to the declarations already in
+ * force or, under such a policy, leaves them alone — and skipping it when the
+ * text matches is what keeps a policy that refuses it from being asked.
+ *
+ * Removal resets the attribute first: Chromium can rematerialize `style=""`
+ * on an element whose CSSStyleDeclaration was written to, even after
+ * removeAttribute(). Setting the empty attribute severs that stale
+ * declaration, and is neither refused nor reported under such a policy.
+ */
 export function restoreStyleAttribute(el: HTMLElement, style: string | null): void {
+  if (el.getAttribute("style") === style) return;
   if (style === null) {
     el.setAttribute("style", "");
     el.removeAttribute("style");
@@ -179,10 +194,14 @@ export function maskAuthorStyles(
  * SERIALIZATIONS: the saved copy is the author's original text, which need not
  * equal its own round trip, so comparing it to the live attribute directly would
  * call every paragraph edited.
+ *
+ * The copy is parsed through `cssText`, which reads a declaration block exactly
+ * as the attribute does but, unlike `setAttribute`, is not refused (and
+ * reported) under a Content-Security-Policy that forbids inline styles.
  */
 export function authorRewroteStyleAttribute(p: HTMLElement, saved: string | null): boolean {
   const probe = p.ownerDocument.createElement("span");
-  if (saved !== null) probe.setAttribute("style", saved);
+  if (saved !== null) probe.style.cssText = saved;
   return declarationSet(probe.style) !== declarationSet(p.style);
 }
 
@@ -211,10 +230,10 @@ export function declarationSet(style: CSSStyleDeclaration): string {
  * since the enhancement landed. When `property` is provided, remove only that
  * temporary probe and retain ownership records for every other declaration.
  *
- * The alternative, restoring the whole style attribute from the saved copy, is
- * what `destroy()` wants (byte-for-byte, so a fallback declaration pair or a
- * property the engine does not parse survives) but not what a re-read wants: it
- * would revert an author's later inline edit rather than honour it.
+ * The alternative, restoring the whole style attribute from the saved copy,
+ * would revert an author's later inline edit rather than honour it — and under
+ * a Content-Security-Policy that forbids inline styles it would not even apply.
+ * `releaseAuthorStyle` builds on this to give the saved text back where it can.
  */
 export function unmaskAuthorStyle(p: HTMLElement, state: ParaState, property?: string): void {
   const kept: MaskedDeclaration[] = [];
@@ -230,6 +249,25 @@ export function unmaskAuthorStyle(p: HTMLElement, state: ParaState, property?: s
     else p.style.setProperty(mask.property, mask.author, mask.authorPriority);
   }
   state.masked = kept;
+}
+
+/**
+ * Give the author their inline styling back, by the one route every transition
+ * uses — going native, promotion, a re-read, teardown.
+ *
+ * Justif's own declarations come off one property at a time
+ * (`unmaskAuthorStyle`), so an inline edit made since by the author, a page
+ * script or the inspector is honoured rather than reverted. Where the
+ * declarations left are exactly the ones saved, the saved TEXT goes back too, so
+ * what a CSSOM round trip drops — a fallback declaration pair, a property this
+ * engine does not parse — survives. Returns whether it did: true when the
+ * attribute is the author's untouched original again.
+ */
+export function releaseAuthorStyle(p: HTMLElement, state: ParaState): boolean {
+  unmaskAuthorStyle(p, state);
+  if (authorRewroteStyleAttribute(p, state.originalStyleAttr)) return false;
+  restoreStyleAttribute(p, state.originalStyleAttr);
+  return true;
 }
 
 /** The author's own first-line indent in px. Percentage indents resolve
@@ -250,13 +288,13 @@ export function forgetNativeHang(state: ParaState): boolean {
 }
 
 /** Drop the inline `text-indent` hang written for a native one-line
- * paragraph, restoring the author's style attribute byte-for-byte. Only ever
- * applied while `enhanced` is false, so this restoration cannot clobber the
- * enhancement's own declarations — promotion clears it first. */
+ * paragraph, giving the author their styling back (`releaseAuthorStyle`). Only
+ * ever applied while `enhanced` is false, when the hang's declarations are the
+ * only ones justif has written — promotion clears it before the enhancement
+ * writes its own. */
 export function clearNativeHang(p: HTMLElement, state: ParaState): boolean {
   if (!forgetNativeHang(state)) return false;
-  state.masked = [];
-  restoreStyleAttribute(p, state.originalStyleAttr);
+  releaseAuthorStyle(p, state);
   return true;
 }
 
@@ -318,29 +356,23 @@ export function restoreManagedOutput(
   p: HTMLElement,
   state: ParaState,
   /**
-   * How to give the author their inline styling back. "restore" puts the saved
-   * attribute back verbatim, which is what teardown wants: byte-for-byte, so a
-   * fallback declaration pair or a property this engine does not parse survives.
-   * "keep" leaves the live attribute alone, for a caller that has already taken
-   * justif's own declarations off it one property at a time
-   * (`unmaskAuthorStyle`) — a re-read, which must not revert an author's later
-   * inline edit along with them.
+   * How to give the author their inline styling back. "release" does it here
+   * (`releaseAuthorStyle`): justif's declarations off, an author's later
+   * inline edit kept, the saved text back where nothing else changed. "keep"
+   * leaves the live attribute alone, for a caller that has already released
+   * it itself — a re-read, which needs to know how that went.
    */
-  styleAttribute: "restore" | "keep" = "restore",
+  styleAttribute: "release" | "keep" = "release",
 ): boolean {
   // The native one-line hang is the one inline declaration justif writes
   // WITHOUT enhancing, so it has to be undone before that early return —
   // otherwise destroy(), unjustify() and a bail would all leak it.
   const clearedHang =
-    styleAttribute === "restore" ? clearNativeHang(p, state) : forgetNativeHang(state);
+    styleAttribute === "release" ? clearNativeHang(p, state) : forgetNativeHang(state);
   if (!state.enhanced) return clearedHang;
   p.replaceChildren(state.original);
   clearAtomicRendered(state.scan);
-  if (styleAttribute === "restore") {
-    restoreStyleAttribute(p, state.originalStyleAttr);
-    // The author's style attribute is back, so nothing of justif's covers it.
-    state.masked = [];
-  }
+  if (styleAttribute === "release") releaseAuthorStyle(p, state);
   p.removeAttribute("data-justif");
   p.removeAttribute("data-justif-dropcap");
   state.lastPatch = "";
@@ -352,8 +384,8 @@ export function restoreManagedOutput(
 /**
  * Take over a paragraph: stash its author DOM and neutralize the CSS that
  * would fight the model's own line breaking. Everything written here is an
- * inline declaration on the paragraph, restored byte-for-byte with the rest
- * of the style attribute by destroy().
+ * inline declaration on the paragraph, recorded so that `releaseAuthorStyle`
+ * can take exactly these off again.
  */
 export function beginEnhancement(p: HTMLElement, state: ParaState): void {
   state.original.append(...p.childNodes);

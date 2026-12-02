@@ -269,7 +269,10 @@ export function createPatchPass(host: PatchHost) {
       if (!state.enhanced && nativeIndent === state.nativeIndent) {
         return { changed: false, pending: null };
       }
-      let changed = restoreManagedOutput(p, state);
+      // Already native, only the hang has moved: applyNativeHang updates or
+      // clears it in place, where releasing it first would write every
+      // declaration twice.
+      let changed = state.enhanced && restoreManagedOutput(p, state);
       // Native rendering skips the DOM rewrite, not the line-start hang.
       if (applyNativeHang(p, state, nativeIndent)) changed = true;
       return { changed, pending: null };

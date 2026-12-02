@@ -110,7 +110,11 @@ export interface JustifyController {
    * needs a fresh controller.
    */
   applyLayoutOptions(config: LayoutOptions): void;
-  /** Restore the original DOM and disconnect observers. */
+  /**
+   * Restore the original DOM and disconnect observers. A style attribute
+   * nothing else has touched comes back exactly as written; one edited since
+   * the enhancement keeps those edits, losing only justif's declarations.
+   */
   destroy(): void;
   readonly paragraphs: readonly HTMLElement[];
   /**
