@@ -50,6 +50,54 @@ function trackingFeatureSettings(spec: FontSpec, active: boolean): string | unde
   return settings.length > 0 ? settings.join(", ") : undefined;
 }
 
+/** What separates a line from the line after it. */
+export interface LineJoint {
+  readonly joint: RenderSegment["joint"];
+  /** The joint stands for no source character at all (a break at an atomic
+   * object's junction — see RenderSegment.jointVoid). */
+  readonly void: boolean;
+}
+
+const HYPHEN_JOINT: LineJoint = { joint: "hyphen", void: false };
+const SPACE_JOINT: LineJoint = { joint: "space", void: false };
+const VOID_SPACE_JOINT: LineJoint = { joint: "space", void: true };
+const WBR_JOINT: LineJoint = { joint: "wbr", void: false };
+
+/** The joint between `line` and the next line, decided by the item the line
+ * breaks at. */
+export function jointAfterLine(para: ParagraphItems, line: Line): LineJoint {
+  const brk = para.items[line.end];
+  if (line.hyphenated) return HYPHEN_JOINT;
+  if (brk !== undefined && brk.type === ItemType.Glue) return SPACE_JOINT;
+  if (
+    brk !== undefined &&
+    brk.type === ItemType.Penalty &&
+    brk.width === 0 &&
+    !brk.flagged
+  ) {
+    // Unflagged zero-width penalties come in several kinds, told apart by
+    // their discriminators. Hand-built zero-width penalties sit BEFORE a
+    // glue at a real space: the break consumes that space, which must
+    // still appear in the DOM text — a zero-width joint there would
+    // silently delete it from copies and find-in-page. CJK inter-character
+    // penalties have NO source space: a space joint would inject one into
+    // copies (and render a visible gap), so they get the bare zero-width
+    // joint, as do breaks a source zero-width space opens. Explicit-hyphen
+    // breaks are flagged and keep the zero-width joint below.
+    //
+    // An atomic object's junction has no source space either, but cannot
+    // use that zero-width joint: measured, Firefox ignores it between two
+    // objects and runs a formula clean past the measure. It takes a flat
+    // space instead, marked as standing for nothing so copies drop it
+    // (see RenderSegment.jointVoid).
+    if (brk.atomic === true) return VOID_SPACE_JOINT;
+    return brk.cjk === true || brk.fixedSpace === true || brk.zeroWidthSpace === true
+      ? WBR_JOINT
+      : SPACE_JOINT;
+  }
+  return WBR_JOINT; // zero-width flagged penalty (dash break)
+}
+
 export function buildRenderSegments(
   scan: ParagraphScan,
   runsMetrics: readonly RunMetrics[],
@@ -565,43 +613,10 @@ export function buildRenderSegments(
       },
     );
 
-    // Decide the joint that separates this line from the next.
-    const brk = para.items[line.end];
-    pendingJointBesideFloat = lineOffset + lineIndex < (scan.floatIntrusion?.lines ?? 0);
-    pendingJointVoid = false;
-    if (line.hyphenated) pendingJoint = "hyphen";
-    else if (brk !== undefined && brk.type === ItemType.Glue) pendingJoint = "space";
-    else if (
-      brk !== undefined &&
-      brk.type === ItemType.Penalty &&
-      brk.width === 0 &&
-      !brk.flagged
-    ) {
-      // Unflagged zero-width penalties come in several kinds, told apart by
-      // their discriminators. Hand-built zero-width penalties sit BEFORE a
-      // glue at a real space: the break consumes that space, which must
-      // still appear in the DOM text — a zero-width joint there would
-      // silently delete it from copies and find-in-page. CJK inter-character
-      // penalties have NO source space: a space joint would inject one into
-      // copies (and render a visible gap), so they get the bare zero-width
-      // joint, as do breaks a source zero-width space opens. Explicit-hyphen
-      // breaks are flagged and keep the zero-width joint below.
-      //
-      // An atomic object's junction has no source space either, but cannot
-      // use that zero-width joint: measured, Firefox ignores it between two
-      // objects and runs a formula clean past the measure. It takes a flat
-      // space instead, marked as standing for nothing so copies drop it
-      // (see RenderSegment.jointVoid).
-      if (brk.atomic === true) {
-        pendingJoint = "space";
-        pendingJointVoid = true;
-      } else {
-        pendingJoint =
-          brk.cjk === true || brk.fixedSpace === true || brk.zeroWidthSpace === true
-            ? "wbr"
-            : "space";
-      }
-    } else pendingJoint = "wbr"; // zero-width flagged penalty (dash break)
+    const next = jointAfterLine(para, line);
+    pendingJoint = next.joint;
+    pendingJointVoid = next.void;
+    pendingJointBesideFloat = besideFloat;
   }
 
   // Closing decorations attach to each padded run's LAST segment — known
