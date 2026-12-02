@@ -426,3 +426,106 @@ test("reconfigure() right after an inline change retries a declined paragraph", 
   });
   expect(result).toEqual({ declinedAtBoot: true, managedNow: true });
 });
+
+/**
+ * A long column with an unrelated sibling before it, which a host script
+ * animates through its inline style, the way a scroll-linked header or a
+ * carousel would. The sibling's parent is `<body>`, so every write reaches every
+ * paragraph: a `+` or `~` selector from the header could restyle any of them.
+ */
+const CHURN_PARAGRAPHS = 640;
+const CHURN_PAGE = `${COLUMN_STYLE}
+  <style>.wide { letter-spacing: 1px }</style>
+  <header id="hdr">Header</header>
+  <div class="col">${Array.from(
+    { length: CHURN_PARAGRAPHS },
+    (_, i) => `<p id="p${i}">${PROSE}</p>`,
+  ).join("")}</div>
+  <script type="module" src="/dist/auto.js"></script>`;
+
+/** Start animating the header every frame, until `stopChurn`. */
+function startChurn(page: Page): Promise<void> {
+  return page.evaluate(() => {
+    const global = window as Window & { __churn?: boolean };
+    global.__churn = true;
+    const header = document.getElementById("hdr")!;
+    let i = 0;
+    const step = () => {
+      if (!global.__churn) return;
+      header.style.transform = `translateY(${i++ % 7}px)`;
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  });
+}
+
+function stopChurn(page: Page): Promise<void> {
+  return page.evaluate(() => {
+    (window as Window & { __churn?: boolean }).__churn = false;
+  });
+}
+
+test("an unrelated per-frame style animation costs at most a slice of comparisons a frame", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  await open(page, CHURN_PAGE);
+  await bootLive(page);
+  await frames(page, 30);
+  await countRescans(page);
+  const churnFrames = 60;
+  const reads = await page.evaluate(async (count) => {
+    // Every comparison starts with one computed-style read of the paragraph.
+    let reads = 0;
+    const original = window.getComputedStyle;
+    window.getComputedStyle = (el, pseudo) => {
+      if (el instanceof HTMLParagraphElement) reads++;
+      return original.call(window, el, pseudo);
+    };
+    const header = document.getElementById("hdr")!;
+    for (let i = 0; i < count; i++) {
+      header.style.transform = `translateY(${i % 7}px)`;
+      await new Promise(requestAnimationFrame);
+    }
+    for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
+    window.getComputedStyle = original;
+    return reads;
+  }, churnFrames);
+  // One whole-page pass for the first write, which follows a quiet spell, then
+  // at most 64 paragraphs a frame; the second whole pass allowed is for a
+  // machine that stalls the page past a quiet spell mid-run. Uncapped, the
+  // watcher compared the whole page at every pass: about 19,000 reads here.
+  expect(reads).toBeLessThanOrEqual(2 * CHURN_PARAGRAPHS + (churnFrames + 2) * 64);
+  expect(await rescans(page)).toEqual([]);
+});
+
+test("a real change during that churn is still found within a second", async ({ page }) => {
+  test.setTimeout(60_000);
+  await open(page, CHURN_PAGE);
+  await bootLive(page);
+  await startChurn(page);
+  await frames(page, 20);
+  await countRescans(page);
+  const elapsed = await page.evaluate(
+    () =>
+      new Promise<number>((resolve) => {
+        const controller = window.justif!.controllers[0]!;
+        const target = document.getElementById("p600")!;
+        const original = controller.rescan.bind(controller);
+        let start = 0;
+        controller.rescan = (targets) => {
+          if (targets !== undefined && [...targets].includes(target)) {
+            resolve(performance.now() - start);
+          }
+          return original(targets);
+        };
+        start = performance.now();
+        target.classList.add("wide");
+      }),
+  );
+  await frames(page, 30);
+  await stopChurn(page);
+  // 640 paragraphs at 64 a frame: ten frames, well inside a second.
+  expect(elapsed).toBeLessThan(1000);
+  expect(await rescans(page)).toEqual([["p600"]]);
+});

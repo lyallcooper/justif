@@ -125,6 +125,21 @@ function isScanProperty(property: string): boolean {
   return SCAN_PROPERTIES.some((watched) => property.startsWith(watched));
 }
 
+/**
+ * The most paragraphs one frame compares while passes follow each other
+ * closely (see check() in createWatcher). A comparison measured five to seven
+ * microseconds on a desktop in Chromium and WebKit, so this keeps a frame's
+ * share under half a millisecond there, and near a millisecond or two on a slow
+ * phone. The price is latency under churn: a page of 2,000 paragraphs takes
+ * about half a second to compare in full.
+ */
+const SLICE = 64;
+/** How long the watcher must go without a pass before the next one may
+ * compare every paragraph it was given in a single frame. */
+const QUIET_MS = 100;
+/** ...or this many times the last pass's own cost, if that is longer. */
+const COOL_DOWN = 20;
+
 /** The transition events the `--justif-*` signal raises on a paragraph. */
 const TRANSITION_EVENTS = [
   "transitionrun",
@@ -360,21 +375,32 @@ export function createWatcher(host: WatchHost): Watcher | null {
    */
   const baselines = new WeakMap<HTMLElement, Array<string | undefined>>();
 
-  /** Read `p`'s scan properties into its baseline, and report whether any of
-   * the author's moved since the last read. */
-  const moved = (p: HTMLElement, style: CSSStyleDeclaration = getComputedStyle(p)): boolean => {
-    const held = engineHeld(p);
-    const baseline = baselines.get(p) ?? [];
-    let changed = false;
+  /**
+   * Read `p`'s scan properties and compare them with its baseline. Returns the
+   * baseline the author's values call for if any of them moved, or null if none
+   * did. A slot read for the first time is adopted on the spot: there was
+   * nothing to compare it with.
+   */
+  const compare = (
+    p: HTMLElement,
+    style: CSSStyleDeclaration = getComputedStyle(p),
+  ): Array<string | undefined> | null => {
+    let baseline = baselines.get(p);
+    if (baseline === undefined) baselines.set(p, (baseline = []));
+    // Only asked once a value differs: most comparisons find none, and this
+    // reads the paragraph's inline style besides.
+    let held: Set<string> | null | undefined;
+    let next: Array<string | undefined> | null = null;
     for (let index = 0; index < SCAN_PROPERTIES.length; index++) {
       const property = SCAN_PROPERTIES[index]!;
-      if (held?.has(property)) continue;
       const value = style.getPropertyValue(property);
-      if (baseline[index] !== undefined && baseline[index] !== value) changed = true;
-      baseline[index] = value;
+      if (baseline[index] === value) continue;
+      if (held === undefined) held = engineHeld(p);
+      if (held?.has(property)) continue;
+      if (baseline[index] === undefined) baseline[index] = value;
+      else (next ??= baseline.slice())[index] = value;
     }
-    baselines.set(p, baseline);
-    return changed;
+    return next;
   };
 
   /**
@@ -385,24 +411,68 @@ export function createWatcher(host: WatchHost): Watcher | null {
   const touched = new Set<Element>();
   let touchedAll = false;
   let checkFrame = 0;
+  /** Paragraphs a signal reached and no pass has compared since, in the order
+   * they were reached. */
+  const queue = new Set<HTMLElement>();
+  /** Until when passes stay sliced: see check(). */
+  let coolUntil = 0;
 
   /**
    * Compare the paragraphs that might have changed, and rescan the ones that
    * did. One frame later rather than at once, so a burst of mutations costs one
    * pass, read where the frame was about to recalculate style anyway.
+   *
+   * A comparison is a style read of some thirty properties, a few microseconds
+   * a paragraph, and the signals are coarse: one class flipped on `<body>`, an
+   * inline style animated on any child of it, or a viewport resize reaches
+   * every paragraph on the page. A host script doing that every frame would
+   * otherwise have every paragraph compared every frame, milliseconds a frame
+   * on a long page for comparisons that find nothing. So the first pass after a
+   * quiet spell compares everything it was given at once, which is what a
+   * one-off change (a theme toggle) wants, and the passes that follow it
+   * closely compare at most SLICE paragraphs a frame, carrying the rest to the
+   * next frame. Under sustained churn that caps the cost per frame whatever the
+   * page's length, and costs detection latency instead: every queued paragraph
+   * is still compared, at most ceil(paragraphs / SLICE) frames late. A spell is
+   * quiet once no pass has run for QUIET_MS, or for COOL_DOWN times the last
+   * pass's cost if that is longer, which keeps a whole-page pass on a page long
+   * enough to make one expensive to a few percent of the main thread however
+   * often the page's own changes come.
    */
   const check = (): void => {
     checkFrame = 0;
-    const candidates = [...watched].filter((p) => touchedAll || reaches(p, touched));
-    touched.clear();
-    touchedAll = false;
-    if (candidates.length === 0) return;
-    const settling = transitioning();
-    const changed = candidates.filter(
+    if (touchedAll || touched.size > 0) {
+      for (const p of watched) if (touchedAll || reaches(p, touched)) queue.add(p);
+      touched.clear();
+      touchedAll = false;
+    }
+    if (queue.size === 0) return;
+    const start = performance.now();
+    const limit = start >= coolUntil ? Infinity : SLICE;
+    const moves: Array<[HTMLElement, Array<string | undefined>]> = [];
+    let compared = 0;
+    for (const p of queue) {
+      if (compared === limit) break;
+      queue.delete(p);
+      if (!p.isConnected) continue;
+      compared++;
+      const next = compare(p);
+      if (next !== null) moves.push([p, next]);
+    }
+    // Only a paragraph that moved can be mid-transition in a way that matters,
+    // so the page's animations are only listed when one did.
+    const settling = moves.length > 0 ? transitioning() : null;
+    const changed: HTMLElement[] = [];
+    for (const [p, next] of moves) {
       // A settling paragraph keeps its baseline, so the transition's end
       // compares against what was there before it began.
-      (p) => p.isConnected && !(settling.size > 0 && reaches(p, settling)) && moved(p),
-    );
+      if (settling!.size > 0 && reaches(p, settling!)) continue;
+      baselines.set(p, next);
+      changed.push(p);
+    }
+    const end = performance.now();
+    coolUntil = end + Math.max(QUIET_MS, COOL_DOWN * (end - start));
+    if (queue.size > 0) checkFrame = requestAnimationFrame(check);
     if (changed.length > 0) host.rescan(changed);
   };
   const touch = (el: Element | null): void => {
@@ -510,7 +580,8 @@ export function createWatcher(host: WatchHost): Watcher | null {
     // Every arm comes just before the paragraph is read afresh (the boot's
     // justify(), or the full rescan that ends reconcile()), so what it reads
     // now is what its enhancement is built from.
-    moved(el, style);
+    const next = compare(el, style);
+    if (next !== null) baselines.set(el, next);
     if (watcherViable(style)) {
       el.setAttribute(WATCH_ATTRIBUTE, "");
       for (const type of TRANSITION_EVENTS) el.addEventListener(type, onSignal);
@@ -535,6 +606,7 @@ export function createWatcher(host: WatchHost): Watcher | null {
     boxes?.unobserve(el);
     sized.delete(el);
     baselines.delete(el);
+    queue.delete(el);
   };
 
   const cancelPendingReconcile = (): void => {
@@ -555,6 +627,7 @@ export function createWatcher(host: WatchHost): Watcher | null {
       for (const undo of uninstall.splice(0)) undo();
       for (const el of document.querySelectorAll<HTMLElement>(`[${WATCH_ATTRIBUTE}]`)) unmark(el);
       touched.clear();
+      queue.clear();
     },
   };
 }
