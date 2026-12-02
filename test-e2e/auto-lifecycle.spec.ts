@@ -314,3 +314,53 @@ test("window.justif.destroy() during a pattern load settles booted with nothing 
   });
   expect(state).toEqual({ enhanced: 0, controllers: 0 });
 });
+
+test("an explicitly empty lang turns hyphenation off; no lang keeps English", async ({
+  page,
+}) => {
+  const requested: string[] = [];
+  page.on("request", (request) => requested.push(new URL(request.url()).pathname));
+  await open(
+    page,
+    `${COLUMN_STYLE}
+    <p id="unlabeled">${PROSE}</p>
+    <p id="unknown" lang="">${PROSE}</p>
+    <p id="australian" lang="en-AU">${PROSE}</p>
+    <script type="module" src="/dist/auto.js"></script>`,
+  );
+  await page.waitForFunction(() => window.justif !== undefined);
+  const state = await page.evaluate(async () => {
+    await window.justif!.booted;
+    const count = (selector: string) => document.querySelectorAll(selector).length;
+    return {
+      unlabeled: count("#unlabeled .justif-hyphen") > 0,
+      unknownEnhanced: count("#unknown .justif-seg") > 0,
+      unknownHyphens: count("#unknown .justif-hyphen"),
+      australianEnhanced: count("#australian .justif-seg") > 0,
+    };
+  });
+  expect(state).toEqual({
+    unlabeled: true,
+    unknownEnhanced: true,
+    unknownHyphens: 0,
+    australianEnhanced: true,
+  });
+  expect(requested).toContain("/dist/hyphenate/en-gb.js");
+});
+
+test("data-justif-debug reports a pattern module that fails to load", async ({ page }) => {
+  const warnings: string[] = [];
+  page.on("console", (m) => {
+    if (m.type() === "warning") warnings.push(m.text());
+  });
+  await page.route("**/dist/hyphenate/de.js", (route) => route.abort());
+  await open(
+    page,
+    `${COLUMN_STYLE}
+    <p lang="de">${DE_PROSE}</p>
+    <script type="module" src="/dist/auto.js" data-justif-debug></script>`,
+  );
+  await page.waitForFunction(() => window.justif !== undefined);
+  await page.evaluate(() => window.justif!.booted);
+  expect(warnings.some((text) => text.includes("hyphenate/de.js"))).toBe(true);
+});

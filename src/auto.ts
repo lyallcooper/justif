@@ -9,13 +9,14 @@
  * adding the script never changes the alignment of anything.
  *
  * Hyphenation follows the page's declared languages: en-US is inlined
- * (English or unlabeled content costs no extra request), and content whose
- * nearest `lang` attribute matches one of the other bundled languages
- * loads that pattern module on demand — a sibling file on the same CDN,
- * one small request per distinct language. Languages we don't bundle (and
- * failed loads, e.g. when only this one file was copied to a static host)
- * justify with spacing only: wrong-language hyphenation is worse than
- * none. For full control use the API: `import { justify } from "justif"`.
+ * (American or generic English, and unlabeled content, cost no extra
+ * request), and content whose nearest `lang` attribute matches one of the
+ * other bundled languages loads that pattern module on demand — a sibling
+ * file on the same CDN, one small request per distinct language. Languages
+ * we don't bundle, an explicitly empty `lang` (HTML's "unknown"), and failed
+ * loads (e.g. when only this one file was copied to a static host) justify
+ * with spacing only: wrong-language hyphenation is worse than none. For
+ * full control use the API: `import { justify } from "justif"`.
  *
  * Typography is configured with `--justif-*` custom properties on the
  * paragraphs, because that is where element-scoped settings belong: the cascade
@@ -338,7 +339,7 @@ async function boot(): Promise<void> {
       const style = getComputedStyle(el);
       const align = style.textAlign;
       if (!adopted.has(el) && align !== "justify" && align !== "justify-all") continue;
-      const id = moduleFor(el.closest("[lang]")?.getAttribute("lang") ?? "");
+      const id = moduleFor(el.closest("[lang]")?.getAttribute("lang") ?? null);
       const { options, key, invalid } = parseCssOptions((property) =>
         style.getPropertyValue(property),
       );
@@ -362,7 +363,7 @@ async function boot(): Promise<void> {
     if (debug) {
       for (const { id, options, els } of collected) {
         console.info("justif: group", {
-          language: id ?? "(unbundled: spacing only)",
+          language: id ?? "(unbundled or unknown: spacing only)",
           options,
           paragraphs: els.length,
         });
@@ -390,7 +391,7 @@ async function boot(): Promise<void> {
     allowInterim: boolean,
   ): { entry: Entry; settled: Promise<unknown> } => {
     const { id, options, els } = group;
-    const { hyphenate, load } = hyphenationFor(id);
+    const { hyphenate, load } = hyphenationFor(id, debug);
     if (load === undefined) {
       // Synchronous fast path — justify() commits before this call
       // returns (against whatever fonts are rendering right now), so a
