@@ -683,7 +683,15 @@ export function justify(
     },
     applyLayoutOptions(config) {
       if (destroyed) return;
-      const resolved = resolveOptions({ ...fixedOptions, ...config });
+      // Only the layout subset is taken: a caller handing over a whole option
+      // object must not replace the breaker penalties or callbacks this
+      // controller was constructed with.
+      const given: LayoutOptions = config ?? {};
+      const layout: LayoutOptions = {};
+      for (const key of LAYOUT_OPTION_KEYS) {
+        if (given[key] !== undefined) Object.assign(layout, { [key]: given[key] });
+      }
+      const resolved = resolveOptions({ ...fixedOptions, ...layout });
       // Keep the memoized hyphenator: re-resolving wraps the same function in
       // a fresh, empty cache, which would re-split every word in the document.
       resolved.buildOpts.hyphenate = hyphenate;

@@ -34,8 +34,28 @@ import {
   type ProtrusionTable,
   type TrackingOptions,
 } from "./core/types.js";
+import { INF_PENALTY } from "./core/badness.js";
 import type { ProtrusionSettings } from "./dom/protrusion-tables.js";
 
+/**
+ * Every field is optional, and no value makes `justify()` throw: one it cannot
+ * use is replaced, never trusted, by one policy throughout.
+ *
+ * - A value of the wrong type (`null`, a string where a number belongs, an
+ *   unknown `hangingPunctuation` mode) or `NaN` takes that option's default.
+ *   For `expansion`, `spacing` and `tracking` this holds per field, and a
+ *   group that is not an object counts as left out.
+ * - A number outside its range is clamped into it: fractions (`lastLineMinWidth`,
+ *   `lastLineFit`, `spacing.shrink`, `spacing.pull`, `spacing.boundaryShrink`,
+ *   `tracking.shrink`) to 0–1; `spacing.stretch`, `tracking.max` and
+ *   `emergencyStretch` to at least 0; `expansion.max` to 0–1 and
+ *   `expansion.shrink` to 0–0.5 (font-stretch spans 50%–200%);
+ *   `expansion.step` to 0 (continuous) or 0.001–1; `hyphenPenalty` and
+ *   `exHyphenPenalty` to ±10000, TeX's infinite penalty.
+ * - An infinity with no bound to clamp it to takes the default, except for
+ *   `tolerance` and `pretolerance`, where it is a ceiling that never binds
+ *   (or, negative, skips the hyphen-free pass).
+ */
 export interface JustifyOptions {
   /** Word splitter, e.g. `hyphenateEnUS` from "justif/hyphenate/en-us".
    * Never called for RTL paragraphs (Arabic joining makes fragment
@@ -262,10 +282,21 @@ export const LAYOUT_OPTION_KEYS = [
   "lastLineMinWidth",
   "lastLineFit",
 ] as const satisfies ReadonlyArray<keyof LayoutOptions>;
-const DEFAULT_EXPANSION: ExpansionOptions = { max: 0.02, shrink: 0.02, step: 0.005 };
-const DEFAULT_SPACING = { stretch: 0.5, shrink: 1 / 3, pull: 0.7, boundaryShrink: 0 };
+// Frozen: `layoutDefaults` exposes these very objects, so a caller mutating one
+// would otherwise change the defaults of every controller created after it.
+const DEFAULT_EXPANSION: Readonly<ExpansionOptions> = Object.freeze({
+  max: 0.02,
+  shrink: 0.02,
+  step: 0.005,
+});
+const DEFAULT_SPACING = Object.freeze({
+  stretch: 0.5,
+  shrink: 1 / 3,
+  pull: 0.7,
+  boundaryShrink: 0,
+});
 /** Bringhurst's tolerance: letterspacing in justified text may vary ±3%. */
-const DEFAULT_TRACKING: TrackingOptions = { max: 0.03, shrink: 0.03 };
+const DEFAULT_TRACKING: Readonly<TrackingOptions> = Object.freeze({ max: 0.03, shrink: 0.03 });
 /** Bringhurst's "at least a third", as the decimal the public API takes. The
  * CORE default stays 0 (classic TeX), like tracking's core-off/public-on split. */
 const DEFAULT_LAST_LINE_MIN_WIDTH = 0.33;
@@ -294,14 +325,61 @@ export const layoutDefaults = Object.freeze({
   // `layoutDefaults.expansion.max` reads as a number instead of forcing callers
   // to narrow away the `false` and `true` the option types also permit.
 }) satisfies Required<LayoutOptions>;
-/** Defaults overlaid with the defined subset of same-named option keys. */
-function withOverrides<T extends object>(defaults: T, overrides: Partial<T>): T {
-  const merged = { ...defaults };
-  for (const key of Object.keys(defaults) as (keyof T)[]) {
-    const value = overrides[key];
-    if (value !== undefined) merged[key] = value;
-  }
-  return merged;
+interface NumberRange {
+  min?: number;
+  max?: number;
+  /** Whether an infinity is a meaningful setting rather than an unusable one. */
+  infinite?: boolean;
+}
+const FRACTION: NumberRange = { min: 0, max: 1 };
+const NON_NEGATIVE: NumberRange = { min: 0 };
+const UNBOUNDED: NumberRange = { infinite: true };
+/** TeX's infinite penalty: at or beyond it a break is forbidden, at or below
+ * its negation forced, so clamping there changes nothing but the number. */
+const PENALTY: NumberRange = { min: -INF_PENALTY, max: INF_PENALTY };
+/** Every quantized expansion step is measured per run, so a vanishing one
+ * would mean millions of measurements per paragraph. */
+const MIN_EXPANSION_STEP = 0.001;
+
+/**
+ * One option's number, by the policy `JustifyOptions` documents: the wrong
+ * type or NaN takes `fallback`, anything else is clamped into `range`, and an
+ * infinity left over takes `fallback` unless the range declares it meaningful.
+ * `undefined` (left out, or present but undefined, as a wrapper forwarding its
+ * own optional config emits) is just the wrong type.
+ */
+function numberOption<F>(value: unknown, fallback: F, range: NumberRange = {}): number | F {
+  if (typeof value !== "number" || Number.isNaN(value)) return fallback;
+  const { min = -Infinity, max = Infinity, infinite = false } = range;
+  const clamped = Math.min(max, Math.max(min, value));
+  return infinite || Number.isFinite(clamped) ? clamped : fallback;
+}
+
+function stringOption(value: unknown, fallback: string): string {
+  return typeof value === "string" ? value : fallback;
+}
+
+/** An option group's fields, or none when it is not an object at all. */
+function groupOption(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
+}
+
+const HANGING_MODES: ReadonlySet<unknown> = new Set<HangingPunctuationMode>([
+  false,
+  "none",
+  "line-end-only",
+  "first-line-and-line-ends",
+  "all-line-edges",
+  "first-line",
+  "all-lines",
+]);
+
+/** A known hanging-punctuation spelling, normalized; anything else (`true`
+ * included) is the default. */
+function hangingModeOption(value: unknown): HangingPunctuationMode {
+  return HANGING_MODES.has(value)
+    ? normalizeHangingPunctuation(value as HangingPunctuationMode)
+    : DEFAULT_HANGING_PUNCTUATION;
 }
 
 /** Everything the option object decides before any paragraph is touched.
@@ -320,45 +398,71 @@ export interface ResolvedOptions {
   hyphenate: ((word: string) => readonly string[]) | undefined;
 }
 
+/** Resolve an option object, replacing every value it cannot use by the
+ * policy `JustifyOptions` documents. Never throws. */
 export function resolveOptions(options: JustifyOptions): ResolvedOptions {
-  const breakOpts = withOverrides(defaultBreakOptions, options);
   // The public default is Bringhurst's third (the CORE default stays 0 =
   // classic TeX, like tracking's core-off/public-on split).
-  const lastLineMinWidth = Math.max(
-    0,
-    Math.min(1, options.lastLineMinWidth ?? DEFAULT_LAST_LINE_MIN_WIDTH),
+  const lastLineMinWidth = numberOption(
+    options.lastLineMinWidth,
+    DEFAULT_LAST_LINE_MIN_WIDTH,
+    FRACTION,
   );
-  breakOpts.lastLineMinWidth = lastLineMinWidth;
+  const breakOpts: BreakOptions = {
+    ...defaultBreakOptions,
+    tolerance: numberOption(options.tolerance, defaultBreakOptions.tolerance, UNBOUNDED),
+    pretolerance: numberOption(
+      options.pretolerance,
+      defaultBreakOptions.pretolerance,
+      UNBOUNDED,
+    ),
+    linePenalty: numberOption(options.linePenalty, defaultBreakOptions.linePenalty),
+    adjDemerits: numberOption(options.adjDemerits, defaultBreakOptions.adjDemerits),
+    doubleHyphenDemerits: numberOption(
+      options.doubleHyphenDemerits,
+      defaultBreakOptions.doubleHyphenDemerits,
+    ),
+    finalHyphenDemerits: numberOption(
+      options.finalHyphenDemerits,
+      defaultBreakOptions.finalHyphenDemerits,
+    ),
+    emergencyStretch: numberOption(options.emergencyStretch, "auto" as const, NON_NEGATIVE),
+    lastLineMinWidth,
+  };
+  // A table is any object; anything else that is not a boolean is left out.
+  const requestedProtrusion = options.protrusion as unknown;
+  const protrusionOption: boolean | ProtrusionTable =
+    typeof requestedProtrusion === "boolean" ||
+    (typeof requestedProtrusion === "object" && requestedProtrusion !== null)
+      ? (requestedProtrusion as boolean | ProtrusionTable)
+      : true;
   /** User's explicit per-char overrides, kept separate so they also win
    * over any per-font config matched in buildRunMetrics. */
   // Copied, not aliased: every other option is snapshotted at justify() time,
   // and the per-family composition is now memoized, so a caller mutating its
   // own table afterwards would otherwise see a partial, inconsistent effect.
   const protrusionUser: ProtrusionTable | null =
-    typeof options.protrusion === "object"
+    typeof protrusionOption === "object"
       ? Object.fromEntries(
-          Object.entries(options.protrusion).map(([character, codes]) => [
+          Object.entries(protrusionOption).map(([character, codes]) => [
             character,
             { ...codes },
           ]),
         )
       : null;
-  const requestedHang = options.hangingPunctuation;
+  const requestedHang = options.hangingPunctuation as unknown;
   const isHangObject = typeof requestedHang === "object" && requestedHang !== null;
-  const hangObject = isHangObject ? requestedHang : null;
-  const requestedEdges = isHangObject ? requestedHang.edges : requestedHang;
-  const hangMode: HangingPunctuationMode =
-    requestedEdges === undefined || requestedEdges === true
-      ? DEFAULT_HANGING_PUNCTUATION
-      : normalizeHangingPunctuation(requestedEdges);
+  const hangObject = isHangObject ? groupOption(requestedHang) : null;
+  const hangMode = hangingModeOption(isHangObject ? hangObject?.edges : requestedHang);
   /** Each side REPLACES the built-in set; a side left out keeps its default,
    * so naming one edge never silently empties the other. */
+  const requestedChars = hangObject?.characters;
   const hangChars: HangingCharacters =
-    hangObject?.characters === undefined
+    typeof requestedChars !== "object" || requestedChars === null
       ? hangingCharacters
       : {
-          start: hangObject.characters.start ?? hangingCharacters.start,
-          end: hangObject.characters.end ?? hangingCharacters.end,
+          start: stringOption(groupOption(requestedChars).start, hangingCharacters.start),
+          end: stringOption(groupOption(requestedChars).end, hangingCharacters.end),
         };
   // The protrusion MODEL and full hanging are independent settings, even
   // though hanging is implemented as a protrusion overlay: `protrusion: false`
@@ -366,11 +470,10 @@ export function resolveOptions(options: JustifyOptions): ResolvedOptions {
   // empty one. That state — ordinary glyphs exactly flush, eligible marks
   // hanging — is a real typographic choice, and the only way to reject a
   // font's measured optical alignment without also losing hanging quotes.
-  const protrusionModel = options.protrusion !== false;
+  const protrusionModel = protrusionOption !== false;
   // `hangMode` is already normalized: the `false` spelling became "none" above.
   const hanging = hangMode !== "none";
-  const measuredProtrusion =
-    options.protrusion === undefined || options.protrusion === true;
+  const measuredProtrusion = protrusionOption === true;
   const composed =
     !protrusionModel && !hanging
       ? null
@@ -386,21 +489,43 @@ export function resolveOptions(options: JustifyOptions): ResolvedOptions {
   /** The model without the hang overlay: what a glyph left at the line's start
    * by a fully hung mark is worth. */
   const protrusionCredit = composed === null ? undefined : composed.credit;
-  const expansion =
-    options.expansion === false
-      ? false
-      : withOverrides(DEFAULT_EXPANSION, options.expansion ?? {});
-  // withOverrides, never a spread: object spread copies an explicitly present
+  // Field by field, never a spread: object spread copies an explicitly present
   // `boundaryShrink: undefined` — the shape a wrapper building options from
   // its own optional config emits — over the default, and a family-boundary
   // glue shrink of `NaN` then silently changes chosen breaks.
-  const spacing = withOverrides(DEFAULT_SPACING, options.spacing ?? {});
-  const tracking: TrackingOptions | false =
-    options.tracking === false
-      ? false
-      : options.tracking === true || options.tracking === undefined
-        ? DEFAULT_TRACKING
-        : withOverrides(DEFAULT_TRACKING, options.tracking);
+  let expansion: ExpansionOptions | false = false;
+  if (options.expansion !== false) {
+    const requested = groupOption(options.expansion);
+    // A negative step clamps to 0, continuous; a positive one is held to a
+    // step the per-run sampling can afford.
+    const step = numberOption(requested.step, DEFAULT_EXPANSION.step, FRACTION);
+    expansion = {
+      max: numberOption(requested.max, DEFAULT_EXPANSION.max, FRACTION),
+      shrink: numberOption(requested.shrink, DEFAULT_EXPANSION.shrink, { min: 0, max: 0.5 }),
+      step: step > 0 ? Math.max(step, MIN_EXPANSION_STEP) : 0,
+    };
+  }
+  const requestedSpacing = groupOption(options.spacing);
+  const spacing = {
+    stretch: numberOption(requestedSpacing.stretch, DEFAULT_SPACING.stretch, NON_NEGATIVE),
+    shrink: numberOption(requestedSpacing.shrink, DEFAULT_SPACING.shrink, FRACTION),
+    pull: numberOption(requestedSpacing.pull, DEFAULT_SPACING.pull, FRACTION),
+    boundaryShrink: numberOption(
+      requestedSpacing.boundaryShrink,
+      DEFAULT_SPACING.boundaryShrink,
+      FRACTION,
+    ),
+  };
+  const requestedTracking = options.tracking as unknown;
+  let tracking: TrackingOptions | false = DEFAULT_TRACKING;
+  if (requestedTracking === false) tracking = false;
+  else if (typeof requestedTracking === "object" && requestedTracking !== null) {
+    const requested = groupOption(requestedTracking);
+    tracking = {
+      max: numberOption(requested.max, DEFAULT_TRACKING.max, NON_NEGATIVE),
+      shrink: numberOption(requested.shrink, DEFAULT_TRACKING.shrink, FRACTION),
+    };
+  }
 
   let hyphenate = options.hyphenate;
   if (hyphenate !== undefined) {
@@ -424,10 +549,18 @@ export function resolveOptions(options: JustifyOptions): ResolvedOptions {
     buildOpts: {
       ...defaultBuildOptions,
       hyphenate,
-      lastLineFit: Math.max(0, Math.min(1, options.lastLineFit ?? DEFAULT_LAST_LINE_FIT)),
+      lastLineFit: numberOption(options.lastLineFit, DEFAULT_LAST_LINE_FIT, FRACTION),
       lastLineMinWidth,
-      hyphenPenalty: options.hyphenPenalty ?? defaultBuildOptions.hyphenPenalty,
-      exHyphenPenalty: options.exHyphenPenalty ?? defaultBuildOptions.exHyphenPenalty,
+      hyphenPenalty: numberOption(
+        options.hyphenPenalty,
+        defaultBuildOptions.hyphenPenalty,
+        PENALTY,
+      ),
+      exHyphenPenalty: numberOption(
+        options.exHyphenPenalty,
+        defaultBuildOptions.exHyphenPenalty,
+        PENALTY,
+      ),
       protrusion,
       protrusionFirst,
       protrusionCredit,

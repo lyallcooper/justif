@@ -389,3 +389,50 @@ test("a re-read gives back an author's empty class attribute", async ({ page }) 
   });
   expect(r).toEqual({ reread: 2, empty: "", none: null });
 });
+
+test("applyLayoutOptions() leaves the options outside its subset as constructed", async ({
+  page,
+}) => {
+  // Skipping the hyphen-free pass and forcing a break at every hyphenation
+  // point makes these breaker options reaching the layout unmistakable.
+  const forced = { pretolerance: -1, hyphenPenalty: -10000 };
+  await page.evaluate(async () => {
+    const j = window.__justif;
+    j.controller = j.justify(document.querySelectorAll("#host p"), {
+      hyphenate: j.hyphenateEnUS,
+    });
+    await j.controller.ready;
+  });
+  await waitForQuiescence(page);
+  const constructed = await lineTexts(page);
+
+  // The premise: the same penalty given at construction does change the lines.
+  await page.evaluate(async (penalty) => {
+    const j = window.__justif;
+    j.controller!.destroy();
+    j.controller = j.justify(document.querySelectorAll("#host p"), {
+      hyphenate: j.hyphenateEnUS,
+      ...penalty,
+    });
+    await j.controller.ready;
+  }, forced);
+  await waitForQuiescence(page);
+  expect(await lineTexts(page)).not.toEqual(constructed);
+
+  await page.evaluate(async () => {
+    const j = window.__justif;
+    j.controller!.destroy();
+    j.controller = j.justify(document.querySelectorAll("#host p"), {
+      hyphenate: j.hyphenateEnUS,
+    });
+    await j.controller.ready;
+  });
+  await waitForQuiescence(page);
+  // An untyped caller handing over a whole option object.
+  await page.evaluate(
+    (config) => window.__justif.controller!.applyLayoutOptions(config as never),
+    { ...forced, tracking: true },
+  );
+  await waitForQuiescence(page);
+  expect(await lineTexts(page)).toEqual(constructed);
+});
