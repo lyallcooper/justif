@@ -22,10 +22,13 @@ async function openFixture(page: Page): Promise<void> {
 interface Verdict {
   enhanced: boolean;
   reason: string | null;
-  /** Visual lines, rights relative to the content edge (so 0 is flush). */
-  lines: Array<{ offset: number; text: string; last: boolean }>;
+  /** Visual lines: `offset` is the right end relative to the content edge
+   * (so 0 is flush), `start` the left end relative to the content start. */
+  lines: Array<{ offset: number; start: number; text: string; last: boolean }>;
   /** Lowest word-spacing any rendered segment carries, in px. */
   minWordSpacingPx: number | null;
+  /** The natural width of a space in the paragraph's own font, in px. */
+  spacePx: number;
 }
 
 /**
@@ -71,15 +74,24 @@ async function verdicts(
         const spacings = [...el.querySelectorAll<HTMLElement>(".justif-seg")].map((seg) =>
           parseFloat(getComputedStyle(seg).wordSpacing),
         );
+        const style = getComputedStyle(el);
+        const contentLeft =
+          el.getBoundingClientRect().left +
+          parseFloat(style.paddingLeft) +
+          parseFloat(style.borderLeftWidth);
+        const context = document.createElement("canvas").getContext("2d")!;
+        context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
         out[el.dataset.case!] = {
           enhanced: el.hasAttribute("data-justif"),
           reason: reasons.get(el) ?? null,
           lines: geometry.lines.map((line, i) => ({
             offset: line.right - geometry.contentRight,
+            start: line.left - contentLeft,
             text: line.texts.join(" "),
             last: i === geometry.lines.length - 1,
           })),
           minWordSpacingPx: spacings.length > 0 ? Math.min(...spacings) : null,
+          spacePx: context.measureText(" ").width,
         };
       }
       return out as Record<string, Verdict>;
@@ -96,6 +108,12 @@ function expectFlush(name: string, verdict: Verdict): void {
   for (const line of set) {
     expect.soft(Math.abs(line.offset), `${name}: "${line.text.slice(0, 40)}"`).toBeLessThan(0.5);
   }
+  // A line the model measured right needs no more shrink than the default
+  // third of a space; squeezing past that is the correction pass rescuing a
+  // wrong measurement.
+  expect(verdict.minWordSpacingPx!, `${name} word-spacing`).toBeGreaterThanOrEqual(
+    -verdict.spacePx / 3 - 0.05,
+  );
 }
 
 const PROSE =
@@ -293,6 +311,44 @@ test("word-break: keep-all keeps CJK paragraphs native, and only those", async (
   }
   expectFlush("latin-keep-all", result["latin-keep-all"]!);
   expectFlush("latin-run", result["latin-run"]!);
+});
+
+test("text-indent is resolved where the model can carry it and declined where not", async ({
+  page,
+}) => {
+  // 2em is 34px here and 5% of the 440px measure is 22px. The keywords are
+  // real in both Chromium and WebKit: `hanging` indents every line BUT the
+  // first, `each-line` also indents after each forced break.
+  const indented = (name: string, indent: string, body = PROSE) =>
+    `<p data-case="${name}" style="${CASE_STYLE};text-indent:${indent}">${body}</p>`;
+  const result = await verdicts(
+    page,
+    indented("em", "2em") +
+      indented("percent", "5%") +
+      indented("calc-zero-percent", "calc(2em + 0%)") +
+      indented("each-line", "2em each-line") +
+      indented("zero-hanging", "0 hanging") +
+      indented("calc-mixed", "calc(2em + 5%)") +
+      indented("hanging", "2em hanging") +
+      indented("each-line-br", "2em each-line", `${PROSE}<br>${PROSE}`) +
+      indented("max", "max(1em, 5%)"),
+  );
+  const firstLineStarts: Record<string, number> = {
+    em: 34,
+    percent: 22,
+    "calc-zero-percent": 34,
+    "each-line": 34,
+    "zero-hanging": 0,
+  };
+  for (const [name, start] of Object.entries(firstLineStarts)) {
+    expectFlush(name, result[name]!);
+    expect(result[name]!.lines[0]!.start, name).toBeCloseTo(start, 0);
+    expect(result[name]!.lines[1]!.start, name).toBeCloseTo(0, 0);
+  }
+  for (const name of ["calc-mixed", "hanging", "each-line-br", "max"]) {
+    expect(result[name]!.enhanced, name).toBe(false);
+    expect(result[name]!.reason, name).toMatch(/^text-indent: /);
+  }
 });
 
 test("a stray byte-order mark does not read as right-to-left text", async ({ page }) => {

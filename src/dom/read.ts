@@ -819,6 +819,55 @@ function inlineBailReason(
   return null;
 }
 
+const CSS_NUMBER = String.raw`[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?`;
+const INDENT_LENGTH = new RegExp(`^(${CSS_NUMBER})(px|%)$`, "i");
+/** A computed length-percentage sum, such as `calc(5% + 34px)`. Chromium and
+ * WebKit put the percentage first; the order is not relied on. */
+const INDENT_CALC = new RegExp(
+  `^calc\\((${CSS_NUMBER})(px|%)\\s+([-+])\\s+(${CSS_NUMBER})(px|%)\\)$`,
+  "i",
+);
+
+/**
+ * The paragraph's computed `text-indent` as the one first-line indent the
+ * model carries — a fixed px length, or a percentage re-resolved against the
+ * measure on every layout — or the reason it cannot be carried.
+ *
+ * A computed value keeps a percentage symbolic, so `calc(2em + 5%)` reads back
+ * as `calc(5% + 34px)`: carried when the percentage is zero, declined when the
+ * indent needs both parts (or `min()`/`max()` of them). The keywords change
+ * which lines are indented: `hanging` indents every line except the first,
+ * which the model cannot express, and `each-line` adds the lines after each
+ * forced break, which only matters when there is one. Neither matters for a
+ * zero indent.
+ */
+function readTextIndent(
+  value: string,
+  hasHardBreaks: boolean,
+): { px: number; pct: number | null } | string {
+  const tokens = splitCss(value, false);
+  if (tokens.length === 0) return { px: 0, pct: null };
+  const lengths = tokens.filter((token) => token !== "hanging" && token !== "each-line");
+  let indent: { px: number; pct: number | null } | null = null;
+  const simple = lengths.length === 1 ? INDENT_LENGTH.exec(lengths[0]!) : null;
+  const calc = lengths.length === 1 ? INDENT_CALC.exec(lengths[0]!) : null;
+  if (simple !== null) {
+    const amount = parseFloat(simple[1]!);
+    indent = simple[2] === "%" ? { px: 0, pct: amount / 100 } : { px: amount, pct: null };
+  } else if (calc !== null && calc[2] !== calc[5]) {
+    const first = parseFloat(calc[1]!);
+    const second = (calc[3] === "-" ? -1 : 1) * parseFloat(calc[4]!);
+    const [px, pct] = calc[2] === "px" ? [first, second] : [second, first];
+    if (pct === 0) indent = { px, pct: null };
+  }
+  if (indent === null) return `text-indent: ${value}`;
+  if (indent.px === 0 && !indent.pct) return indent;
+  if (tokens.includes("hanging") || (hasHardBreaks && tokens.includes("each-line"))) {
+    return `text-indent: ${value}`;
+  }
+  return indent;
+}
+
 /**
  * Reads a paragraph into styled runs plus its available measure. Returns
  * a human-readable skip reason (string) when the content or styling is out
@@ -1180,9 +1229,10 @@ export function readParagraph(p: HTMLElement, batch?: ScanBatch): ParagraphScan 
 
   const contentWidth = fragments.contentWidth;
 
-  let textIndent = parseFloat(cs.textIndent) || 0;
-  const textIndentPct = cs.textIndent.endsWith("%") ? textIndent / 100 : null;
-  if (textIndentPct !== null) textIndent = textIndentPct * contentWidth;
+  const indent = readTextIndent(cs.textIndent, hardBreaks.length > 0);
+  if (typeof indent === "string") return indent;
+  const textIndentPct = indent.pct;
+  const textIndent = textIndentPct !== null ? textIndentPct * contentWidth : indent.px;
 
   const lineHeightPx = parseFloat(cs.lineHeight);
   const styles = cs as CSSStyleDeclaration & {
