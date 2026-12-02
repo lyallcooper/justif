@@ -8384,13 +8384,37 @@ test("transformed resize measurements stay in one coordinate space", async ({ pa
     await resized;
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     observer.disconnect();
+    // Let the correction pass settle before reading where lines end.
+    for (let previous = p.innerHTML, i = 0; i < 16; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 120));
+      if (p.innerHTML === previous) break;
+      previous = p.innerHTML;
+    }
+    // Line ends in the paragraph's own CSS pixels, relative to its content
+    // edge: client rects are 1.5x those.
+    const rect = p.getBoundingClientRect();
+    const scale = rect.width / p.offsetWidth;
+    const style = getComputedStyle(p);
+    const contentRight =
+      rect.right - (parseFloat(style.paddingRight) + parseFloat(style.borderRightWidth)) * scale;
+    const lines = window.__justifLines(p).lines;
+    const context = document.createElement("canvas").getContext("2d")!;
+    context.font = style.font;
     return {
       before,
-      after: p.getBoundingClientRect().width,
+      after: rect.width,
       minWidth: getComputedStyle(p).minWidth,
       inlineMinWidth: p.style.minWidth,
       enhanced: p.hasAttribute("data-justif"),
       probed: styleHistory.some((style) => style?.includes("min-width") === true),
+      lineCount: lines.length,
+      setLineOffsets: lines.slice(0, -1).map((line) => (line.right - contentRight) / scale),
+      minWordSpacing: Math.min(
+        ...[...p.querySelectorAll<HTMLElement>(".justif-seg")].map((seg) =>
+          parseFloat(getComputedStyle(seg).wordSpacing),
+        ),
+      ),
+      spacePx: context.measureText(" ").width,
     };
   });
 
@@ -8400,6 +8424,11 @@ test("transformed resize measurements stay in one coordinate space", async ({ pa
   expect(r.minWidth).toBe("0px");
   expect(r.inlineMinWidth).toBe("");
   expect(r.probed).toBe(false);
+  // Set to the 340px measure it has in its own pixels, not to the 510px its
+  // client rect shows: flush, without squeezing spaces to get there.
+  expect(r.lineCount).toBeGreaterThan(2);
+  for (const offset of r.setLineOffsets) expect.soft(Math.abs(offset)).toBeLessThan(0.5);
+  expect(r.minWordSpacing).toBeGreaterThanOrEqual(-r.spacePx / 3 - 0.05);
 });
 
 test("observeResize:false applies wrap-guarantee corrections before returning", async ({

@@ -58,8 +58,12 @@ export interface AtomicFontSample {
 export interface AtomicBox {
   /** The author's own element, deep-cloned into the line that holds it. */
   source: Element;
-  /** Margin-box advance, measured in the author's own layout. */
+  /** Margin-box advance, measured in the author's own layout, in the
+   * paragraph's CSS pixels. */
   widthPx: number;
+  /** The paragraph holding the object, whose scale converts the object's
+   * client rect into those pixels. */
+  paragraph: HTMLElement;
   /** Whether this object's rendered advance is measurable and must be kept
    * current. Out-of-flow accessibility subtrees deliberately stay at zero. */
   inFlow: boolean;
@@ -103,9 +107,10 @@ function activeAtomicElement(box: AtomicBox): Element | null {
   return box.rendered?.isConnected === true ? box.rendered : null;
 }
 
-/** Margin-box advance of an in-flow atomic object in its current rendering.
- * Null means the number this reads is not the object's advance — the paragraph
- * is layout-skipped, no live rendering exists, or a transform has appeared. */
+/** Margin-box advance of an in-flow atomic object in its current rendering,
+ * in the paragraph's CSS pixels. Null means the number this reads is not the
+ * object's advance — the paragraph is layout-skipped or has no single scale,
+ * no live rendering exists, or a transform has appeared on the object. */
 function atomicAdvance(box: AtomicBox): number | null {
   if (!box.inFlow) return 0;
   const el = activeAtomicElement(box);
@@ -116,6 +121,8 @@ function atomicAdvance(box: AtomicBox): number | null {
   // content-visibility can make a connected descendant report a zero rect.
   // Never replace a real modeled object with that placeholder measurement.
   if (box.widthPx > 0 && rect.width === 0 && rect.height === 0) return null;
+  const fragments = fragmentBoxesOf(box.paragraph);
+  if (!fragments.ok) return null;
   const style = view.getComputedStyle(el);
   // A scaled or rotated box is why readAtomicBox rejects such an object
   // outright: the rect is not the advance. One that appears AFTER the scan —
@@ -124,7 +131,7 @@ function atomicAdvance(box: AtomicBox): number | null {
   if (boxTransformed(style)) return null;
   const margins =
     (parseFloat(style.marginLeft) || 0) + (parseFloat(style.marginRight) || 0);
-  return Math.max(0, rect.width + margins);
+  return Math.max(0, rect.width / fragments.scale + margins);
 }
 
 /** Whether this object's live rendering disagrees with its modeled advance.
@@ -717,7 +724,12 @@ function atomicFontSamples(el: Element): AtomicFontSample[] {
  * descends into it as before), or a bail string when it is atomic in shape
  * but not in a form the writer can reproduce.
  */
-function readAtomicBox(el: Element, elStyle: CSSStyleDeclaration): AtomicBox | string | null {
+function readAtomicBox(
+  el: Element,
+  elStyle: CSSStyleDeclaration,
+  paragraph: HTMLElement,
+  scale: number,
+): AtomicBox | string | null {
   const outOfFlow = elStyle.position === "absolute" || elStyle.position === "fixed";
   const inFlowAtomic =
     !outOfFlow &&
@@ -734,7 +746,15 @@ function readAtomicBox(el: Element, elStyle: CSSStyleDeclaration): AtomicBox | s
     return `atomic <${name}> contains content a clone would not reproduce`;
   }
   if (outOfFlow) {
-    return { source: el, widthPx: 0, inFlow: false, fonts: [], rendered: null, style: [] };
+    return {
+      source: el,
+      widthPx: 0,
+      paragraph,
+      inFlow: false,
+      fonts: [],
+      rendered: null,
+      style: [],
+    };
   }
   // An image that has not loaded can still resize the object after it is
   // measured, for the reason images are rejected in the text itself (see
@@ -747,8 +767,8 @@ function readAtomicBox(el: Element, elStyle: CSSStyleDeclaration): AtomicBox | s
   }
   // A transform scales the rect but not the advance the box occupies, so the
   // one number this model has for the object would be the wrong one. (An
-  // ANCESTOR transform scales the paragraph's own measure by the same factor
-  // — see contentWidthOf — so those stay consistent and are not rejected.)
+  // ancestor's uniform scale or zoom is the paragraph's too, and dividing by
+  // the paragraph's scale takes it back out.)
   if (boxTransformed(elStyle)) return `transformed atomic <${name}>`;
   const rect = el.getBoundingClientRect();
   // Margins on an atomic box ARE modelable, unlike the ones on an inline: the
@@ -760,7 +780,8 @@ function readAtomicBox(el: Element, elStyle: CSSStyleDeclaration): AtomicBox | s
     (parseFloat(elStyle.marginLeft) || 0) + (parseFloat(elStyle.marginRight) || 0);
   return {
     source: el,
-    widthPx: Math.max(0, rect.width + margins),
+    widthPx: Math.max(0, rect.width / scale + margins),
+    paragraph,
     inFlow: true,
     fonts: atomicFontSamples(el),
     rendered: null,
@@ -792,6 +813,11 @@ function inlineBailReason(
   // What renders is the shadow tree, not the light children the walk would
   // read, and a clone does not carry the shadow root along.
   if (el.shadowRoot !== null) return `inline <${name}> hosts a shadow root`;
+  // Zoom scales the rendered text but not the computed font size the model
+  // measures it at. On the paragraph or above it, it scales the measure by
+  // the same factor (see geometry.ts); inside the paragraph, it does not.
+  const zoom = elStyle.getPropertyValue("zoom");
+  if (zoom !== "" && zoom !== "1" && zoom !== "normal") return `zoom on inline <${name}>`;
   // Margins add layout width OUTSIDE the border box, where neither the box
   // widths nor the rendered clones carry them. Bail; native rendering
   // handles them fine.
@@ -1076,7 +1102,7 @@ export function readParagraph(p: HTMLElement, batch?: ScanBatch): ParagraphScan 
           return;
         }
         const elStyle = view.getComputedStyle(el);
-        const atomic = readAtomicBox(el, elStyle);
+        const atomic = readAtomicBox(el, elStyle, p, fragments.scale);
         if (typeof atomic === "string") {
           skip = atomic;
           return;
@@ -1210,6 +1236,11 @@ export function readParagraph(p: HTMLElement, batch?: ScanBatch): ParagraphScan 
   // reason of its own, and reporting it as a conflict with the element float
   // would send the author after a ::first-letter that never measured.
   if (typeof floatDetails === "string") return floatDetails;
+  // Float geometry is read and compared in client rects throughout; only the
+  // line model and its corrections convert out of a scaled coordinate space.
+  if (fragments.scale !== 1 && (elementFloat !== null || floatDetails !== null)) {
+    return "float in a scaled or zoomed paragraph";
+  }
   if (elementFloat !== null && floatDetails !== null) {
     return "leading floated element conflicts with ::first-letter";
   }
@@ -1277,10 +1308,11 @@ export function readParagraph(p: HTMLElement, batch?: ScanBatch): ParagraphScan 
  * THE definition of a paragraph's measure: everything that stores, compares or
  * breaks to a width — the initial scan, resize handling, the correction pass's
  * own validation — has to get it from here or from `fragmentBoxesOf` beneath
- * it. Client rects are transformed by any ancestor `transform`, so a width
- * sourced anywhere else (a ResizeObserver entry's inline size, most temptingly)
- * silently disagrees with this one by the scale factor, and every comparison
- * between them reads as a layout change that never happened.
+ * it. It is in the paragraph's own CSS pixels, untouched by an ancestor's
+ * uniform `transform` or `zoom` (see geometry.ts); a width sourced anywhere
+ * else can disagree with it in ways (rounding, a scrollbar gutter, a source
+ * in client-rect pixels) that every comparison would read as a layout change
+ * that never happened.
  */
 export function contentWidthOf(p: HTMLElement): number | string {
   const view = p.ownerDocument.defaultView;

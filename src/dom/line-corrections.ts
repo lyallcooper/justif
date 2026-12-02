@@ -332,12 +332,16 @@ function contentEndOf(fragment: DOMRect, fragments: FragmentBoxes, rtl: boolean)
  * segment's `text-transform` changes the text's length, which puts those
  * offsets out of step with the glyph run — the same read measureLineExtent
  * refuses to make. The caller leaves the line's provisional pad standing.
+ *
+ * The coordinate is in client-rect pixels; `scale` converts the paragraph's
+ * CSS pixels into them.
  */
 function paintedEndOf(
   entries: readonly LineEntry[],
   endText: (LineEntry & { seg: RenderSegment }) | undefined,
   range: Range,
   rtl: boolean,
+  scale: number,
 ): { value: number; rect: DOMRect } | null {
   const paintEndEntry = entries[entries.length - 1]!;
   let paintRect: DOMRect;
@@ -387,7 +391,7 @@ function paintedEndOf(
     paintEndEntry.marginEndEl !== paintEndEntry.paintEndEl &&
     paintEndEntry.paintEndEl.contains(paintEndEntry.marginEndEl)
   ) {
-    value -= parseFloat(paintEndEntry.marginEndEl.style.marginInlineEnd) || 0;
+    value -= (parseFloat(paintEndEntry.marginEndEl.style.marginInlineEnd) || 0) * scale;
   }
   return { value, rect: paintRect };
 }
@@ -598,7 +602,9 @@ export function measureCorrections(
         // Recorded as ink first: the paragraph is rendered, it is only this
         // line's correction that cannot be derived.
         if (unmeasurable) continue;
-        const layout = rectPx + modelPx;
+        // Rects are in client-rect pixels and the model in the paragraph's
+        // CSS pixels; they differ under a scaling transform or zoom.
+        const layout = rectPx / fragments.scale + modelPx;
         const overflow = layout - availableWidth;
         const textEntries = entries.filter(
           (entry): entry is LineEntry & { seg: RenderSegment } => entry.seg !== null,
@@ -674,7 +680,7 @@ export function measureCorrections(
             const fragment = fragmentForLine(fragments.rects, lineRect!, rtl === true);
             const contentEnd = contentEndOf(fragment, fragments, rtl === true);
             const paintEndEntry = entries[entries.length - 1]!;
-            const painted = paintedEndOf(entries, endText, range, rtl === true);
+            const painted = paintedEndOf(entries, endText, range, rtl === true, fragments.scale);
             if (painted === null) continue;
             const paintRect = painted.rect;
             // The hyphen carrier is the one line-end box the engine can move
@@ -698,8 +704,9 @@ export function measureCorrections(
               }
             }
             const desiredEnd =
-              (rtl ? -contentEnd : contentEnd) + rightHang + deliberateOverflow - objectSpare;
-            adjustmentPx = painted.value - desiredEnd;
+              (rtl ? -contentEnd : contentEnd) +
+              (rightHang + deliberateOverflow - objectSpare) * fragments.scale;
+            adjustmentPx = (painted.value - desiredEnd) / fragments.scale;
           }
           const spacing = distributeAdjustment(textEntries, adjustmentPx);
           // With no legitimate spacing recipient, keep the provisional wrap

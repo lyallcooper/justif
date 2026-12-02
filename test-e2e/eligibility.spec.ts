@@ -497,3 +497,77 @@ test("a paragraph that is its own scroll container is set inside its gutter", as
     await browser.close();
   }
 });
+
+test("a uniformly scaled or zoomed paragraph is set in its own CSS pixels", async ({ page }) => {
+  await openFixture(page);
+  const wrap = (transform: string, body: string) =>
+    `<div style="transform:${transform};transform-origin:0 0">${body}</div>`;
+  const boxed = `${CASE_STYLE};padding:0 12px;border:2px solid`;
+  const plain = (name: string) => `<p data-case="${name}" style="${boxed}">${PROSE}</p>`;
+  const object = (name: string) =>
+    `<p data-case="${name}" style="${boxed}">${PROSE} An ` +
+    // Text set flush right in the object, so a line it ends still reports
+    // where the line ends.
+    `<span style="display:inline-block;width:60px;text-align:right">chip</span> ` +
+    `object rides along in the text of this paragraph.</p>`;
+  const result = await verdicts(
+    page,
+    plain("plain") +
+      object("object") +
+      wrap("scale(0.5)", plain("scale-0.5")) +
+      wrap("scale(1.5)", plain("scale-1.5")) +
+      `<div style="zoom:1.5">${plain("zoom-1.5")}</div>` +
+      plain("own-zoom").replace('style="', 'style="zoom:1.5;') +
+      wrap("translate(30px, 10px)", plain("translated")) +
+      wrap("scale(1.5)", object("scaled-object")) +
+      wrap("scale(1.5)", `<p data-case="scaled-rtl" dir="rtl" style="${boxed}">${RTL_PROSE}</p>`),
+  );
+  for (const [name, verdict] of Object.entries(result)) expectFlush(name, verdict);
+  // The same measure in CSS pixels breaks into the same lines.
+  const texts = (name: string) => result[name]!.lines.map((line) => line.text);
+  for (const name of ["scale-0.5", "scale-1.5", "zoom-1.5", "own-zoom", "translated"]) {
+    expect(texts(name), name).toEqual(texts("plain"));
+  }
+  expect(texts("scaled-object")).toEqual(texts("object"));
+  for (const line of result["scaled-rtl"]!.lines.filter((l) => !l.last)) {
+    expect.soft(Math.abs(line.start), `scaled-rtl: "${line.text.slice(0, 40)}"`).toBeLessThan(0.5);
+  }
+});
+
+test("a rotated, skewed or unevenly scaled paragraph stays native", async ({ page }) => {
+  await openFixture(page);
+  const wrap = (name: string, transform: string) =>
+    `<div style="transform:${transform};transform-origin:0 0">` +
+    `<p data-case="${name}" style="${CASE_STYLE}">${PROSE}</p></div>`;
+  const result = await verdicts(
+    page,
+    wrap("rotate", "rotate(8deg)") +
+      wrap("rotate-90", "rotate(90deg)") +
+      wrap("skew", "skewX(12deg)") +
+      wrap("squash", "scale(1.5, 1)") +
+      wrap("perspective", "perspective(400px) rotateY(20deg)") +
+      wrap("rotate-property", "none;rotate:8deg") +
+      wrap("scale-property", "none;scale:1.5 1"),
+  );
+  for (const [name, verdict] of Object.entries(result)) {
+    expect(verdict.enhanced, name).toBe(false);
+    expect(verdict.reason, name).toContain("transform");
+  }
+});
+
+test("zoom inside a paragraph, or a float in a scaled one, stays native", async ({ page }) => {
+  await openFixture(page);
+  const result = await verdicts(
+    page,
+    `<p data-case="inline-zoom" style="${CASE_STYLE}">In <span style="zoom:1.5">olden ` +
+      `times when wishing</span> still helped one, there lived a king whose daughters ` +
+      `were all beautiful; and the youngest was so beautiful that the sun itself.</p>` +
+      `<div style="transform:scale(1.5);transform-origin:0 0"><p data-case="scaled-float" ` +
+      `style="${CASE_STYLE}"><span style="float:left;width:40px;height:40px"></span>` +
+      `${PROSE}</p></div>`,
+  );
+  expect(result["inline-zoom"]!.enhanced).toBe(false);
+  expect(result["inline-zoom"]!.reason).toBe("zoom on inline <span>");
+  expect(result["scaled-float"]!.enhanced).toBe(false);
+  expect(result["scaled-float"]!.reason).toBe("float in a scaled or zoomed paragraph");
+});
