@@ -1,3 +1,13 @@
+/**
+ * Publishes one already-validated npm tarball, idempotently.
+ *
+ * The Release workflow runs this in a job that holds the npm OIDC token but
+ * has installed nothing: no package.json, no node_modules, only this file and
+ * the tarball the build job packed. So it takes the package spec as an
+ * argument, refuses a tarball whose bytes are not the ones recorded at pack
+ * time, and runs no lifecycle scripts.
+ */
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,6 +17,13 @@ export function comparePublishedIntegrity(published, expected) {
   if (published === null) return "missing";
   return published === expected ? "matching" : "conflict";
 }
+
+/** The Subresource Integrity string npm records for a tarball's bytes. */
+export function tarballIntegrity(bytes) {
+  return `sha512-${createHash("sha512").update(bytes).digest("base64")}`;
+}
+
+const SPEC_RE = /^(?:@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*@\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 
 function runNpm(args, { allowMissing = false, inherit = false } = {}) {
   const result = spawnSync("npm", args, {
@@ -40,11 +57,11 @@ function sleep(milliseconds) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
 }
 
-function parseArgs(args) {
+export function parseArgs(args) {
   const options = {};
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index];
-    if (!["--tarball", "--integrity"].includes(argument)) {
+    if (!["--tarball", "--integrity", "--spec"].includes(argument)) {
       throw new Error(`Unexpected argument: ${argument}`);
     }
     const value = args[index + 1];
@@ -52,18 +69,28 @@ function parseArgs(args) {
     options[argument.slice(2)] = value;
     index += 1;
   }
-  if (!options.tarball || !options.integrity) {
+  if (!options.tarball || !options.integrity || !options.spec) {
     throw new Error(
-      "Usage: node tools/publish-release.mjs --tarball path --integrity sha512-...",
+      "Usage: node tools/publish-release.mjs --tarball path --integrity sha512-... --spec name@version",
     );
+  }
+  if (!SPEC_RE.test(options.spec)) {
+    throw new Error(`Invalid package spec: ${options.spec}`);
   }
   return options;
 }
 
 function main() {
   const options = parseArgs(process.argv.slice(2));
-  const packageJson = JSON.parse(readFileSync("package.json", "utf8"));
-  const spec = `${packageJson.name}@${packageJson.version}`;
+  const { spec } = options;
+  const actual = tarballIntegrity(readFileSync(options.tarball));
+  if (actual !== options.integrity) {
+    throw new Error(
+      `${options.tarball} has integrity ${actual}, not the ${options.integrity} recorded when it was packed`,
+    );
+  }
+  console.log(`${options.tarball} matches the packed integrity`);
+
   const before = publishedIntegrity(spec);
   const state = comparePublishedIntegrity(before, options.integrity);
 
@@ -78,7 +105,9 @@ function main() {
   }
 
   console.log(`Publishing ${spec} from the verified tarball`);
-  runNpm(["publish", options.tarball, "--access", "public"], { inherit: true });
+  runNpm(["publish", options.tarball, "--access", "public", "--ignore-scripts"], {
+    inherit: true,
+  });
 
   const deadline = Date.now() + 5 * 60_000;
   while (true) {

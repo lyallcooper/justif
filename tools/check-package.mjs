@@ -236,7 +236,7 @@ function main() {
     if (options["github-output"]) {
       appendFileSync(
         options["github-output"],
-        `tarball=${tarball}\nintegrity=${validated.integrity}\n`,
+        `tarball=${tarball}\nfilename=${validated.filename}\nintegrity=${validated.integrity}\n`,
       );
     }
     console.log(

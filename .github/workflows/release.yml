@@ -11,6 +11,12 @@ concurrency:
 permissions:
   contents: read
 
+# Only the publish job can mint the npm OIDC token, so it installs nothing and
+# runs no build: it receives the tarball the build job validated, checks it is
+# byte-for-byte the one recorded there, and publishes it. Every dependency
+# install script, test and build step runs in the build job, which has a
+# read-only token and no id-token permission. npm's trusted publisher is bound
+# to this workflow file, so publishing has to stay in it.
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -21,10 +27,12 @@ jobs:
     outputs:
       version: ${{ steps.metadata.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
+      # Credentials stay configured here for the fetch of main below; this
+      # job runs only dependency-free scripts from the repository.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "24"
           package-manager-cache: false
@@ -43,19 +51,22 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node tools/wait-for-ci.mjs --sha "$GITHUB_SHA"
 
-  publish:
+  build:
     needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
-      id-token: write
+    outputs:
+      filename: ${{ steps.pack.outputs.filename }}
+      integrity: ${{ steps.pack.outputs.integrity }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "24"
-          registry-url: "https://registry.npmjs.org"
           package-manager-cache: false
       - run: npm ci
       - run: npm run typecheck
@@ -68,11 +79,52 @@ jobs:
           node tools/check-package.mjs
           --pack-destination "$RUNNER_TEMP/justif-package"
           --github-output "$GITHUB_OUTPUT"
+      - name: Hand the validated tarball to the publish job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-package
+          path: ${{ steps.pack.outputs.tarball }}
+          if-no-files-found: error
+          # A rerun of this job packs again; the publish job checks whatever
+          # it downloads against the integrity this job records.
+          overwrite: true
+
+  publish:
+    needs: [verify, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      # The one repository file this job runs. It has no dependencies.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/publish-release.mjs
+          sparse-checkout-cone-mode: false
+      # npm 11.5.1 or later is what exchanges the OIDC token, so this is not
+      # the runner's preinstalled Node.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+          package-manager-cache: false
+      - name: Download the validated tarball
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-package
+          path: ${{ runner.temp }}/justif-package
       - name: Publish exact artifact through npm trusted publishing
+        env:
+          TARBALL: ${{ runner.temp }}/justif-package/${{ needs.build.outputs.filename }}
+          INTEGRITY: ${{ needs.build.outputs.integrity }}
+          EXPECTED_SPEC: justif@${{ needs.verify.outputs.version }}
         run: >-
           node tools/publish-release.mjs
-          --tarball "${{ steps.pack.outputs.tarball }}"
-          --integrity "${{ steps.pack.outputs.integrity }}"
+          --tarball "$TARBALL"
+          --integrity "$INTEGRITY"
+          --spec "$EXPECTED_SPEC"
 
   release:
     needs: [verify, publish]
@@ -81,8 +133,10 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "24"
           package-manager-cache: false
@@ -94,12 +148,13 @@ jobs:
       - name: Create GitHub release if needed
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.verify.outputs.version }}
         run: |
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             echo "GitHub release $GITHUB_REF_NAME already exists"
           else
             gh release create "$GITHUB_REF_NAME" \
               --verify-tag \
-              --title "justif ${{ needs.verify.outputs.version }}" \
+              --title "justif $VERSION" \
               --notes-file release-notes.md
           fi
