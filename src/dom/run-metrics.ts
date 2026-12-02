@@ -203,6 +203,11 @@ export function buildRunMetrics(
     const perFontFirst = perFontTables?.first;
     const perFontCredit = perFontTables?.credit;
     const naturalSpace = spaceWidthIn(spec, () => run.text);
+    // The segment writer compares a synthetic run-boundary no-break space with
+    // this one, in the same context. For a DOM-measured spec that is a probe,
+    // and the writer runs outside any measurement batch, so a miss there would
+    // force a layout of its own; asking here puts it in this build's batch.
+    if (requiresDomMeasurement(spec)) separatorWidthIn(spec, () => run.text, " ");
     // Oversized secondary-font spaces (monospace inline code — a full cell
     // wide) get downward pressure toward the paragraph's base space: the
     // line's rhythm is set by the base font, and a raw cell-space reads as
