@@ -29,12 +29,6 @@ import type { PatchPass } from "./patch.js";
 import { refreshAtomicWidths } from "./read.js";
 import type { PendingParagraph } from "./write.js";
 
-/** What one call to the patch writer did. */
-export interface PatchOutcome {
-  changed: boolean;
-  pending: PendingParagraph | null;
-}
-
 /** Where a correction pass announces a paragraph whose rendering it changed;
  * the controller supplies one that respects its own batching. */
 type NoteRelayout = (p: HTMLElement) => void;

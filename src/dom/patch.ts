@@ -30,13 +30,18 @@ import {
   type ParaState,
   restoreManagedOutput,
 } from "./paragraph-state.js";
-import type { PatchOutcome } from "./corrections.js";
 import type { DrainQueues } from "./drain.js";
 import type { FloatTracking } from "./floats.js";
-import { type RenderContent, writeParagraph } from "./write.js";
+import { type PendingParagraph, type RenderContent, writeParagraph } from "./write.js";
 
 /** A float that leaves less than this beside it has no usable line box. */
 const MIN_FLOAT_LINE_WIDTH_PX = 1;
+
+/** What one call to the patch writer did. */
+export interface PatchOutcome {
+  changed: boolean;
+  pending: PendingParagraph | null;
+}
 
 /** One paragraph's chosen breaks, ready to write. */
 interface PartsLayout {
