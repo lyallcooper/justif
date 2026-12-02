@@ -21,6 +21,8 @@ import { readdirSync, readFileSync, statSync, writeFileSync, existsSync } from "
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { transform as esbuildTransform } from "esbuild";
+import { minify as terserMinify } from "terser";
+import { assertOnlyRenamed } from "./assert-only-renamed.mjs";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const dist = join(root, "dist");
@@ -140,14 +142,46 @@ const minifiedAuto = await esbuildTransform(autoSource, {
   minify: true,
 });
 
+// Then rename its bindings again, with terser's mangler. esbuild gives the
+// most-used bindings the shortest names, which is the smallest raw output but
+// not the most compressible: terser draws names from an alphabet ordered by
+// the output's own character frequencies and reuses the same few names in
+// scope after scope, which makes this bundle about 3.5% smaller under gzip and
+// brotli at the same raw size. Its compressor stays off, so the only change to
+// esbuild's output is how local and top-level bindings are spelled, which
+// esbuild has already rewritten anyway; assertOnlyRenamed holds it to that.
+const renamedAuto = await terserMinify(minifiedAuto.code, {
+  module: true,
+  ecma: 2020,
+  compress: false,
+  mangle: { toplevel: true },
+  format: {
+    // Keep UTF-8 literals, as esbuild's `charset` does above.
+    ascii_only: false,
+    // Keep legal comments, as esbuild does by default.
+    comments: "some",
+    // esbuild leaves a key quoted when its letters are newer than ES5's
+    // Unicode tables (`"ȷ"` among protrusion.ts's base letters). Terser would
+    // unquote it by its own, newer tables, and a key some engine does not
+    // read as an identifier is a syntax error that takes the whole file down.
+    keep_quoted_props: true,
+  },
+});
+if (renamedAuto.code === undefined) throw new Error("lower-dist: terser produced no output for auto.js");
+try {
+  assertOnlyRenamed(minifiedAuto.code, renamedAuto.code);
+} catch (error) {
+  throw new Error(`lower-dist: renaming auto.js's bindings: ${error}`);
+}
+
 const sourceBytes = Buffer.byteLength(autoSource);
-const minifiedBytes = Buffer.byteLength(minifiedAuto.code);
+const minifiedBytes = Buffer.byteLength(renamedAuto.code);
 if (minifiedBytes >= sourceBytes) {
   throw new Error(
     `lower-dist: minifying auto.js did not reduce its size (${sourceBytes} -> ${minifiedBytes} bytes)`,
   );
 }
-writeFileSync(autoPath, minifiedAuto.code);
+writeFileSync(autoPath, renamedAuto.code);
 console.log(
   `dist/auto.js minified (${(sourceBytes / 1024).toFixed(1)} KiB -> ${(minifiedBytes / 1024).toFixed(1)} KiB)`,
 );
