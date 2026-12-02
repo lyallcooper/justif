@@ -47,7 +47,7 @@ describe("character protrusion", () => {
   });
 
   it("credits the protruded width so justified content still fills the measure", () => {
-    const { para, lines } = layoutAt(300, { protrusion: latinProtrusion });
+    const { lines } = layoutAt(300, { protrusion: latinProtrusion });
     for (const line of lines.slice(0, -1)) {
       if (line.overfull) continue;
       // Visible content spans width + leftHang + rightHang; the flush test in

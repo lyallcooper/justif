@@ -458,7 +458,7 @@ function measure(spec: Required<OpticalFontSpec>): ProtrusionTable | undefined {
     // Hoisted: `data` is an IDL attribute, so reading it per pixel is a getter
     // call the engine is not obliged to fold away.
     const data = img.data;
-    const measured = glyphs.map((g, i) => {
+    const measured = glyphs.map((_, i) => {
       let mass = 0;
       let moment = 0;
       const cellX = (i % grid.columns) * strip;
