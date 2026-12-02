@@ -15,6 +15,14 @@ export interface FontSpec {
   wordSpacingPx: number;
   /** The author's own font-stretch, e.g. "100%". */
   stretch: string;
+  /**
+   * Computed `font-size-adjust` ("none" default). The browser renders each
+   * font of the stack at the size that gives it the requested aspect, while
+   * canvas only knows the nominal `sizePx`, so anything other than "none"
+   * forces DOM measurement: a probe carrying the property scales every face
+   * exactly as the run does, fallbacks included.
+   */
+  sizeAdjust: string;
   /** Computed font-variation-settings ("normal" when unset). */
   variationSettings: string;
   /** Every computed font-variant longhand. These participate in the cache
@@ -88,6 +96,8 @@ export function fontSpecOf(style: CSSStyleDeclaration): FontSpec {
     letterSpacingPx: letterSpacing,
     wordSpacingPx: wordSpacing,
     stretch: style.fontStretch || "100%",
+    // Unsupported engines compute nothing, and render unadjusted too.
+    sizeAdjust: computed("font-size-adjust", "none"),
     variationSettings: style.fontVariationSettings || "normal",
     variantAlternates: computed("font-variant-alternates"),
     variantCaps: computed("font-variant-caps"),
@@ -117,6 +127,7 @@ export function fontSpecOf(style: CSSStyleDeclaration): FontSpec {
     spec.letterSpacingPx,
     spec.wordSpacingPx,
     spec.stretch,
+    spec.sizeAdjust,
     spec.variationSettings,
     spec.variantAlternates,
     spec.variantCaps,
@@ -130,6 +141,7 @@ export function fontSpecOf(style: CSSStyleDeclaration): FontSpec {
   ].join("|");
   spec.needsDomMeasurement =
     spec.textTransform !== "none" ||
+    spec.sizeAdjust !== "none" ||
     spec.variantCaps !== "normal" ||
     spec.variantAlternates !== "normal" ||
     spec.variantEastAsian !== "normal" ||
@@ -240,6 +252,7 @@ export function applyFontSpec(el: HTMLElement, spec: FontSpec): void {
   el.style.wordSpacing = spec.wordSpacingPx + "px";
   el.style.direction = spec.direction;
   el.style.fontStretch = spec.stretch;
+  el.style.setProperty("font-size-adjust", spec.sizeAdjust);
   el.style.fontVariationSettings = spec.variationSettings;
   // Not a font property: it decides which glyphs get shaped at all, so the
   // probe renders the run's actual text rather than its source.
@@ -262,7 +275,8 @@ export function applyFontSpec(el: HTMLElement, spec: FontSpec): void {
  * shaping in GTK WebKit (Playwright's Linux build measured all-small-caps
  * ~11px/line apart), and Firefox's OffscreenCanvas has desynced its caps
  * state before. A styled DOM probe shapes with exactly the engine that
- * renders. Every other variant/feature value likewise. */
+ * renders. Every other variant/feature value likewise, and any
+ * `font-size-adjust`, which canvas cannot apply at all. */
 export function requiresDomMeasurement(spec: FontSpec): boolean {
   return spec.needsDomMeasurement;
 }
@@ -512,10 +526,25 @@ export function measureInkBearings(ch: string, spec: FontSpec): { l: number; r: 
   const m = ctx.measureText(transformedText(ch, spec));
   // actualBoundingBoxLeft is positive when ink extends LEFT of the origin,
   // so the left bearing (origin → ink) is its negation.
-  const bearings = {
+  let bearings = {
     l: Math.max(0, -m.actualBoundingBoxLeft),
     r: Math.max(0, m.width - m.actualBoundingBoxRight),
   };
+  if (spec.sizeAdjust !== "none") {
+    // Canvas drew the glyph at the nominal size and the run renders it at the
+    // adjusted one. Bearings scale with the size exactly as the advance does,
+    // so the ratio of the rendered advance to the canvas one rescales them;
+    // the letter-spacing both advances carry is not part of the glyph.
+    const rendered = measureWidth(ch, spec);
+    // Mid-discovery that is only an estimate: answer, but cache nothing.
+    if (cachedDomWidth(ch, spec) === undefined) return bearings;
+    const tracking = "letterSpacing" in ctx ? spec.letterSpacingPx : 0;
+    const glyph = m.width - tracking;
+    if (glyph > 0) {
+      const scale = (rendered - spec.letterSpacingPx) / glyph;
+      bearings = { l: bearings.l * scale, r: Math.max(0, (bearings.r - tracking) * scale + tracking) };
+    }
+  }
   perFont.set(ch, bearings);
   return bearings;
 }
