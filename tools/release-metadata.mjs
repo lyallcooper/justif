@@ -77,6 +77,14 @@ export function promoteUnreleased(changelog, version, date) {
     ...changelog.matchAll(/^## Unreleased\s*$/gm),
   ];
   const heading = headingMatches[0];
+  // parseChangelog() also reads "## Unreleased (date)" as the Unreleased
+  // section, so its notes were found above, but only a bare heading is one
+  // this can rewrite in place.
+  if (heading === undefined) {
+    throw new Error(
+      "CHANGELOG.md's “## Unreleased” heading must not carry a date",
+    );
+  }
   const nextHeading = changelog.indexOf("\n## ", heading.index + heading[0].length);
   const end = nextHeading === -1 ? changelog.length : nextHeading + 1;
   const replacement =

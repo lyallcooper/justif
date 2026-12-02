@@ -60,6 +60,14 @@ describe("release changelog metadata", () => {
     );
   });
 
+  it("refuses to promote an Unreleased heading that carries a date", () => {
+    const dated = changelog.replace("## Unreleased", "## Unreleased (2026-07-01)");
+    expect(dated).not.toBe(changelog);
+    expect(() => promoteUnreleased(dated, "1.2.4", "2026-07-25")).toThrow(
+      "must not carry a date",
+    );
+  });
+
   it("requires the tag, package, changelog, and README pin to agree", () => {
     const readme =
       '<script src="https://cdn.jsdelivr.net/npm/justif@1.2.3/dist/auto.js"></script>';
