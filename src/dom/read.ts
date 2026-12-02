@@ -26,7 +26,7 @@
  * Float intrusion is read by ./float-geometry.js and arrives through it.
  */
 
-import { textMakesBox } from "../core/items.js";
+import { textMakesBox } from "../core/text-scan.js";
 import { readGeneratedText, type GeneratedText } from "./generated-content.js";
 import {
   type FirstLetterFloatIntrusion,

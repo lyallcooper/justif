@@ -25,7 +25,7 @@
  * for rendering is the drift the wrap guarantee then has to correct.
  */
 import { CJK_CHAR } from "../core/cjk.js";
-import { breakEndBox } from "../core/items.js";
+import { breakEndBox } from "../core/line-metrics.js";
 import {
   type Box,
   type Glue,

@@ -16,8 +16,8 @@
  * DOM alike — and the layout converges once it settles.
  */
 
-import { buildItems } from "../core/items.js";
 import { describeError } from "../core/errors.js";
+import { buildItemsFromPieces } from "../core/item-builder.js";
 import {
   type BuildOptions,
   type ExpansionOptions,
@@ -85,7 +85,7 @@ export function createMetricsPass(host: MetricsHost) {
     const parts: ParaPart[] = [];
     let startRun = 0;
     const append = (endRun: number, breakAfter: HardBreak | null): void => {
-      const para = buildItems(texts.slice(startRun, endRun), runsMetrics, opts, measure);
+      const para = buildItemsFromPieces(texts.slice(startRun, endRun), runsMetrics, opts, measure);
       // First-line protrusion is a property of the CSS paragraph, not of
       // each independently optimized hard-break segment. A leading <br>
       // consumes that first formatted line too, so every later segment

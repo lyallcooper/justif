@@ -1,5 +1,5 @@
 import { breakParagraph } from "../../src/core/breaker.js";
-import { buildItems } from "../../src/core/items.js";
+import { buildItemsFromPieces } from "../../src/core/item-builder.js";
 import { layoutLines } from "../../src/core/layout.js";
 import {
   type BuildOptions,
@@ -144,7 +144,7 @@ export function itemsOf(
   const metrics = scan.runs.map((run) => mockRun({ fontKey: scan.specs[run.spec]!.key }));
   const edges = resolveRunEdges(scan);
   const opts = { ...defaultBuildOptions, ...options };
-  const para = buildItems(runTexts(scan, edges), metrics, opts, mockMeasure);
+  const para = buildItemsFromPieces(runTexts(scan, edges), metrics, opts, mockMeasure);
   return { metrics, edges, para };
 }
 

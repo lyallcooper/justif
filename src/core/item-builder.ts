@@ -790,6 +790,24 @@ export class ItemBuilder {
 }
 
 /**
+ * `buildItems` for pieces whose boundaries are already in the one form, as
+ * the DOM pass produces them. Its input type admits no deprecated field, so
+ * skipping their translation cannot drop one. It lives here rather than
+ * beside `buildItems` so that the DOM entries, which only ever call this,
+ * leave the translation out of their bundles.
+ */
+export function buildItemsFromPieces(
+  pieces: readonly EdgePiece[],
+  runs: readonly RunMetrics[],
+  opts: BuildOptions,
+  measure: Measure,
+): ParagraphItems {
+  const builder = new ItemBuilder(runs, opts, measure);
+  for (const piece of pieces) builder.addPiece(piece);
+  return builder.finish();
+}
+
+/**
  * Each CJK cluster of `clean` is its own group; consecutive non-CJK clusters
  * merge into one opaque group. Every group carries the text that stays in
  * flow once `exclusion` (relative to `clean`) is removed.

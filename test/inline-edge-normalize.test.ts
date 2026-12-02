@@ -6,6 +6,7 @@ import { defaultBuildOptions, type RunText } from "../src/core/types.js";
 import { resolveRunEdges } from "../src/dom/run-edges.js";
 import { runTexts } from "../src/dom/run-metrics.js";
 import { mockMeasure, mockRun } from "./helpers/mock.js";
+import { runtimeGraph, sourcePath } from "./helpers/module-graph.mjs";
 import { element, scanOf } from "./helpers/segments.js";
 
 describe("normalizeRunTexts", () => {
@@ -142,5 +143,25 @@ describe("resolveRunEdges", () => {
       end: { advancePx: 4, protrusionPx: 4, marginOwner: chip, paintOwner: chip },
     });
     expect(edges[0]).toEqual({});
+  });
+});
+
+describe("the DOM entries", () => {
+  // The translation exists for headless callers of justif/core. The DOM
+  // builds EdgePieces itself, and the bundler splits shared code by module,
+  // so one DOM import of items.ts would ship the translation in every bundle
+  // that never exposes buildItems.
+  it.each(["src/index.ts", "src/auto.ts"])(
+    "%s never loads the deprecated-field translation",
+    (entry) => {
+      const graph = runtimeGraph(entry);
+      expect(graph).toContain(sourcePath("src/core/item-builder.ts"));
+      expect(graph).not.toContain(sourcePath("src/core/items.ts"));
+      expect(graph).not.toContain(sourcePath("src/core/inline-edge.ts"));
+    },
+  );
+
+  it("are not what justif/core loads", () => {
+    expect(runtimeGraph("src/core.ts")).toContain(sourcePath("src/core/inline-edge.ts"));
   });
 });

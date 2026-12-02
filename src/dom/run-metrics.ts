@@ -13,12 +13,8 @@
  * guarantee exists to catch.
  */
 
-import {
-  type ExpansionOptions,
-  type Measure,
-  type RunMetrics,
-  type RunText,
-} from "../core/types.js";
+import type { EdgePiece } from "../core/inline-edge.js";
+import { type ExpansionOptions, type Measure, type RunMetrics } from "../core/types.js";
 import { calibrateStretch, NO_EXPANSION } from "./calibrate.js";
 import {
   type FontSpec,
@@ -95,9 +91,11 @@ export function measureFor(specByKey: Map<string, FontSpec>): Measure {
   };
 }
 
-/** The core's RunText input, aligned index-for-index with scan.runs, with
- * each run's boundaries as `resolveRunEdges` resolved them. */
-export function runTexts(scan: ParagraphScan, edges: readonly RunEdges[]): RunText[] {
+/** The core's item input, aligned index-for-index with scan.runs, with
+ * each run's boundaries as `resolveRunEdges` resolved them. Typed as
+ * `EdgePiece`s, which admit none of `RunText`'s deprecated boundary fields,
+ * so it can go to `buildItemsFromPieces` without being normalized. */
+export function runTexts(scan: ParagraphScan, edges: readonly RunEdges[]): EdgePiece[] {
   return scan.runs.map((r, i) => {
     const { start, end } = edges[i]!;
     return {

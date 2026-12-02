@@ -1,9 +1,12 @@
 import { normalizeRunTexts } from "./inline-edge.js";
-import { ItemBuilder } from "./item-builder.js";
+import { buildItemsFromPieces } from "./item-builder.js";
 import type { BuildOptions, Measure, ParagraphItems, RunMetrics, RunText } from "./types.js";
 
-// These helpers used to live here, and other modules still import them from
-// this path.
+// These helpers used to live here, and `justif/core` and the tests still
+// import them from this path. The DOM imports them from their own modules:
+// this one loads the deprecated-field translation, which only `buildItems`
+// callers need, and a DOM import of it would bundle that translation into
+// the entries that never expose `buildItems`.
 export { breakEndBox, breakRp, endingFloorRatio, rpAt } from "./line-metrics.js";
 export { withSums } from "./paragraph-items.js";
 export { textMakesBox } from "./text-scan.js";
@@ -21,7 +24,5 @@ export function buildItems(
   opts: BuildOptions,
   measure: Measure,
 ): ParagraphItems {
-  const builder = new ItemBuilder(runs, opts, measure);
-  for (const piece of normalizeRunTexts(texts)) builder.addPiece(piece);
-  return builder.finish();
+  return buildItemsFromPieces(normalizeRunTexts(texts), runs, opts, measure);
 }

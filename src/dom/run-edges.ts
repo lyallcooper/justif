@@ -9,7 +9,7 @@
  * the same values to read.
  */
 
-import { textMakesBox } from "../core/items.js";
+import { textMakesBox } from "../core/text-scan.js";
 import type { InlineEdge } from "../core/types.js";
 import { measureWidth } from "./measure.js";
 import type { ParagraphScan, StyledRun } from "./read.js";
