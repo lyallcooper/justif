@@ -63,7 +63,7 @@ describe("Liang engine", () => {
     expect(hyphenate("project")).toEqual(["project"]);
   });
 
-  it("matches capitalised exceptions against the lowercased words it receives", () => {
+  it("matches capitalised exceptions against lowercase words", () => {
     const hyphenate = createHyphenator({
       patterns: "a1b l1m",
       exceptions: "Ta-ble Helmut",

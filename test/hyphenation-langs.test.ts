@@ -23,9 +23,8 @@ import { hyphenateSv } from "../src/hyphenation/sv.js";
 import { hyphenateTr } from "../src/hyphenation/tr.js";
 import { hyphenateUk } from "../src/hyphenation/uk.js";
 
-/** One native long word per bundled language (hyphenators receive
- * lowercase — items.ts lowercases before calling and restores case
- * positionally). */
+/** One native long word per bundled language, in lowercase; casing is
+ * covered by hyphenation-case.test.ts. */
 const SAMPLES: Array<[string, (w: string) => string[], string]> = [
   ["ca", hyphenateCa, "desenvolupament"],
   ["da", hyphenateDa, "sammensætning"],
@@ -68,7 +67,7 @@ describe("bundled hyph-utf8 languages", () => {
 
   it("applies capitalised exception entries (nb's proper names)", () => {
     // The nb exception list spells names capitalised ("Helmut", "Arm-strong");
-    // hyphenators receive lowercase, so the entries must still take effect.
+    // the entries must still take effect on lowercase words.
     expect(hyphenateNb("helmut")).toEqual(["helmut"]);
     expect(hyphenateNb("nielsen")).toEqual(["nielsen"]);
     expect(hyphenateNb("steinar")).toEqual(["steinar"]);

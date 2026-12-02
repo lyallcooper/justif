@@ -42,7 +42,15 @@ describe("moduleFor", () => {
     ["pt-BR", "pt"],
     ["pt-PT", "pt"],
     ["fr-CA", "fr"],
+    // Every Turkish tag reaches the module that folds case the Turkish way.
+    ["tr", "tr"],
+    ["tr-TR", "tr"],
+    ["TR_tr", "tr"],
+    ["tr-CY", "tr"],
     // Unbundled languages get no patterns at all.
+    // Azerbaijani shares Turkish casing, but not its word division.
+    ["az", null],
+    ["az-Latn-AZ", null],
     ["zh-Hant", null],
     ["cs", null],
     ["ja-JP", null],

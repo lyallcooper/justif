@@ -31,6 +31,7 @@ import {
   defaultBreakOptions,
   defaultBuildOptions,
   type ExpansionOptions,
+  type Hyphenate,
   type ProtrusionTable,
   type TrackingOptions,
 } from "./core/types.js";
@@ -59,8 +60,10 @@ import type { ProtrusionSettings } from "./dom/protrusion-tables.js";
 export interface JustifyOptions {
   /** Word splitter, e.g. `hyphenateEnUS` from "justif/hyphenate/en-us".
    * Never called for RTL paragraphs (Arabic joining makes fragment
-   * measurement invalid; Hebrew convention breaks without hyphens). */
-  hyphenate?: (word: string) => readonly string[];
+   * measurement invalid; Hebrew convention breaks without hyphens).
+   * Called with each word lowercased, unless the function sets `foldsCase`
+   * (see `Hyphenate`). */
+  hyphenate?: Hyphenate;
   tolerance?: number;
   pretolerance?: number;
   hyphenPenalty?: number;
@@ -395,7 +398,7 @@ export interface ResolvedOptions {
   /** Per-run protrusion resolution context for `buildRunMetrics`. */
   protrusionCtx: ProtrusionSettings;
   /** Memoized word splitter, or undefined when hyphenation is off. */
-  hyphenate: ((word: string) => readonly string[]) | undefined;
+  hyphenate: Hyphenate | undefined;
 }
 
 /** Resolve an option object, replacing every value it cannot use by the
@@ -531,7 +534,7 @@ export function resolveOptions(options: JustifyOptions): ResolvedOptions {
   if (hyphenate !== undefined) {
     const inner = hyphenate;
     const cache = new Map<string, readonly string[]>();
-    hyphenate = (word) => {
+    const memoized = (word: string): readonly string[] => {
       let pieces = cache.get(word);
       if (pieces === undefined) {
         pieces = inner(word);
@@ -539,6 +542,8 @@ export function resolveOptions(options: JustifyOptions): ResolvedOptions {
       }
       return pieces;
     };
+    // The wrapper must ask for words the way the wrapped function wants them.
+    hyphenate = Object.assign(memoized, { foldsCase: inner.foldsCase === true });
   }
 
   return {

@@ -12,6 +12,7 @@ import {
   type BuildOptions,
   caseTransformedText,
   type Glue,
+  type Hyphenate,
   type Item,
   ItemType,
   type Measure,
@@ -47,7 +48,7 @@ const LETTER_CLUSTER = /\p{L}\p{M}*/gu;
  * Appends to `out` the break offsets (UTF-16, into `part`, ascending, never
  * at either end) the hyphenator proposes for one letters-and-marks part.
  *
- * The hyphenator always sees the NFC lowercase form, so decomposed text
+ * The hyphenator always sees the NFC form, so decomposed text
  * ("Ma\u0308dchen") breaks exactly where its composed form would. Its
  * offsets are mapped back through each letter cluster's composed length,
  * which keeps every base letter with its marks: a proposed break that lands
@@ -55,15 +56,15 @@ const LETTER_CLUSTER = /\p{L}\p{M}*/gu;
  * dropped. Should composing the clusters one by one not rebuild the composed
  * whole, no offset maps soundly and the part gets no breaks at all.
  *
- * Output whose total length differs from its input is rejected too
- * (length-changing case mappings, e.g. İ→i̇, would misalign every later
- * break). Empty syllables move no offset and are skipped in place.
+ * A hyphenator that folds case itself (`foldsCase`) gets that form as
+ * written, since only it knows its language's rules (Turkish I and İ); any
+ * other gets it lowercased with Unicode's default mapping. Output whose
+ * total length differs from its input is rejected (in the second case,
+ * length-changing mappings such as İ→i̇ would misalign every later break).
+ * Empty syllables move no offset and are skipped in place.
  */
-function hyphenationBreaks(
-  part: string,
-  hyphenate: (word: string) => readonly string[],
-  out: number[],
-): void {
+function hyphenationBreaks(part: string, hyphenate: Hyphenate, out: number[]): void {
+  const lower = hyphenate.foldsCase !== true;
   // Every combining mark, and every character NFC can compose or replace
   // with a different one, is at or above U+0300: below that, the part is
   // its own NFC form, every letter its own cluster, and the hyphenator's
@@ -76,7 +77,7 @@ function hyphenationBreaks(
     }
   }
   if (plain) {
-    const syllables = hyphenate(part.toLowerCase());
+    const syllables = hyphenate(lower ? part.toLowerCase() : part);
     let joined = 0;
     for (const syllable of syllables) joined += syllable.length;
     if (joined !== part.length) return;
@@ -90,7 +91,7 @@ function hyphenationBreaks(
   const composed = part.normalize("NFC");
   // The same minimum the composed spelling of this word would face.
   if (composed.length < MIN_HYPHENATION_LENGTH) return;
-  const syllables = hyphenate(composed.toLowerCase());
+  const syllables = hyphenate(lower ? composed.toLowerCase() : composed);
   let joined = 0;
   for (const syllable of syllables) joined += syllable.length;
   if (joined !== composed.length) return;

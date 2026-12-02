@@ -21,6 +21,10 @@ const BASE =
  * no licence, so both are refused (`SKIP`) on every run. en-us is not
  * generated here: src/hyphenation/en-us.ts carries Knuth's frozen hyphen.tex
  * (not part of hyph-utf8), packed the same way as these.
+ *
+ * `locale` is set only for a language that lowercases differently from
+ * Unicode's default (Turkish has dotless and dotted i); its module passes it
+ * to createHyphenator, which folds words with that language's rules.
  */
 const LANGS = [
   { id: "ca", file: "hyph-ca", name: "Catalan" },
@@ -45,7 +49,7 @@ const LANGS = [
   { id: "sk", file: "hyph-sk", name: "Slovak" },
   { id: "sl", file: "hyph-sl", name: "Slovenian" },
   { id: "sv", file: "hyph-sv", name: "Swedish" },
-  { id: "tr", file: "hyph-tr", name: "Turkish" },
+  { id: "tr", file: "hyph-tr", name: "Turkish", locale: "tr" },
   { id: "uk", file: "hyph-uk", name: "Ukrainian" },
 ];
 
@@ -209,7 +213,7 @@ export const hyphenate${camel(lang.id)}: (word: string) => string[] = createHyph
   exceptions,
   leftmin: ${leftmin},
   rightmin: ${rightmin},
-});
+${lang.locale === undefined ? "" : `  locale: ${JSON.stringify(lang.locale)},\n`}});
 `;
   await writeFile(`src/hyphenation/${lang.id}.ts`, src);
   bySource.set(sourceKey, lang);

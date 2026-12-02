@@ -294,9 +294,20 @@ export interface ExpansionOptions {
   step: number;
 }
 
+/**
+ * Splits a word into syllable pieces that join back to it. It is handed the
+ * word lowercased (Unicode's default mapping), unless it sets `foldsCase`:
+ * then it gets the word as written and does its own, language-aware, case
+ * folding, as the bundled hyphenators do.
+ */
+export type Hyphenate = ((word: string) => readonly string[]) & {
+  readonly foldsCase?: boolean;
+};
+
 export interface BuildOptions {
-  /** Splits a lowercase word into syllable pieces. Soft hyphens always win. */
-  hyphenate?: (word: string) => readonly string[];
+  /** Splits a word into syllable pieces (see `Hyphenate`). Soft hyphens
+   * always win. */
+  hyphenate?: Hyphenate;
   hyphenPenalty: number;
   /** Penalty for breaking after an explicit "-" already in the text. */
   exHyphenPenalty: number;

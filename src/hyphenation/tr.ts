@@ -86,4 +86,5 @@ export const hyphenateTr: (word: string) => string[] = createHyphenator({
   exceptions,
   leftmin: 2,
   rightmin: 2,
+  locale: "tr",
 });
