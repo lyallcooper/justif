@@ -45,6 +45,14 @@ interface TrieNode {
 /** Character code of the "." word-boundary sentinel. */
 const DOT = 46;
 
+/** Whether a break before word[c] would fall inside a surrogate pair. */
+function splitsPair(word: string, c: number): boolean {
+  const low = word.charCodeAt(c);
+  if (low < 0xdc00 || low > 0xdfff) return false;
+  const high = word.charCodeAt(c - 1);
+  return high >= 0xd800 && high <= 0xdbff;
+}
+
 export function createHyphenator(data: PatternData): (word: string) => string[] {
   const leftmin = data.leftmin ?? 2;
   const rightmin = data.rightmin ?? 3;
@@ -55,10 +63,13 @@ export function createHyphenator(data: PatternData): (word: string) => string[] 
   function add(pattern: string): void {
     const codes: number[] = [];
     const points: number[] = [0];
-    for (const ch of pattern) {
-      if (ch >= "0" && ch <= "9") points[points.length - 1] = ch.charCodeAt(0) - 48;
+    // UTF-16 code units, the same unit the match loop reads words in: a
+    // character outside the BMP becomes two transitions, one per surrogate.
+    for (let i = 0; i < pattern.length; i++) {
+      const code = pattern.charCodeAt(i);
+      if (code >= 48 && code <= 57) points[points.length - 1] = code - 48;
       else {
-        codes.push(ch.codePointAt(0)!);
+        codes.push(code);
         points.push(0);
       }
     }
@@ -149,11 +160,17 @@ export function createHyphenator(data: PatternData): (word: string) => string[] 
       }
     }
 
+    // The hyphenmins count characters, so a surrogate pair counts once.
+    let first = 0;
+    for (let k = 0; k < leftmin; k++) first += splitsPair(word, first + 1) ? 2 : 1;
+    let last = word.length;
+    for (let k = 0; k < rightmin; k++) last -= splitsPair(word, last - 1) ? 2 : 1;
+
     // Break before word[c] when the gap value is odd (gap c+1 in w-space).
     const pieces: string[] = [];
     let startC = 0;
-    for (let c = leftmin; c <= word.length - rightmin; c++) {
-      if (points[c + 1]! % 2 === 1) {
+    for (let c = first; c <= last; c++) {
+      if (points[c + 1]! % 2 === 1 && !splitsPair(word, c)) {
         pieces.push(word.slice(startC, c));
         startC = c;
       }

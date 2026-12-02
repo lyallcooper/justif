@@ -133,6 +133,23 @@ describe("createHyphenator (public engine for other languages)", () => {
     expect(h("häuser")).toEqual(["häu", "ser"]);
   });
 
+  it("matches patterns containing characters outside the BMP", () => {
+    // U+1D51E MATHEMATICAL FRAKTUR SMALL A is a surrogate pair in UTF-16.
+    const h = createHyphenator({ patterns: "1𝔞 𝔟1", leftmin: 1, rightmin: 1 });
+    expect(h("x𝔞y")).toEqual(["x", "𝔞y"]);
+    expect(h("x𝔟y")).toEqual(["x𝔟", "y"]);
+  });
+
+  it("counts hyphenmins in characters and never splits a surrogate pair", () => {
+    const h = createHyphenator({ patterns: "1𝔟 1𝔠 1𝔡", leftmin: 2, rightmin: 2 });
+    // Each letter is two UTF-16 units; only the middle break is two
+    // characters from both ends.
+    expect(h("𝔞𝔟𝔠𝔡")).toEqual(["𝔞𝔟", "𝔠𝔡"]);
+    // A break point that lands between the halves of a pair is ignored.
+    const lone = createHyphenator({ patterns: "\uD835" + "1" + "\uDD1E", leftmin: 1, rightmin: 1 });
+    expect(lone("x𝔞y")).toEqual(["x𝔞y"]);
+  });
+
   it("honors exceptions and hyphenmins", () => {
     const h = createHyphenator({
       patterns: "s1t",
