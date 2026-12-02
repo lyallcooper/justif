@@ -170,15 +170,15 @@
     "hyphenation"
   ],
   "devDependencies": {
-    "@babel/core": "^8.0.1",
-    "@babel/plugin-transform-destructuring": "^8.0.1",
-    "@babel/plugin-transform-parameters": "^8.0.1",
+    "@babel/core": "^8.1.4",
+    "@babel/plugin-transform-destructuring": "^8.0.5",
+    "@babel/plugin-transform-parameters": "^8.0.5",
     "@playwright/test": "^1.61.1",
     "esbuild": "^0.27.7",
-    "pdfjs-dist": "^6.1.200",
+    "pdfjs-dist": "^6.5.438",
     "tsup": "^8.0.0",
     "typescript": "^5.5.0",
-    "vitest": "^3.0.0"
+    "vitest": "^4.1.12"
   },
   "unpkg": "./dist/auto.js",
   "jsdelivr": "./dist/auto.js"

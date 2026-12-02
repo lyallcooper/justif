@@ -12,6 +12,8 @@
  * Needs:  the demo server running on :5199 (python3 -m http.server 5199)
  */
 import { mkdirSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
 
 const PX_TO_BP = 0.75; // 1 CSS px = 1/96 in = 0.75 bp
@@ -329,38 +331,48 @@ const lastWord = (l) => {
 const NATURAL_PX = 3.887; // Junicode space at 16px (4.13 measured at 17px × 16/17)
 const NATURAL_BP = NATURAL_PX * PX_TO_BP;
 
-for (const scenario of SCENARIOS) {
-  console.log(`\n════ ${scenario.name} ════`);
-  console.log("compiling via texlive.net…");
-  const pdf = await compileTex(texDocument(scenario));
-  writeFileSync(`build/tex-compare-${scenario.sample}-${scenario.measureEm}.pdf`, pdf);
-  const tex = await extractPdfLines(pdf);
-  const { browser: nat, justif: jus } = await extractBrowserLines(scenario);
+async function main() {
+  for (const scenario of SCENARIOS) {
+    console.log(`\n════ ${scenario.name} ════`);
+    console.log("compiling via texlive.net…");
+    const pdf = await compileTex(texDocument(scenario));
+    writeFileSync(`build/tex-compare-${scenario.sample}-${scenario.measureEm}.pdf`, pdf);
+    const tex = await extractPdfLines(pdf);
+    const { browser: nat, justif: jus } = await extractBrowserLines(scenario);
 
-  const rows = Math.max(tex.length, jus.length, nat.length);
-  console.log("line  browser              justif               LuaTeX+microtype");
-  let agree = 0;
-  for (let i = 0; i < rows; i++) {
-    const b = nat[i] ? lastWord(nat[i]) : "—";
-    const j = jus[i] ? lastWord(jus[i]) : "—";
-    const t = tex[i] ? lastWord(tex[i]) : "—";
-    const match = j === t;
-    if (match && jus[i] && tex[i]) agree++;
-    console.log(
-      `${String(i + 1).padStart(3)}   ${b.padEnd(20)} ${j.padEnd(20)} ${t.padEnd(18)}${match ? " ✓" : " ✗"}`,
-    );
+    const rows = Math.max(tex.length, jus.length, nat.length);
+    console.log("line  browser              justif               LuaTeX+microtype");
+    let agree = 0;
+    for (let i = 0; i < rows; i++) {
+      const b = nat[i] ? lastWord(nat[i]) : "—";
+      const j = jus[i] ? lastWord(jus[i]) : "—";
+      const t = tex[i] ? lastWord(tex[i]) : "—";
+      const match = j === t;
+      if (match && jus[i] && tex[i]) agree++;
+      console.log(
+        `${String(i + 1).padStart(3)}   ${b.padEnd(20)} ${j.padEnd(20)} ${t.padEnd(18)}${match ? " ✓" : " ✗"}`,
+      );
+    }
+    console.log(`justif ↔ TeX break agreement: ${agree}/${rows}`);
+
+    console.log("           lines hyph  mean  dev   σ    loosest");
+    const show = (name, s) =>
+      console.log(
+        `${name.padEnd(10)} ${String(s.lines).padStart(4)} ${String(s.hyphens).padStart(4)}  ${s.mean.padStart(4)}  ${s.dev.padStart(4)} ${s.sd.padStart(4)}  ${s.loosest.padStart(6)}`,
+      );
+    show("browser", stats(nat, NATURAL_PX));
+    show("justif", stats(jus, NATURAL_PX));
+    show("LuaTeX", stats(tex, NATURAL_BP));
+    const measureBp = scenario.measureEm * FONT_PX * PX_TO_BP;
+    const overfull = tex.filter((l) => l.right > measureBp + 4).length;
+    if (overfull > 0) console.log(`⚠ LuaTeX overfull lines (> 4bp past measure): ${overfull}`);
   }
-  console.log(`justif ↔ TeX break agreement: ${agree}/${rows}`);
-
-  console.log("           lines hyph  mean  dev   σ    loosest");
-  const show = (name, s) =>
-    console.log(
-      `${name.padEnd(10)} ${String(s.lines).padStart(4)} ${String(s.hyphens).padStart(4)}  ${s.mean.padStart(4)}  ${s.dev.padStart(4)} ${s.sd.padStart(4)}  ${s.loosest.padStart(6)}`,
-    );
-  show("browser", stats(nat, NATURAL_PX));
-  show("justif", stats(jus, NATURAL_PX));
-  show("LuaTeX", stats(tex, NATURAL_BP));
-  const measureBp = scenario.measureEm * FONT_PX * PX_TO_BP;
-  const overfull = tex.filter((l) => l.right > measureBp + 4).length;
-  if (overfull > 0) console.log(`⚠ LuaTeX overfull lines (> 4bp past measure): ${overfull}`);
 }
+
+// Importable, so the PDF side can be exercised without the demo server.
+export { SCENARIOS, compileTex, extractPdfLines, texDocument };
+
+const isMain =
+  process.argv[1] &&
+  resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
+if (isMain) await main();
