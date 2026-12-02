@@ -1710,3 +1710,59 @@ test("a sample fetches only the faces its text is set in", async ({ page }) => {
   // Frankenstein is set in roman alone: no code, italics or bold.
   expect(fetched.sort()).toEqual(["Coelacanth-Roman-0.9.0.woff2"]);
 });
+
+test("the specimen's link points somewhere real", async ({ page }) => {
+  await freshVisit(page);
+  await page.click("#dock-toggle");
+  await page.selectOption("#sample", "specimen");
+  const links = page.locator(".article a");
+  await expect(links).toHaveCount(2);
+  for (const link of await links.all()) {
+    await expect(link).toHaveText("useful link");
+    await expect(link).toHaveAttribute("href", /^https:\/\//);
+  }
+});
+
+test("text-wrap: pretty is unavailable where the engine lacks it", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("justif-demo-params", JSON.stringify({ pretty: true }));
+    const supports = CSS.supports.bind(CSS);
+    CSS.supports = ((...args: [string, string?]) =>
+      args.join(" ").replace(/\s+/g, " ").includes("text-wrap pretty")
+        ? false
+        : (supports as (...a: unknown[]) => boolean)(...args)) as typeof CSS.supports;
+  });
+  await freshVisit(page);
+  await page.click("#dock-toggle");
+  await expect(page.locator("#pretty")).toBeDisabled();
+  await expect(page.locator("#pretty")).not.toBeChecked();
+  await expect(page.locator("#native")).not.toHaveClass(/pretty/);
+  await expect(page.locator("#browser-label")).toHaveText("Browser");
+});
+
+test("the expansion box shows what is in effect and keeps the reader's choice", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await freshVisit(page);
+  await page.click("#dock-toggle");
+  const expansion = page.locator("#expansion");
+  const saved = () => page.evaluate(() =>
+    JSON.parse(localStorage.getItem("justif-demo-params") ?? "{}").expansion);
+
+  await page.selectOption("#font", "'Courier Prime'");
+  await expect(expansion).toBeDisabled();
+  await expect(expansion).not.toBeChecked();
+  expect(await saved()).toBe(true);
+  await page.selectOption("#font", "'Junicode'");
+  await expect(expansion).toBeEnabled();
+  await expect(expansion).toBeChecked();
+
+  await expansion.uncheck();
+  await page.selectOption("#font", "'Courier Prime'");
+  await expect(expansion).toBeDisabled();
+  await page.selectOption("#font", "'Junicode'");
+  await expect(expansion).toBeEnabled();
+  await expect(expansion).not.toBeChecked();
+  expect(await saved()).toBe(false);
+});

@@ -1546,7 +1546,7 @@ await controller.ready;</code></pre>
       un&shy;com&shy;pro&shy;mis&shy;ing word may need a discretionary break;
       “incomprehensibilities” may need several. A well-set paragraph
       balances those breaks with the spaces around them, preserves a
-      <a href="#specimen">useful link</a>, and keeps No.&#8239;12 intact. The
+      <a href="https://github.com/lyallcooper/justif">useful link</a>, and keeps No.&#8239;12 intact. The
       test is simple: nothing snags the eye, and nothing important comes
       apart.</p>`,
 
@@ -4207,12 +4207,15 @@ await controller.ready;</code></pre>
   async function apply() {
     const generation = ++applyGeneration;
     const family = $("font").value;
-    await loadFontsForState(family);
+    // The regular face too, which the availability probes below measure.
+    const regular = document.fonts.load("16px " + family).catch(() => {});
+    await Promise.all([loadFontsForState(family), regular]);
     if (generation !== applyGeneration || family !== $("font").value) return;
 
     syncHangPunct();
     applyMeasure();
     syncFamilySelection(family);
+    // Before the controller is built: it reads the expansion box.
     syncExpansionAvailability();
     const scFamily = SC_FAMILIES[family];
     document.body.classList.toggle("oldstyle-figures", OLDSTYLE_FIGURES.has(family));
@@ -4553,12 +4556,15 @@ await controller.ready;</code></pre>
   // Expansion needs a responsive variable-width (wdth) axis; gray the
   // toggle out (with an explanation) for fonts that lack one, probed the
   // same way the library calibrates: measure at two font-stretch values.
-  async function syncExpansionAvailability() {
+  // The box shows what is in effect, so it is unchecked while unavailable;
+  // the reader's own choice is kept, saved and restored with the next font
+  // that has the axis. The family's regular face must already be loaded.
+  let expansionChosen = $("expansion").checked;
+  $("expansion").addEventListener("change", () => {
+    expansionChosen = $("expansion").checked;
+  });
+  function syncExpansionAvailability() {
     const family = $("font").value;
-    try {
-      await document.fonts.load("16px " + family);
-    } catch { /* generic families resolve regardless */ }
-    if (family !== $("font").value) return; // stale: font changed again
     const span = document.createElement("span");
     span.style.cssText =
       "position:absolute;visibility:hidden;white-space:pre;font-size:16px;font-family:" + family;
@@ -4570,6 +4576,7 @@ await controller.ready;</code></pre>
     span.remove();
     const supported = Math.abs(wide - base) > 0.5;
     $("expansion").disabled = !supported;
+    $("expansion").checked = supported && expansionChosen;
     $("expansion-info").hidden = supported;
     if (!supported) {
       const name = $("font").selectedOptions[0].textContent.trim();
@@ -4618,6 +4625,7 @@ await controller.ready;</code></pre>
         el.value = el.defaultValue;
       }
     }
+    expansionChosen = $("expansion").checked;
     // Fully fresh-load semantics: window-derived defaults, not static ones.
     $("sample").value = defaultSampleForWindow();
     viewMeasures.side = defaultMeasureForWindow();
@@ -4634,6 +4642,8 @@ await controller.ready;</code></pre>
       const el = $(id);
       state[id] = el.type === "checkbox" ? el.checked : el.value;
     }
+    // What the reader chose, not what the current font allows.
+    state.expansion = expansionChosen;
     state.view = currentView;
     state.theme = currentTheme;
     state.measureByView = { ...viewMeasures };
@@ -4657,6 +4667,12 @@ await controller.ready;</code></pre>
     setTheme(currentTheme);
     syncBrowserLabel();
     document.body.classList.toggle("rulers", $("rulers").checked);
+  }
+  // An engine without text-wrap: pretty would ignore it, so the box cannot
+  // claim to apply it.
+  if (!CSS.supports("text-wrap", "pretty")) {
+    $("pretty").checked = false;
+    $("pretty").disabled = true;
   }
   syncSideEffects();
 
