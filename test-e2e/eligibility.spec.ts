@@ -75,18 +75,31 @@ async function verdicts(
           parseFloat(getComputedStyle(seg).wordSpacing),
         );
         const style = getComputedStyle(el);
-        const contentLeft =
-          el.getBoundingClientRect().left +
-          parseFloat(style.paddingLeft) +
-          parseFloat(style.borderLeftWidth);
+        const rect = el.getBoundingClientRect();
+        // Client-rect px per CSS px: 1 unless a transform or zoom scales the
+        // paragraph. Line positions are reported in the paragraph's own px.
+        const scale = rect.width / el.offsetWidth;
+        // The content box leaves out border, padding and any scrollbar
+        // gutter, which clientWidth excludes. A gutter sits on the line-end
+        // side; clientLeft cannot say which, as WebKit leaves a left
+        // scrollbar out of it. A wrong guess shows up as every line of a
+        // right-to-left case starting off its content edge.
+        const borderLeft = parseFloat(style.borderLeftWidth);
+        const paddingLeft = parseFloat(style.paddingLeft);
+        const gutter =
+          el.offsetWidth - el.clientWidth - borderLeft - parseFloat(style.borderRightWidth);
+        const insetLeft = borderLeft + paddingLeft + (style.direction === "rtl" ? gutter : 0);
+        const contentWidth = el.clientWidth - paddingLeft - parseFloat(style.paddingRight);
+        const contentLeft = rect.left + insetLeft * scale;
+        const contentRight = contentLeft + contentWidth * scale;
         const context = document.createElement("canvas").getContext("2d")!;
         context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
         out[el.dataset.case!] = {
           enhanced: el.hasAttribute("data-justif"),
           reason: reasons.get(el) ?? null,
           lines: geometry.lines.map((line, i) => ({
-            offset: line.right - geometry.contentRight,
-            start: line.left - contentLeft,
+            offset: (line.right - contentRight) / scale,
+            start: (line.left - contentLeft) / scale,
             text: line.texts.join(" "),
             last: i === geometry.lines.length - 1,
           })),
@@ -120,6 +133,11 @@ const PROSE =
   "In olden times when wishing still helped one, there lived a king whose " +
   "daughters were all beautiful; and the youngest was so beautiful that the sun " +
   "itself, which has seen so much, was astonished whenever it shone in her face.";
+
+const RTL_PROSE =
+  "בראשית ברא אלהים את השמים ואת הארץ. והארץ היתה תהו ובהו, וחשך על פני תהום; " +
+  "ורוח אלהים מרחפת על פני המים. ויאמר אלהים: יהי אור, ויהי אור. וירא אלהים את " +
+  "האור כי טוב, ויבדל אלהים בין האור ובין החשך.";
 
 const CASE_STYLE =
   "width:440px;font:17px/1.45 Georgia,serif;text-align:justify;margin:0 0 1em;padding:0";
@@ -429,4 +447,53 @@ test("an atomic box holding plaintext-only editable content stays native", async
   );
   expect(result["editable"]!.enhanced).toBe(false);
   expect(result["editable"]!.reason).toContain("content a clone would not reproduce");
+});
+
+test("a paragraph that is its own scroll container is set inside its gutter", async ({
+  playwright,
+  browserName,
+  baseURL,
+}) => {
+  // Playwright hides Chromium's scrollbars by default, so this test brings
+  // its own browser without that switch. WebKit takes space for any scrollbar
+  // styled through ::-webkit-scrollbar.
+  const browser = await playwright[browserName].launch({
+    ignoreDefaultArgs: ["--hide-scrollbars"],
+  });
+  try {
+    const page = await browser.newPage({ baseURL });
+    await openFixture(page);
+    const scroller = "overflow-y:scroll";
+    const result = await verdicts(
+      page,
+      "<style>.classic::-webkit-scrollbar{width:12px;background:#ddd}</style>" +
+        `<p data-case="content-box" class="classic" style="${CASE_STYLE};${scroller}">${PROSE}</p>` +
+        `<p data-case="border-box" class="classic" style="${CASE_STYLE};${scroller};` +
+        `box-sizing:border-box;padding:0 10px;border:1px solid">${PROSE}</p>` +
+        `<p data-case="rtl" class="classic" dir="rtl" style="${CASE_STYLE};${scroller}">` +
+        `${RTL_PROSE}</p>` +
+        `<p data-case="stable-gutter" class="classic" style="${CASE_STYLE};overflow:hidden;` +
+        `scrollbar-gutter:stable">${PROSE}</p>`,
+    );
+    const gutters = await page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>("[data-case]")].map((el) => {
+        const style = getComputedStyle(el);
+        return (
+          el.offsetWidth -
+          el.clientWidth -
+          parseFloat(style.borderLeftWidth) -
+          parseFloat(style.borderRightWidth)
+        );
+      }),
+    );
+    // The scrollbar has to actually take space, or this proves nothing.
+    expect(gutters[0]).toBeGreaterThan(0);
+    for (const [name, verdict] of Object.entries(result)) expectFlush(name, verdict);
+    // An RTL line starts at the right; it is flush at the left end too.
+    for (const line of result["rtl"]!.lines.filter((l) => !l.last)) {
+      expect.soft(Math.abs(line.start), `rtl: "${line.text.slice(0, 40)}"`).toBeLessThan(0.5);
+    }
+  } finally {
+    await browser.close();
+  }
 });

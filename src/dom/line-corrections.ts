@@ -25,7 +25,7 @@
 
 import { describeError } from "../core/errors.js";
 import { GENERATED_STYLE_PROPERTIES } from "./generated-content.js";
-import { FRAGMENT_WIDTH_TOLERANCE_PX, fragmentBoxesOf } from "./geometry.js";
+import { FRAGMENT_WIDTH_TOLERANCE_PX, type FragmentBoxes, fragmentBoxesOf } from "./geometry.js";
 import { type AtomicBox, atomicWidthStale } from "./read.js";
 import { endWithoutCollapsibleSpaces } from "./whitespace.js";
 import {
@@ -317,18 +317,8 @@ function measureLineExtent(
 }
 
 /** Coordinate of a fragment's content-box end edge (its line-end side). */
-function contentEndOf(
-  fragment: DOMRect,
-  paragraphStyle: CSSStyleDeclaration | undefined,
-  rtl: boolean,
-): number {
-  return rtl
-    ? fragment.left +
-        (parseFloat(paragraphStyle?.borderLeftWidth ?? "") || 0) +
-        (parseFloat(paragraphStyle?.paddingLeft ?? "") || 0)
-    : fragment.right -
-        (parseFloat(paragraphStyle?.borderRightWidth ?? "") || 0) -
-        (parseFloat(paragraphStyle?.paddingRight ?? "") || 0);
+function contentEndOf(fragment: DOMRect, fragments: FragmentBoxes, rtl: boolean): number {
+  return rtl ? fragment.left + fragments.insetLeft : fragment.right - fragments.insetRight;
 }
 
 /**
@@ -682,7 +672,7 @@ export function measureCorrections(
                 deliberateOverflow);
           } else {
             const fragment = fragmentForLine(fragments.rects, lineRect!, rtl === true);
-            const contentEnd = contentEndOf(fragment, paragraphStyle, rtl === true);
+            const contentEnd = contentEndOf(fragment, fragments, rtl === true);
             const paintEndEntry = entries[entries.length - 1]!;
             const painted = paintedEndOf(entries, endText, range, rtl === true);
             if (painted === null) continue;
