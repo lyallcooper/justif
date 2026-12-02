@@ -1,5 +1,12 @@
 import { defineConfig } from "@playwright/test";
 
+/**
+ * The port the fixture server listens on. Overridable so that several
+ * checkouts can run the suite at once: with `reuseExistingServer`, two runs on
+ * one port would have the second silently test the first checkout's build.
+ */
+const port = Number(process.env.JUSTIF_E2E_PORT ?? 5199);
+
 export default defineConfig({
   testDir: "test-e2e",
   timeout: 30_000,
@@ -26,10 +33,10 @@ export default defineConfig({
   // Builds the fixture's own copy of the measurement module, which the package
   // does not export (see test-e2e/tsup.optical.config.ts).
   globalSetup: "./test-e2e/global-setup.mjs",
-  use: { baseURL: "http://localhost:5199" },
+  use: { baseURL: `http://localhost:${port}` },
   webServer: {
-    command: "python3 -m http.server 5199 --bind 127.0.0.1",
-    port: 5199,
+    command: `python3 -m http.server ${port} --bind 127.0.0.1`,
+    port,
     reuseExistingServer: true,
   },
   projects: [

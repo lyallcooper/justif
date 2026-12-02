@@ -788,7 +788,7 @@ test("flicker toast uses touch wording on coarse pointers", async ({ browser }) 
     viewport: { width: 390, height: 844 },
   });
   const page = await context.newPage();
-  await page.goto("http://localhost:5199/demo/");
+  await page.goto("/demo/");
   await page.click("#view-flicker");
   await expect(page.locator("#flicker-hint .pointer-action")).toBeHidden();
   await expect(page.locator("#flicker-hint .touch-action")).toBeVisible();
