@@ -617,23 +617,18 @@ test("gap highlights use a symmetric grayscale ramp", async ({ page }) => {
   await page.goto("/demo/");
   await page.click("#dock-toggle");
 
+  // Loose and tight spaces share one mark; only its opacity varies.
   const palette = () => page.evaluate(() => {
-    const color = (direction: "loose" | "tight") => {
-      const swatch = document.createElement("span");
-      swatch.className = `gapmark ${direction}`;
-      document.body.append(swatch);
-      const background = getComputedStyle(swatch, "::after").backgroundColor;
-      swatch.remove();
-      return background;
-    };
-    return { loose: color("loose"), tight: color("tight") };
+    const swatch = document.createElement("span");
+    swatch.className = "gapmark";
+    document.body.append(swatch);
+    const background = getComputedStyle(swatch, "::after").backgroundColor;
+    swatch.remove();
+    return background;
   });
 
   await page.click("#theme-light");
-  expect(await palette()).toEqual({
-    loose: "rgb(0, 0, 0)",
-    tight: "rgb(0, 0, 0)",
-  });
+  expect(await palette()).toBe("rgb(0, 0, 0)");
 
   await page.check("#deviation");
   await page.locator(".gapmark").first().waitFor();
@@ -658,10 +653,7 @@ test("gap highlights use a symmetric grayscale ramp", async ({ page }) => {
   expect(ramp.boxTop / ramp.hostHeight).toBeCloseTo(0.5, 2);
 
   await page.click("#theme-dark");
-  expect(await palette()).toEqual({
-    loose: "rgb(255, 255, 255)",
-    tight: "rgb(255, 255, 255)",
-  });
+  expect(await palette()).toBe("rgb(255, 255, 255)");
 });
 
 test("metrics read the drop cap as neither a word space nor a line", async ({ page }) => {

@@ -273,10 +273,7 @@
        the same reason dark-elevation overlays use larger percentages. */
     --chip-mix: 4.5%;
     --hairline: #000;
-    --accent: #a23b2e; /* madder red: loose spaces, worse metrics — NOT general UI */
-    --tight: #2e5f8a;  /* tight spaces */
     --gap-highlight: #000;
-    --good: #2a6b46;
     --float-shadow: rgb(0 0 0 / 0.16);
     --scroll-shadow: rgb(0 0 0 / 0.28);
     /* The specimen's initial: maroon ink on the page in light mode, light
@@ -293,10 +290,7 @@
     --muted: #d4d0c7;
     --chip-mix: 7%;
     --hairline: #817d75;
-    --accent: #e17a6d;
-    --tight: #73aee0;
     --gap-highlight: #fff;
-    --good: #72bd8b;
     --float-shadow: rgb(0 0 0 / 0.55);
     --scroll-shadow: rgb(255 255 255 / 0.2);
     --dropcap: #ddd;
@@ -310,10 +304,7 @@
       --muted: #d4d0c7;
       --chip-mix: 7%;
       --hairline: #817d75;
-      --accent: #e17a6d;
-      --tight: #73aee0;
       --gap-highlight: #fff;
-      --good: #72bd8b;
       --float-shadow: rgb(0 0 0 / 0.55);
       --scroll-shadow: rgb(255 255 255 / 0.2);
       --dropcap: #ddd;
@@ -480,7 +471,6 @@
     padding: 0.8rem 1rem 0.9rem;
     border-bottom: 1px solid var(--hairline);
     font-size: 0.95rem;
-    /*font-variant-numeric: oldstyle-nums;*/
   }
   .controls > b {
     justify-self: end;
@@ -559,8 +549,7 @@
   }
   .controls input[type="checkbox"],
   .controls input[type="range"] { accent-color: var(--ink); }
-  .controls label:has(input:disabled),
-  .controls label:has(select:disabled) { opacity: 0.45; }
+  .controls label:has(input:disabled) { opacity: 0.45; }
   .controls input[type="checkbox"] {
     width: 0.85em;
     height: 0.85em;
@@ -713,7 +702,7 @@
     /* Font lives on the article so the em-based measure is in text ems. */
     font-family: var(--demo-family, "Junicode"), Georgia, serif;
     font-size: 16px;
-    width: min(var(--measure, 26em), calc(100vw - 2.75rem));
+    width: min(26em, calc(100vw - 2.75rem));
     /* Ruler space is always reserved (transparent) so toggling the rulers
        never shifts layout — only the color changes. */
     border-left: 1px solid transparent;
@@ -959,41 +948,6 @@
     border-radius: 4px;
     padding: 0 0.3em;
   }
-  .article kbd {
-    font-family: "Courier Prime", ui-monospace, Menlo, Consolas, "DejaVu Sans Mono", monospace;
-    font-size: 0.85em;
-    font-weight: normal;
-    background: var(--paper);
-    border: 1px solid color-mix(in srgb, var(--ink) 35%, var(--paper));
-    /* The keycap look: a slightly heavier bottom edge. Vertical borders
-       and padding don't affect inline layout, so only the 1px sides are
-       modeled. The top padding recenters the glyphs: caps leave the
-       font's descent space empty below them, so the bare content box
-       read bottom-heavy (ink 3.3px from the top, 6.9px from the bottom);
-       with it, the leftover difference is exactly the heavier bottom
-       edge. */
-    border-bottom-width: 2.5px;
-    border-radius: 4px;
-    padding: 0.15em 0.35em 0;
-    /* A keycap never splits across lines; justif honors inline nowrap
-       (no break opportunity inside, spaces keep their justification
-       flex). The 1px borders are modeled like the code chip's padding. */
-    white-space: nowrap;
-    -webkit-hyphens: none;
-    hyphens: none;
-  }
-  /* Mac key symbols (⌘ ⌥ ⇧ …) inside keycaps: Courier Prime lacks them,
-     and the engines' Menlo/Monaco fallback draws ⌘ floating well above the
-     baseline. An explicit run in Helvetica Neue/Arial seats the symbol —
-     and, as an ordinary inline font change, justif measures it in exactly
-     the font it renders with (a unicode-range face would not reach the
-     measuring canvas in every engine). */
-  .article kbd .key-sym {
-    font-family: "Helvetica Neue", Arial, sans-serif;
-    /* Helvetica Neue draws ⌘ to ~0.74em where Courier Prime's caps reach
-       ~0.58em; scale the symbol to the keycap letters' cap height. */
-    font-size: 0.78em;
-  }
   /* Wrap-safety/correction margins live on a generated segment when a
      sliced code element CONTINUES onto the next line. Repaint the same chip
      color there so the clone's fragment edge cannot stop a sub-pixel before
@@ -1007,11 +961,11 @@
   .article pre code {
     background: none;
     padding: 0;
+    font-size: inherit;
   }
-  /* When the main font is itself monospace, inline code and keycaps just
-     inherit (the chip background still marks them). */
-  body.mono-body .article code,
-  body.mono-body .article kbd {
+  /* When the main font is itself monospace, inline code just inherits (the
+     chip background still marks it). */
+  body.mono-body .article code {
     font-family: inherit;
     font-size: inherit;
     font-weight: inherit;
@@ -1026,7 +980,6 @@
     border-radius: 4px;
     overflow-x: auto;
   }
-  .article pre code { font-size: inherit; }
 
   /* Native MathML and a conventional inline-block label both become rigid
      inline objects. Their own typography must stay untouched by the spacing
@@ -3282,15 +3235,11 @@ await controller.ready;</code></pre>
     if (usesMobileDefaults()) return 10;
     return Math.min(13, Math.floor(sideMeasureCapacityForWindow() / 0.5) * 0.5);
   }
-  function defaultSampleForWindow() {
-    return "aliceExcerpt";
-  }
   function defaultViewForWindow() {
     return usesMobileDefaults() ? "flicker" : "side";
   }
-  function defaultFlickerMeasure() {
-    return 19;
-  }
+  const DEFAULT_SAMPLE = "aliceExcerpt";
+  const DEFAULT_FLICKER_MEASURE = 19;
   function storedMeasure(value) {
     if (value === null || value === undefined || value === "") return null;
     const number = Number(value);
@@ -3301,7 +3250,7 @@ await controller.ready;</code></pre>
     typeof savedParams?.sample === "string" &&
     Object.prototype.hasOwnProperty.call(SAMPLES, savedParams.sample);
   if (!hasSavedSample) {
-    document.getElementById("sample").value = defaultSampleForWindow();
+    document.getElementById("sample").value = DEFAULT_SAMPLE;
   }
   const hasSavedView =
     savedParams?.view === "side" || savedParams?.view === "flicker";
@@ -3310,7 +3259,6 @@ await controller.ready;</code></pre>
 
   const initialView = currentView;
   const sideDefault = defaultMeasureForWindow();
-  const flickerDefault = defaultFlickerMeasure();
   const legacyMeasure = storedMeasure(savedParams?.measure);
   const viewMeasures = {
     side: storedMeasure(savedParams?.measureByView?.side)
@@ -3318,7 +3266,7 @@ await controller.ready;</code></pre>
       ?? sideDefault,
     flicker: storedMeasure(savedParams?.measureByView?.flicker)
       ?? (initialView === "flicker" ? legacyMeasure : null)
-      ?? flickerDefault,
+      ?? DEFAULT_FLICKER_MEASURE,
   };
   document.getElementById("measure").value = String(viewMeasures[initialView]);
 
@@ -3378,7 +3326,7 @@ await controller.ready;</code></pre>
     }
     return known;
   }
-  // Main faces whose inline code and keycaps inherit the body face.
+  // Main faces whose inline code inherits the body face.
   const MONO_BODY = new Set(["'Courier Prime'", "'IBM Plex Mono'", "'Iosevka'"]);
   /** The body classes and custom properties that decide which families the
    * article text is set in. */
@@ -3833,7 +3781,7 @@ await controller.ready;</code></pre>
             (GAP_FACTOR_FULL_INTENSITY - GAP_FACTOR_TOLERANCE));
           if (alpha < 0.05) continue;
           const el = document.createElement("div");
-          el.className = "gapmark " + (rel > 0 ? "loose" : "tight");
+          el.className = "gapmark";
           el.style.left = gap.left - originLeft + "px";
           el.style.top = gap.top - originTop + "px";
           el.style.width = gap.width + "px";
@@ -3899,12 +3847,12 @@ await controller.ready;</code></pre>
       if (Number.isNaN(numeric(compareA)) || Number.isNaN(numeric(compareB))) {
         // Nothing to rank.
       } else if (direction === "lower" && numeric(a) !== numeric(b)) {
-        [aClass, bClass] = numeric(a) < numeric(b) ? ["better", "worse"] : ["worse", "better"];
+        [aClass, bClass] = numeric(a) < numeric(b) ? ["better", ""] : ["", "better"];
       } else if (typeof direction === "number") {
         const aDistance = Math.abs(numeric(compareA) - direction);
         const bDistance = Math.abs(numeric(compareB) - direction);
         if (aDistance !== bDistance) {
-          [aClass, bClass] = aDistance < bDistance ? ["better", "worse"] : ["worse", "better"];
+          [aClass, bClass] = aDistance < bDistance ? ["better", ""] : ["", "better"];
         }
       }
       // Bold marks the better value visually; the hidden word says it to
@@ -3991,14 +3939,21 @@ await controller.ready;</code></pre>
     }
     const nTops = nBlocks.map((b) => b.getBoundingClientRect().top);
     const eR = eBlocks.map((b) => b.getBoundingClientRect());
-    let eTop = eR[0].top;
-    for (let i = 0; i + 1 < eBlocks.length; i++) {
-      const eBottom = eTop + eR[i].height;
+    pinBlocks(eBlocks, eR, nTops, 0, eBlocks.length - 1);
+    fitFlickerHeight();
+  }
+  /** Writes margin-bottom on justif blocks first..last so each following
+   * block starts where the browser starts its counterpart, or after the
+   * block's own gap if that is lower. Takes geometry already read, so the
+   * writes never force a layout between them. */
+  function pinBlocks(eBlocks, eRects, nTops, first, last) {
+    let eTop = eRects[first].top;
+    for (let i = first; i <= last && i + 1 < eBlocks.length; i++) {
+      const eBottom = eTop + eRects[i].height;
       const next = Math.max(nTops[i + 1], eBottom + (naturalGap.get(eBlocks[i]) ?? 16));
       eBlocks[i].style.marginBottom = next - eBottom + "px";
       eTop = next;
     }
-    fitFlickerHeight();
   }
 
   function analysisVisible() {
@@ -4050,13 +4005,7 @@ await controller.ready;</code></pre>
       fitFlickerHeight();
       return;
     }
-    let eTop = eR[i0].top;
-    for (let i = i0; i <= i1 && i + 1 < eBlocks.length; i++) {
-      const eBottom = eTop + eR[i].height;
-      const next = Math.max(nTop[i + 1], eBottom + (naturalGap.get(eBlocks[i]) ?? 16));
-      eBlocks[i].style.marginBottom = next - eBottom + "px";
-      eTop = next;
-    }
+    pinBlocks(eBlocks, eR, nTop, i0, i1);
     fitFlickerHeight();
     stackAligned = true;
   }
@@ -4641,9 +4590,9 @@ await controller.ready;</code></pre>
     }
     expansionChosen = $("expansion").checked;
     // Fully fresh-load semantics: window-derived defaults, not static ones.
-    $("sample").value = defaultSampleForWindow();
+    $("sample").value = DEFAULT_SAMPLE;
     viewMeasures.side = defaultMeasureForWindow();
-    viewMeasures.flicker = defaultFlickerMeasure();
+    viewMeasures.flicker = DEFAULT_FLICKER_MEASURE;
     currentView = defaultViewForWindow();
     currentTheme = "system";
     syncSideEffects(); // applies the view's measure and the theme
