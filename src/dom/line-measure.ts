@@ -32,16 +32,15 @@ import {
   type TransformChecks,
 } from "./geometry.js";
 import { type AtomicBox, atomicImageLoading, atomicWidthStale } from "./read.js";
+import { hangCarrierShed, type RenderSegment } from "./render-segment.js";
 import { endWithoutCollapsibleSpaces } from "./whitespace.js";
 import {
   CORRECTION_WINDOW_PX,
   FLOAT_WRAP_SPARE_PX,
   OBJECT_WRAP_SPARE_PX,
-  hangCarrierShed,
   type LineEntry,
   type PendingParagraph,
   px,
-  type RenderSegment,
 } from "./write.js";
 
 export interface SpacingCorrection {

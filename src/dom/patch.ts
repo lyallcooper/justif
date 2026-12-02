@@ -32,7 +32,8 @@ import {
 } from "./paragraph-state.js";
 import type { DrainQueues } from "./drain.js";
 import type { FloatTracking } from "./floats.js";
-import { type PendingParagraph, type RenderContent, writeParagraph } from "./write.js";
+import type { RenderContent } from "./render-segment.js";
+import { type PendingParagraph, writeParagraph } from "./write.js";
 
 /** A float that leaves less than this beside it has no usable line box. */
 const MIN_FLOAT_LINE_WIDTH_PX = 1;

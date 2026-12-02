@@ -35,15 +35,6 @@ import {
   WRAP_SAFETY_PAD_PX,
 } from "./render-segment.js";
 
-// The segment model lives in ./render-segment.js. These names remain
-// importable from here, where the passes that consume written paragraphs
-// already find the writer's own exports.
-export {
-  hangCarrierShed,
-  type RenderContent,
-  type RenderSegment,
-} from "./render-segment.js";
-
 /** Correct every line measuring above this window; lines shorter than it
  * are ragged by design (paragraph endings) and keep their provisional
  * margins. Wide enough to re-capture set lines sitting on the safety pad. */
