@@ -1,30 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { buildItems } from "../src/core/items.js";
 import { defaultBuildOptions, type Hyphenate, type Item, ItemType } from "../src/core/types.js";
-import { hyphenateCa } from "../src/hyphenation/ca.js";
-import { hyphenateDa } from "../src/hyphenation/da.js";
 import { hyphenateDe } from "../src/hyphenation/de.js";
 import { hyphenateEl } from "../src/hyphenation/el.js";
-import { hyphenateEnGB } from "../src/hyphenation/en-gb.js";
 import { hyphenateEnUS } from "../src/hyphenation/en-us.js";
-import { hyphenateEs } from "../src/hyphenation/es.js";
-import { hyphenateFi } from "../src/hyphenation/fi.js";
 import { hyphenateFr } from "../src/hyphenation/fr.js";
-import { hyphenateHr } from "../src/hyphenation/hr.js";
-import { hyphenateHu } from "../src/hyphenation/hu.js";
-import { hyphenateIt } from "../src/hyphenation/it.js";
 import { createHyphenator } from "../src/hyphenation/liang.js";
+import { LANGUAGES } from "../src/hyphenation/manifest.js";
 import { hyphenateNb } from "../src/hyphenation/nb.js";
-import { hyphenateNl } from "../src/hyphenation/nl.js";
-import { hyphenatePl } from "../src/hyphenation/pl.js";
-import { hyphenatePt } from "../src/hyphenation/pt.js";
 import { hyphenateRu } from "../src/hyphenation/ru.js";
-import { hyphenateSk } from "../src/hyphenation/sk.js";
-import { hyphenateSl } from "../src/hyphenation/sl.js";
-import { hyphenateSv } from "../src/hyphenation/sv.js";
 import { hyphenateTr } from "../src/hyphenation/tr.js";
-import { hyphenateUk } from "../src/hyphenation/uk.js";
 import { resolveOptions } from "../src/options.js";
+import { exportName } from "../tools/sync-languages.mjs";
 import { frogKing } from "./fixtures/frogKing.js";
 import { mockMeasure, mockRun } from "./helpers/mock.js";
 
@@ -176,35 +163,37 @@ describe("languages without special casing are unaffected", () => {
   // Every word in three casings. A plain wrapper hides `foldsCase`, so the
   // item builder takes its lowercase path: the language's results must not
   // depend on which side does the folding.
-  const casings = (words: string[]) =>
+  const casings = (words: readonly string[]) =>
     words.flatMap((w) => [w.toLowerCase(), w[0]!.toUpperCase() + w.slice(1).toLowerCase(), w.toUpperCase()]);
   // Shorter words are never offered to a hyphenator at all.
-  const english = casings(frogKing.split(/[^A-Za-z]+/).filter((w) => w.length >= 5));
-  const LANGS: Array<[string, Hyphenate, string[]]> = [
-    ["en-us", hyphenateEnUS, english],
-    ["en-gb", hyphenateEnGB, english],
-    ["ca", hyphenateCa, casings(["desenvolupament", "comunicació", "biblioteca", "electricitat"])],
-    ["da", hyphenateDa, casings(["sammensætning", "orddeling", "københavn", "udviklingen"])],
-    ["de", hyphenateDe, casings(["donaudampfschifffahrt", "straßenbahn", "österreichisch", "mädchenhandelsschule"])],
-    ["el", hyphenateEl, casings(["τυπογραφία", "πανεπιστήμιο", "αρχιτεκτονική", "επικοινωνία", "άνθρωπος"])],
-    ["es", hyphenateEs, casings(["justificación", "electricidad", "universidad", "desarrollo"])],
-    ["fi", hyphenateFi, casings(["kirjoittaminen", "yliopisto", "kansainvälinen", "järjestelmä"])],
-    ["fr", hyphenateFr, casings(["développement", "anticonstitutionnellement", "bibliothèque", "œuvre"])],
-    ["hr", hyphenateHr, casings(["tipografija", "sveučilište", "književnost", "zajednica"])],
-    ["hu", hyphenateHu, casings(["elválasztás", "egészségügyi", "megszentségteleníthetetlenség"])],
-    ["it", hyphenateIt, casings(["precipitevolissimevolmente", "università", "biblioteca"])],
-    ["nb", hyphenateNb, casings(["skrivemaskin", "orddeling", "universitetet", "kjærlighet", "armstrong"])],
-    ["nl", hyphenateNl, casings(["lettergrepen", "woordafbreking", "ontwikkeling", "ziekenhuis"])],
-    ["pl", hyphenatePl, casings(["typografia", "przedsiębiorstwo", "rzeczywistość", "źdźbło"])],
-    ["pt", hyphenatePt, casings(["tipografia", "desenvolvimento", "universidade", "comunicação"])],
-    ["ru", hyphenateRu, casings(["типографика", "достопримечательность", "электричество"])],
-    ["sk", hyphenateSk, casings(["typografia", "univerzita", "spoločnosť", "metóda"])],
-    ["sl", hyphenateSl, casings(["tipografija", "univerza", "računalnik", "skupnost"])],
-    ["sv", hyphenateSv, casings(["avstavning", "universitetet", "utveckling", "sjukhuset"])],
-    ["uk", hyphenateUk, casings(["видавництво", "університет", "незалежність", "програмування"])],
-  ];
+  const english = frogKing.split(/[^A-Za-z]+/).filter((w) => w.length >= 5);
+  // Words beyond each language's manifest samples, kept for the letters or
+  // exception entries they reach.
+  const EXTRA_WORDS: Readonly<Record<string, readonly string[]>> = {
+    "en-us": english,
+    "en-gb": english,
+    de: ["mädchenhandelsschule"],
+    el: ["άνθρωπος"],
+    nb: ["armstrong"],
+    sk: ["metóda"],
+  };
+  // A language that names a locale lowercases by its own rules (Turkish
+  // dotted and dotless i), and is covered word by word above.
+  const LANGS = LANGUAGES.filter((language) => !("locale" in language.source && language.source.locale))
+    .map((language) => [language.id, language.samples] as const);
 
-  it.each(LANGS)("%s", (_id, h, words) => {
+  it("covers every bundled language but Turkish", () => {
+    // A new language with casing rules of its own needs explicit cases like
+    // Turkish's before it may leave this list.
+    expect(LANGS.map(([id]) => id)).toEqual(
+      LANGUAGES.map((language) => language.id).filter((id) => id !== "tr"),
+    );
+  });
+
+  it.each(LANGS)("%s", async (id, samples) => {
+    const module: Record<string, unknown> = await import(`../src/hyphenation/${id}.ts`);
+    const h = module[exportName(id)] as Hyphenate;
+    const words = casings([...samples.map((sample) => sample.replace(/-/g, "")), ...(EXTRA_WORDS[id] ?? [])]);
     const legacy = (word: string) => h(word);
     let hyphenated = 0;
     for (const word of words) {
