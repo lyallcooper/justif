@@ -10,6 +10,14 @@ provenance instead of downloads of unknown age. Run with no arguments to
 rebuild, or with --check to verify the installed files still match this
 manifest (version string, requested OpenType features, character coverage).
 
+The page learns its fonts from here too. Each build writes, from this
+manifest and the files it produced, the @font-face rules (between the
+markers in demo/demo.css), the facts the page's scripts and tests read
+(demo/fonts/manifest.js) and the page's font preloads (between the markers
+in demo/index.html). --check fails when any of them is out of date, and
+--manifest rewrites them from the installed files without fetching
+anything.
+
 What is pinned, and how. Every downloaded source must match the SHA-256
 recorded for it in SOURCE_SHA256, whether it comes off the network or out
 of the cache, so a source can only change by editing that table. The URLs
@@ -43,7 +51,9 @@ from __future__ import annotations
 import argparse
 import hashlib
 import io
+import json
 import os
+import re
 import sys
 import tarfile
 import tempfile
@@ -119,14 +129,25 @@ class Face:
     # dropped, which is worth doing when the extra deltas are large and the
     # demo has no control for them. Empty keeps every axis.
     axes: tuple[str, ...] = ()
+    # The CSS family the face is served under when it is not the family's
+    # own: a separate small-caps design the page substitutes for synthesised
+    # small caps, since the face has no smcp of its own to reach them by.
+    small_caps_family: str | None = None
 
 
 @dataclass(frozen=True)
 class Family:
-    name: str
+    name: str  # also the CSS font-family the page names it by
     version: str  # the upstream version string, as the font reports it
     provenance: str
     faces: tuple[Face, ...] = field(default_factory=tuple)
+    # Sets the page's own text, so its faces are preloaded and the first
+    # paint waits for them.
+    page_font: bool = False
+    # The default figures suit tables rather than prose, so the page asks
+    # for proportional oldstyle ones (onum and pnum, which both have to be
+    # kept for that to work).
+    oldstyle_figures: bool = False
 
 
 MANIFEST: tuple[Family, ...] = (
@@ -141,6 +162,7 @@ MANIFEST: tuple[Family, ...] = (
             Face("Junicode-Italic-2.230.woff2", "local:Junicode-Italic.ttf", charset="demo",
                  features=JUNICODE_FEATURES),
         ),
+        page_font=True,
     ),
     Family(
         "Coelacanth",
@@ -170,6 +192,7 @@ MANIFEST: tuple[Family, ...] = (
             Face("EBGaramond-Italic-1.003.woff2", GF + "ebgaramond/EBGaramond-Italic[wght].ttf",
                  features=("smcp", "c2sc", "onum", "pnum", "tnum")),
         ),
+        oldstyle_figures=True,
     ),
     Family(
         "Alegreya",
@@ -242,7 +265,8 @@ MANIFEST: tuple[Family, ...] = (
         (
             Face("IMFellEnglish-Regular-3.00.woff2", GF + "imfellenglish/IMFeENrm28P.ttf"),
             Face("IMFellEnglish-Italic-3.00.woff2", GF + "imfellenglish/IMFeENit28P.ttf"),
-            Face("IMFellEnglishSC-Regular-3.00.woff2", GF + "imfellenglishsc/IMFeENsc28P.ttf"),
+            Face("IMFellEnglishSC-Regular-3.00.woff2", GF + "imfellenglishsc/IMFeENsc28P.ttf",
+                 small_caps_family="IM Fell English SC"),
         ),
     ),
     Family(
@@ -257,7 +281,8 @@ MANIFEST: tuple[Family, ...] = (
             Face("LatinModernRoman-Italic-2.004.woff2", CTAN + "lmroman10-italic.otf",
                  charset="demo", features=LATIN_MODERN_FEATURES),
             Face("LatinModernRomanCaps-Regular-2.004.woff2", CTAN + "lmromancaps10-regular.otf",
-                 charset="demo", features=LATIN_MODERN_FEATURES),
+                 charset="demo", features=LATIN_MODERN_FEATURES,
+                 small_caps_family="Latin Modern Roman Caps"),
         ),
     ),
     Family(
@@ -519,13 +544,192 @@ def verify(family: Family, face: Face) -> tuple[bool, str]:
     return not problems, detail if not problems else f"{detail}  ** {'; '.join(problems)}"
 
 
+# ---------------------------------------------------------------------------
+# What the page is told. Everything below is derived from MANIFEST and from
+# the installed files themselves (weight and width ranges, slope, fixed
+# pitch), so a rebuilt face cannot leave the page describing the old one.
+# ---------------------------------------------------------------------------
+
+MANIFEST_JS = OUT_DIR / "manifest.js"
+PAGE = ROOT / "demo" / "index.html"
+PRELOAD_START = "<!-- Font preloads, written by tools/fonts/build.py. -->"
+PRELOAD_END = "<!-- End of font preloads. -->"
+# The @font-face rules share the page's one stylesheet rather than sitting
+# in a sheet of their own: in Chromium, justif stops re-breaking Hebrew
+# text after a later style change once its faces come from another sheet.
+STYLESHEET = ROOT / "demo" / "demo.css"
+FACES_START = "/* Font faces, written by tools/fonts/build.py. */"
+FACES_END = "/* End of font faces. */"
+
+
+def number(value: float) -> str:
+    return f"{value:g}"
+
+
+def descriptors(face: Face) -> dict[str, str | bool]:
+    """The @font-face descriptors a built file needs, read from the file."""
+    with TTFont(OUT_DIR / face.out) as font:
+        axes = {a.axisTag: a for a in font["fvar"].axes} if "fvar" in font else {}
+        os2 = font["OS/2"]
+        found: dict[str, str | bool] = {
+            "weight": " ".join(number(v) for v in (axes["wght"].minValue, axes["wght"].maxValue))
+            if "wght" in axes else number(os2.usWeightClass),
+            "style": "italic" if os2.fsSelection & 1 else "normal",
+            "monospace": bool(font["post"].isFixedPitch),
+        }
+        # Without the descriptor range the browser pins the wdth axis at
+        # its default, and font-stretch percentages silently do nothing.
+        if "wdth" in axes:
+            found["stretch"] = " ".join(
+                number(v) + "%" for v in (axes["wdth"].minValue, axes["wdth"].maxValue))
+    return found
+
+
+def page_facts() -> list[dict]:
+    facts = []
+    for family in MANIFEST:
+        faces = []
+        for face in family.faces:
+            found = descriptors(face)
+            entry = {"family": face.small_caps_family or family.name, "file": face.out,
+                     "style": found["style"], "weight": found["weight"]}
+            if "stretch" in found:
+                entry["stretch"] = found["stretch"]
+            faces.append((face, entry, found["monospace"]))
+        own = [(face, entry, mono) for face, entry, mono in faces if face.small_caps_family is None]
+        pitches = {mono for _, _, mono in own}
+        if len(pitches) != 1:
+            raise SystemExit(f"{family.name}: some faces are fixed-pitch and some are not")
+        companions = sorted({face.small_caps_family for face in family.faces
+                             if face.small_caps_family is not None})
+        if len(companions) > 1:
+            raise SystemExit(f"{family.name}: more than one companion small-caps family")
+        # The family draws its own small caps when its upright face keeps smcp.
+        upright = [face for face, entry, _ in own if entry["style"] == "normal"]
+        if len(upright) == 0:
+            raise SystemExit(f"{family.name}: no upright face")
+        if family.oldstyle_figures and not all(
+                {"onum", "pnum"} <= set(face.features) for face in family.faces):
+            raise SystemExit(f"{family.name}: oldstyle_figures needs onum and pnum kept")
+        facts.append({
+            "family": family.name,
+            "pageFont": family.page_font,
+            "smallCaps": "smcp" in upright[0].features,
+            "smallCapsFamily": companions[0] if companions else None,
+            "oldstyleFigures": family.oldstyle_figures,
+            "monospace": pitches.pop(),
+            "faces": [entry for _, entry, _ in faces],
+        })
+    return facts
+
+
+def faces_css(facts: list[dict]) -> str:
+    out = [
+        FACES_START,
+        "/* npm run check:fonts fails when these differ from what the manifest",
+        "   and the built files produce. All demo fonts are served locally.",
+        "   Optional faces load only when chosen; the page font is preloaded",
+        "   because it also sets the page UI. A variable face declares its whole",
+        "   weight and width range: without the range, the browser pins the axis",
+        "   at its default and font-stretch and font-weight changes silently do",
+        "   nothing. */",
+    ]
+    for family in facts:
+        for face in family["faces"]:
+            out += [
+                "@font-face {",
+                f'  font-family: "{face["family"]}";',
+                f'  src: url("./fonts/{face["file"]}") format("woff2");',
+                f'  font-weight: {face["weight"]};',
+            ]
+            if "stretch" in face:
+                out.append(f'  font-stretch: {face["stretch"]};')
+            out += [f'  font-style: {face["style"]};', "  font-display: block;", "}"]
+    out.append(FACES_END)
+    return "\n".join(out)
+
+
+def manifest_js(facts: list[dict]) -> str:
+    return (
+        "// Written by tools/fonts/build.py from its manifest and the files it\n"
+        "// built; npm run check:fonts fails when this is out of date.\n"
+        "//\n"
+        "// One entry per family the typeface menu offers, under the CSS family it\n"
+        "// is served as. smallCaps: it draws its own (smcp). smallCapsFamily: a\n"
+        "// separate small-caps design to set them in instead. oldstyleFigures:\n"
+        "// prose should ask it for proportional oldstyle figures. monospace: its\n"
+        "// faces are fixed-pitch. pageFont: it sets the page's own text, so its\n"
+        "// faces are preloaded.\n"
+        f"export const FAMILIES = {json.dumps(facts, indent=2, ensure_ascii=False)};\n"
+    )
+
+
+def preload_block(facts: list[dict]) -> str:
+    links = [
+        f'<link rel="preload" href="./fonts/{face["file"]}" as="font" type="font/woff2" crossorigin />'
+        for family in facts if family["pageFont"] for face in family["faces"]
+    ]
+    return "\n".join([PRELOAD_START, *links, PRELOAD_END])
+
+
+def between_markers(path: Path, start_marker: str, end_marker: str, block: str) -> str:
+    """path's text with everything from start_marker to end_marker replaced."""
+    text = path.read_text()
+    start, end = text.find(start_marker), text.find(end_marker)
+    if start < 0 or end < start:
+        raise SystemExit(f"{path.relative_to(ROOT)} lacks the markers {start_marker} ... {end_marker}")
+    return text[:start] + block + text[end + len(end_marker):]
+
+
+def font_options(page: str) -> list[str]:
+    """The webfont families the page's typeface menu offers."""
+    menu = re.search(r'<select id="font">(.*?)</select>', page, re.DOTALL)
+    if menu is None:
+        raise SystemExit(f"{PAGE.relative_to(ROOT)} has no typeface menu")
+    return re.findall(r"""<option value="'([^']+)'"[ >]""", menu.group(1))
+
+
+def generated() -> dict[Path, str]:
+    facts = page_facts()
+    page = PAGE.read_text()
+    offered, families = set(font_options(page)), {f["family"] for f in facts}
+    if offered != families:
+        raise SystemExit(
+            "The typeface menu in demo/index.html and the manifest disagree: the "
+            f"menu offers {sorted(offered - families) or 'nothing'} the manifest "
+            f"lacks, and lacks {sorted(families - offered) or 'nothing'} it has.")
+    return {
+        STYLESHEET: between_markers(STYLESHEET, FACES_START, FACES_END, faces_css(facts)),
+        MANIFEST_JS: manifest_js(facts),
+        PAGE: between_markers(PAGE, PRELOAD_START, PRELOAD_END, preload_block(facts)),
+    }
+
+
+def write_generated() -> None:
+    for path, text in generated().items():
+        if not path.exists() or path.read_text() != text:
+            path.write_text(text)
+            print(f"wrote {path.relative_to(ROOT)}")
+
+
+def stale_generated() -> list[str]:
+    return [str(path.relative_to(ROOT)) for path, text in generated().items()
+            if not path.exists() or path.read_text() != text]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true",
                         help="verify the installed files instead of rebuilding")
     parser.add_argument("--family", action="append", default=None,
                         help="limit to one family name (repeatable)")
+    parser.add_argument("--manifest", action="store_true",
+                        help="only rewrite the files the page reads its fonts from")
     args = parser.parse_args()
+
+    if args.manifest:
+        write_generated()
+        return 0
 
     families = [f for f in MANIFEST if args.family is None or f.name in args.family]
     if args.family and not families:
@@ -548,6 +752,16 @@ def main() -> int:
         if stray:
             print("\nNot in the manifest — delete these, or add them to it:")
             for name in stray:
+                print(f"  {name}")
+            ok = False
+
+    if ok and not args.check:
+        write_generated()
+    elif ok:
+        stale = stale_generated()
+        if stale:
+            print("\nOut of date with the manifest; run npm run fonts -- --manifest:")
+            for name in stale:
                 print(f"  {name}")
             ok = False
 

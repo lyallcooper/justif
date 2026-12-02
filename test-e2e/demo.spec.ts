@@ -45,6 +45,20 @@ async function selectSample(page: Page, sample: string): Promise<void> {
   }, html);
 }
 
+interface DemoFace {
+  family: string;
+  file: string;
+  style: string;
+  weight: string;
+}
+
+/** Every face the demo serves, from the manifest the font build writes. */
+async function fontFaces(): Promise<DemoFace[]> {
+  const module = new URL("../demo/fonts/manifest.js", import.meta.url).href;
+  const { FAMILIES } = await import(module) as { FAMILIES: Array<{ faces: DemoFace[] }> };
+  return FAMILIES.flatMap((family) => family.faces);
+}
+
 test.describe("without JavaScript", () => {
   test.use({ javaScriptEnabled: false });
 
@@ -1840,17 +1854,24 @@ test("a sample fetches only the faces its text is set in", async ({ page }) => {
     localStorage.setItem("justif-demo-params",
       JSON.stringify({ sample: "frankenstein", font: "'Coelacanth'" }));
   });
+  const faces = await fontFaces();
+  const files = (family: string) =>
+    faces.filter((face) => face.family === family).map((face) => face.file);
+  const watched = new Set([...files("Coelacanth"), ...files("Courier Prime")]);
   const fetched: string[] = [];
   page.on("request", (request) => {
     const name = new URL(request.url()).pathname.split("/").pop()!;
-    if (name.startsWith("Coelacanth") || name.startsWith("CourierPrime")) fetched.push(name);
+    if (watched.has(name)) fetched.push(name);
   });
   await page.setViewportSize({ width: 1024, height: 800 });
   await freshVisit(page);
   await expect(page.locator("#enhanced .justif-seg").first()).toBeAttached();
   await page.waitForTimeout(500);
   // Frankenstein is set in roman alone: no code, italics or bold.
-  expect(fetched.sort()).toEqual(["Coelacanth-Roman-0.9.0.woff2"]);
+  const roman = faces.filter((face) =>
+    face.family === "Coelacanth" && face.style === "normal" && face.weight === "400");
+  expect(roman).toHaveLength(1);
+  expect(fetched.sort()).toEqual([roman[0]!.file]);
 });
 
 test("the specimen's link points somewhere real", async ({ page }) => {

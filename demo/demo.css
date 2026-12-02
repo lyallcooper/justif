@@ -1,11 +1,15 @@
-/* All demo fonts are served locally. Optional faces load only when chosen;
-   Junicode is preloaded because it also sets the page UI. */
+/* Font faces, written by tools/fonts/build.py. */
+/* npm run check:fonts fails when these differ from what the manifest
+   and the built files produce. All demo fonts are served locally.
+   Optional faces load only when chosen; the page font is preloaded
+   because it also sets the page UI. A variable face declares its whole
+   weight and width range: without the range, the browser pins the axis
+   at its default and font-stretch and font-weight changes silently do
+   nothing. */
 @font-face {
   font-family: "Junicode";
   src: url("./fonts/Junicode-Roman-2.230.woff2") format("woff2");
   font-weight: 300 700;
-  /* Without the descriptor range the browser pins the wdth axis and
-     font-stretch percentages silently no-op — no expansion. */
   font-stretch: 75% 125%;
   font-style: normal;
   font-display: block;
@@ -15,56 +19,6 @@
   src: url("./fonts/Junicode-Italic-2.230.woff2") format("woff2");
   font-weight: 300 700;
   font-stretch: 75% 125%;
-  font-style: italic;
-  font-display: block;
-}
-@font-face {
-  font-family: "Source Serif 4";
-  src: url("./fonts/SourceSerif4-Roman-4.004.woff2") format("woff2");
-  font-weight: 200 900;
-  font-style: normal;
-  font-display: block;
-}
-@font-face {
-  font-family: "Source Serif 4";
-  src: url("./fonts/SourceSerif4-Italic-4.004.woff2") format("woff2");
-  font-weight: 200 900;
-  font-style: italic;
-  font-display: block;
-}
-@font-face {
-  font-family: "Newsreader";
-  src: url("./fonts/Newsreader-Roman-1.003.woff2") format("woff2");
-  font-weight: 200 800;
-  font-style: normal;
-  font-display: block;
-}
-@font-face {
-  font-family: "Newsreader";
-  src: url("./fonts/Newsreader-Italic-1.003.woff2") format("woff2");
-  font-weight: 200 800;
-  font-style: italic;
-  font-display: block;
-}
-/* Roboto Slab has no italic in any build; the browser slants it. */
-@font-face {
-  font-family: "Roboto Slab";
-  src: url("./fonts/RobotoSlab-Roman-2.002.woff2") format("woff2");
-  font-weight: 100 900;
-  font-style: normal;
-  font-display: block;
-}
-@font-face {
-  font-family: "Alegreya";
-  src: url("./fonts/Alegreya-Roman-2.009.woff2") format("woff2");
-  font-weight: 400 900;
-  font-style: normal;
-  font-display: block;
-}
-@font-face {
-  font-family: "Alegreya";
-  src: url("./fonts/Alegreya-Italic-2.009.woff2") format("woff2");
-  font-weight: 400 900;
   font-style: italic;
   font-display: block;
 }
@@ -104,23 +58,51 @@
   font-display: block;
 }
 @font-face {
-  font-family: "IM Fell English";
-  src: url("./fonts/IMFellEnglish-Regular-3.00.woff2") format("woff2");
-  font-weight: 400;
+  font-family: "Alegreya";
+  src: url("./fonts/Alegreya-Roman-2.009.woff2") format("woff2");
+  font-weight: 400 900;
   font-style: normal;
   font-display: block;
 }
 @font-face {
-  font-family: "IM Fell English";
-  src: url("./fonts/IMFellEnglish-Italic-3.00.woff2") format("woff2");
-  font-weight: 400;
+  font-family: "Alegreya";
+  src: url("./fonts/Alegreya-Italic-2.009.woff2") format("woff2");
+  font-weight: 400 900;
   font-style: italic;
   font-display: block;
 }
 @font-face {
-  font-family: "IM Fell English SC";
-  src: url("./fonts/IMFellEnglishSC-Regular-3.00.woff2") format("woff2");
-  font-weight: 400;
+  font-family: "Source Serif 4";
+  src: url("./fonts/SourceSerif4-Roman-4.004.woff2") format("woff2");
+  font-weight: 200 900;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: "Source Serif 4";
+  src: url("./fonts/SourceSerif4-Italic-4.004.woff2") format("woff2");
+  font-weight: 200 900;
+  font-style: italic;
+  font-display: block;
+}
+@font-face {
+  font-family: "Newsreader";
+  src: url("./fonts/Newsreader-Roman-1.003.woff2") format("woff2");
+  font-weight: 200 800;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: "Newsreader";
+  src: url("./fonts/Newsreader-Italic-1.003.woff2") format("woff2");
+  font-weight: 200 800;
+  font-style: italic;
+  font-display: block;
+}
+@font-face {
+  font-family: "Roboto Slab";
+  src: url("./fonts/RobotoSlab-Roman-2.002.woff2") format("woff2");
+  font-weight: 100 900;
   font-style: normal;
   font-display: block;
 }
@@ -142,6 +124,48 @@
   font-family: "Iosevka";
   src: url("./fonts/Iosevka-Bold-34.8.0.woff2") format("woff2");
   font-weight: 700;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: "IM Fell English";
+  src: url("./fonts/IMFellEnglish-Regular-3.00.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: "IM Fell English";
+  src: url("./fonts/IMFellEnglish-Italic-3.00.woff2") format("woff2");
+  font-weight: 400;
+  font-style: italic;
+  font-display: block;
+}
+@font-face {
+  font-family: "IM Fell English SC";
+  src: url("./fonts/IMFellEnglishSC-Regular-3.00.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: "Latin Modern Roman";
+  src: url("./fonts/LatinModernRoman-Regular-2.004.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: "Latin Modern Roman";
+  src: url("./fonts/LatinModernRoman-Italic-2.004.woff2") format("woff2");
+  font-weight: 400;
+  font-style: italic;
+  font-display: block;
+}
+@font-face {
+  font-family: "Latin Modern Roman Caps";
+  src: url("./fonts/LatinModernRomanCaps-Regular-2.004.woff2") format("woff2");
+  font-weight: 400;
   font-style: normal;
   font-display: block;
 }
@@ -202,27 +226,7 @@
   font-style: italic;
   font-display: block;
 }
-@font-face {
-  font-family: "Latin Modern Roman";
-  src: url("./fonts/LatinModernRoman-Regular-2.004.woff2") format("woff2");
-  font-weight: 400;
-  font-style: normal;
-  font-display: block;
-}
-@font-face {
-  font-family: "Latin Modern Roman";
-  src: url("./fonts/LatinModernRoman-Italic-2.004.woff2") format("woff2");
-  font-weight: 400;
-  font-style: italic;
-  font-display: block;
-}
-@font-face {
-  font-family: "Latin Modern Roman Caps";
-  src: url("./fonts/LatinModernRomanCaps-Regular-2.004.woff2") format("woff2");
-  font-weight: 400;
-  font-style: normal;
-  font-display: block;
-}
+/* End of font faces. */
 :root {
   color-scheme: light;
   --ink: #000;

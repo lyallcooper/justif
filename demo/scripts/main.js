@@ -12,7 +12,8 @@ import {
 } from "./defaults.js";
 import { syncMeasureLimit, applyMeasure, applyDropCapScale } from "./measure.js";
 import {
-  SC_FAMILIES, OLDSTYLE_FIGURES, hasRealSmallCaps, syncFamilySelection, loadFontsForState,
+  SC_FAMILIES, OLDSTYLE_FIGURES, PAGE_FACES, hasRealSmallCaps, syncFamilySelection,
+  loadFontsForState,
 } from "./fonts.js";
 import { alignStack, queueVisibleAlignment } from "./alignment.js";
 import { scheduleUpdate } from "./update.js";
@@ -436,9 +437,8 @@ async function loadInitialSample() {
 }
 
 async function initialize() {
-  // The page's own text is set in Junicode's two (preloaded) files.
-  const ui = ["normal 400 16px 'Junicode'", "italic 400 16px 'Junicode'"];
-  const uiLoad = Promise.all(ui.map((font) => document.fonts.load(font)))
+  // The page's own text is set in its page font's (preloaded) files.
+  const uiLoad = Promise.all(PAGE_FACES.map((font) => document.fonts.load(font)))
     .catch((error) => console.warn("Could not load the page font", error));
   const [[sample, html]] = await Promise.all([loadInitialSample(), uiLoad]);
   setSample(sample, html);

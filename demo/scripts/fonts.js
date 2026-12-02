@@ -1,25 +1,30 @@
+import { FAMILIES } from "../fonts/manifest.js";
 import { loadSample } from "./samples.js";
 
-// Only for the two faces that draw small caps as a separate design and have
-// no smcp to reach them by: IM Fell, whose every build lacks the feature,
-// and Latin Modern, which follows TeX in shipping caps as their own font.
-// Every other webfont here carries its own smcp (see tools/fonts/build.py).
-export const SC_FAMILIES = {
-  "'IM Fell English'": '"IM Fell English SC"',
-  "'Latin Modern Roman'": '"Latin Modern Roman Caps"',
-};
+// The typeface menu names each webfont family as a quoted CSS value.
+const menuValue = (family) => `'${family}'`;
+
+// Only for the faces that draw small caps as a separate design and have no
+// smcp to reach them by (IM Fell and Latin Modern; see tools/fonts/build.py).
+export const SC_FAMILIES = Object.fromEntries(FAMILIES
+  .filter((family) => family.smallCapsFamily !== null)
+  .map((family) => [menuValue(family.family), `"${family.smallCapsFamily}"`]));
 // Faces whose own default figures are wrong for prose; see the
 // .oldstyle-figures rule.
-export const OLDSTYLE_FIGURES = new Set(["'EB Garamond'"]);
+export const OLDSTYLE_FIGURES = new Set(FAMILIES
+  .filter((family) => family.oldstyleFigures)
+  .map((family) => menuValue(family.family)));
 // Faces that draw their own small caps. Everything else falls to the
-// browser's synthesis and gets the .synth-smcp compensation. Kept in step
-// with tools/fonts/build.py, which decides which subsets keep smcp. Source
-// Serif's italic has none of its own, so italic small caps there synthesise
-// uncompensated; no sample sets one.
-const SMCP_FAMILIES = new Set([
-  "'Junicode'", "'Coelacanth'", "'EB Garamond'", "'Alegreya'",
-  "'Source Serif 4'", "'Roboto Slab'",
-]);
+// browser's synthesis and gets the .synth-smcp compensation. Only the
+// upright face is consulted: Source Serif's italic has none of its own, so
+// italic small caps there synthesise uncompensated; no sample sets one.
+const SMCP_FAMILIES = new Set(FAMILIES
+  .filter((family) => family.smallCaps)
+  .map((family) => menuValue(family.family)));
+/** The font shorthands that select each face of the page's own font. */
+export const PAGE_FACES = FAMILIES
+  .filter((family) => family.pageFont)
+  .flatMap((family) => family.faces.map((face) => `${face.style} 400 16px ${menuValue(face.family)}`));
 // The system stacks are whatever the platform has — macOS resolves
 // system-ui to a face with real small caps, most others do not — so they are
 // probed instead of listed. font-feature-settings applies smcp without ever
@@ -49,7 +54,9 @@ export function hasRealSmallCaps(family) {
   return known;
 }
 // Main faces whose inline code inherits the body face.
-const MONO_BODY = new Set(["'Courier Prime'", "'IBM Plex Mono'", "'Iosevka'"]);
+const MONO_BODY = new Set(FAMILIES
+  .filter((family) => family.monospace)
+  .map((family) => menuValue(family.family)));
 /** The body classes and custom properties that decide which families the
  * article text is set in. */
 export function syncFamilySelection(family) {
