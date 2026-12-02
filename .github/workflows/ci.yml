@@ -17,9 +17,9 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  test:
+  checks:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -41,6 +41,30 @@ jobs:
       # Reads only the committed WOFF2 files; nothing is downloaded but the
       # script's own Python dependencies.
       - run: npm run check:fonts
+
+  # One job per engine, so a failure names its browser and the others still
+  # report. Each job runs its browser's whole suite: the parallel project and,
+  # after it, the timing project (see playwright.config.ts).
+  e2e:
+    name: e2e (${{ matrix.browser }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # e2e runs against the freshly built dist (the suite includes sub-0.5px
+      # flushness geometry and a perf budget).
+      - run: npm run build
       # The fixtures assume fonts Linux runners don't ship: Georgia
       # (mscorefonts) for the Latin suites, Noto CJK for the Japanese
       # fixture's font stack, Noto core for Hebrew/Arabic fallback. The
@@ -55,17 +79,25 @@ jobs:
           fc-cache -f
           fc-match Georgia
       # Browser builds are pinned by the Playwright release, so its version
-      # is the whole cache key.
+      # and the one browser this job installs are the whole cache key.
       - name: Read the Playwright version
         id: playwright
         run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
-      # e2e runs against the freshly built dist across all three engines
-      # (the suite includes sub-0.5px flushness geometry and a perf budget).
+          key: playwright-${{ runner.os }}-${{ matrix.browser }}-${{ steps.playwright.outputs.version }}
       # On a cache hit this downloads nothing but still installs the
-      # browsers' system packages, which the cache does not hold.
-      - run: npx playwright install --with-deps chromium firefox webkit
-      - run: npm run test:e2e
+      # browser's system packages, which the cache does not hold.
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - run: npm run test:e2e -- --project=${{ matrix.browser }}
+      - name: Keep the report and traces of a failed run
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-${{ matrix.browser }}
+          path: |
+            playwright-report/
+            test-results/
+          if-no-files-found: ignore
+          retention-days: 14
