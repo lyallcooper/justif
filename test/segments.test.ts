@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { latinProtrusion } from "../src/core/protrusion.js";
 import {
   type Box,
   type Glue,
@@ -361,6 +362,77 @@ describe("buildRenderSegments", () => {
     expect(marked[marked.length - 1]!.decorPx).toBe(4);
     expect(marked[marked.length - 1]!.decorEndOwner).toBe(mark);
     for (const s of marked.slice(1, -1)) expect(s.decorPx).toBeUndefined();
+  });
+
+  describe("counts padding on whitespace beside a painted edge once", () => {
+    const wordBox = (para: ParagraphItems) =>
+      para.items.find((item): item is Box => item.type === ItemType.Box && item.text === "word")!;
+    const protrude = { protrusion: latinProtrusion };
+
+    it("an unpainted ancestor's padding around a painted inline", () => {
+      // <span style="padding: 0 4px"> <b style="background: …">word</b> </span>
+      const span = element("span");
+      const b = element("b");
+      const runs = (decorated: boolean) => [
+        { text: "Some " },
+        { text: " ", ancestors: [span], ...(decorated ? { padStartPx: 4 } : {}) },
+        {
+          text: "word",
+          ancestors: [span, b],
+          ...(decorated
+            ? {
+                boxStartProtrusionPx: 0,
+                boxStartProtrusionOwner: b,
+                boxEndProtrusionPx: 0,
+                boxEndProtrusionOwner: b,
+              }
+            : {}),
+        },
+        { text: " ", ancestors: [span], ...(decorated ? { padEndPx: 4, padEndOwner: span } : {}) },
+        { text: "end." },
+      ];
+      const plain = wordBox(itemsOf(scanOf(runs(false)), protrude).para);
+      const { para, segments } = segment(scanOf(runs(true)), 1000, protrude);
+      const box = wordBox(para);
+      expect(box.width - plain.width).toBe(8);
+      expect(box.padPx).toBe(8);
+      // The span's padding is the whole distance from the paint to the
+      // border, and that distance is what may hang.
+      expect([box.lp, box.rp]).toEqual([4, 4]);
+      const decorated = segments.filter((s) => s.decorPx !== undefined);
+      expect(decorated.map((s) => [s.text, s.decorPx])).toEqual([["word", 8]]);
+      expect(decorated[0]!.decorEndOwner).toBe(span);
+    });
+
+    it("a painted inline whose own content ends in whitespace", () => {
+      // <b style="padding: 0 3px; background: …">word </b>end.
+      const b = element("b");
+      const runs = (decorated: boolean) => [
+        { text: "Some " },
+        {
+          text: "word",
+          ancestors: [b],
+          ...(decorated
+            ? { padStartPx: 3, boxStartProtrusionPx: 3, boxStartProtrusionOwner: b, boxEndProtrusionOwner: b }
+            : {}),
+        },
+        {
+          text: " ",
+          ancestors: [b],
+          ...(decorated ? { padEndPx: 3, padEndOwner: b, boxEndProtrusionPx: 3 } : {}),
+        },
+        { text: "end." },
+      ];
+      const plain = wordBox(itemsOf(scanOf(runs(false)), protrude).para);
+      const { para, segments } = segment(scanOf(runs(true)), 1000, protrude);
+      const box = wordBox(para);
+      expect(box.width - plain.width).toBe(6);
+      expect([box.lp, box.rp]).toEqual([3, 3]);
+      expect(box.paintedEnd).toBe(true);
+      const decorated = segments.filter((s) => s.decorPx !== undefined);
+      expect(decorated.map((s) => [s.text, s.decorPx])).toEqual([["word", 6]]);
+      expect(decorated[0]!.decorEndOwner).toBe(b);
+    });
   });
 
   it("welds generated content to the segments it decorates", () => {

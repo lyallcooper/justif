@@ -42,7 +42,11 @@ export function resolveRunEdges(scan: ParagraphScan): readonly RunEdges[] {
   // A painted inset or generated content makes the boundary fixed. Its
   // advance gathers every ancestor's padding on the same side, which may sit
   // on whitespace-only runs, and lands on the run holding the glyph it meets.
+  // The runs it was gathered from then carry nothing of their own on that
+  // side, or the item and segment builders would count it twice.
+  const gathered: number[] = [];
   for (const side of ["start", "end"] as const) {
+    gathered.length = 0;
     let advance = 0;
     let painted = false;
     let generated = false;
@@ -64,7 +68,10 @@ export function resolveRunEdges(scan: ParagraphScan): readonly RunEdges[] {
       }
       // Walking back, the first closing owner met is the outermost element.
       if (owner === undefined) owner = run.padEndOwner;
-      if (run.atomic === undefined && !textMakesBox(run.text)) continue;
+      if (run.atomic === undefined && !textMakesBox(run.text)) {
+        gathered.push(i);
+        continue;
+      }
       if (present && (generated || painted)) {
         // Generated ink occupies the boundary: neither it nor punctuation
         // behind it is eligible for decoration or character hanging.
@@ -83,7 +90,9 @@ export function resolveRunEdges(scan: ParagraphScan): readonly RunEdges[] {
           if (owner !== undefined) edge.paintOwner = owner;
         }
         out[i] = edge;
+        for (const j of gathered) out[j] = undefined;
       }
+      gathered.length = 0;
       advance = 0;
       painted = generated = present = false;
       owner = undefined;
