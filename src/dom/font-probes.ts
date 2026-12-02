@@ -24,13 +24,17 @@ import type { ParagraphScan } from "./read.js";
  * that differs from its fallback only in kerning/shaping of adjacent pairs —
  * metric-clone families, size-adjust-tuned fallbacks — still moves a probe
  * even when per-glyph advances match. Baselines are the advances as of the
- * last commit/re-measure. */
+ * last commit/re-measure. `atClear` and `kernAtClear` are the advances as of
+ * the last time the shared measurement caches were dropped, NaN when that
+ * predates the probe (see `probesMatchLastClear`). */
 export interface FontProbe {
   font: string;
   sample: string;
   kernSample: string;
   baseline: number;
   kernBaseline: number;
+  atClear: number;
+  kernAtClear: number;
 }
 
 const KERN_SAMPLE_MAX = 256;
@@ -112,6 +116,8 @@ export function collectFontProbes(
     kernSample: s.kern,
     baseline: 0,
     kernBaseline: 0,
+    atClear: NaN,
+    kernAtClear: NaN,
   }));
 }
 /** Take the advances as they stand now as the baselines to compare against —
@@ -129,5 +135,29 @@ export function probesChanged(probes: readonly FontProbe[]): boolean {
     (f) =>
       Math.abs(probeAdvance(f.font, f.sample) - f.baseline) > 0.01 ||
       Math.abs(probeAdvance(f.font, f.kernSample) - f.kernBaseline) > 0.01,
+  );
+}
+
+/** Note what each probe measures at the moment the shared measurement caches
+ * are dropped: every entry cached from then on is measured against these
+ * advances. */
+export function recordClearAdvances(probes: readonly FontProbe[]): void {
+  for (const f of probes) {
+    f.atClear = probeAdvance(f.font, f.sample);
+    f.kernAtClear = probeAdvance(f.font, f.kernSample);
+  }
+}
+
+/**
+ * Does every probe still measure what it did when the shared caches were last
+ * dropped? Then every entry cached since, in these fonts and for these code
+ * points, was measured against the letterforms rendering now. A probe that did
+ * not exist at that drop cannot say, and answers no.
+ */
+export function probesMatchLastClear(probes: readonly FontProbe[]): boolean {
+  return probes.every(
+    (f) =>
+      Math.abs(probeAdvance(f.font, f.sample) - f.atClear) <= 0.01 &&
+      Math.abs(probeAdvance(f.font, f.kernSample) - f.kernAtClear) <= 0.01,
   );
 }

@@ -21,6 +21,8 @@ import {
   collectFontProbes,
   type FontProbe,
   probesChanged,
+  probesMatchLastClear,
+  recordClearAdvances,
   reprobeBaselines,
 } from "./dom/font-probes.js";
 import { createWidthObserver, type WidthObserver } from "./dom/observe.js";
@@ -150,35 +152,54 @@ function fontSetNow(): Array<readonly [FontFace, FontFaceLoadStatus]> {
   return faces;
 }
 
+/** The font probes of every live controller, read when the caches are
+ * dropped so that each probe knows what it measured at that moment. */
+const liveFontProbes = new Set<() => readonly FontProbe[]>();
+
 /**
  * Drop the measurement caches every controller shares, which describe the
  * letterforms that were rendering when each entry was measured.
  *
- * `onlyIfFontsChanged` is for font-load handlers. Every controller runs its own
- * on one load (the drop-in starts one per language), and each used to drop the
- * caches, throwing away what the controllers before it had just re-measured
- * against the very same faces. So a handler drops them only when some face has
- * been added, removed, or changed status since the last drop: if none has,
- * every entry was measured against the faces rendering now. Comparing faces,
+ * `unlessCurrentFor` is for font-load handlers, which pass their controller's
+ * probes. Every controller runs its own handler on one load (the drop-in
+ * starts one per language), and each used to drop the caches, throwing away
+ * what the controllers before it had just re-measured against the very same
+ * faces. So a handler keeps them when nothing they were measured against has
+ * moved since the last drop: no face added, removed, or changed in status, and
+ * every one of its probes measuring what it did at that drop. Comparing faces,
  * rather than recognizing the event or promise that delivered the load, is
  * what covers each controller's own `fonts.load()` promise too, which no other
  * controller shares; and a face that finishes loading between two handlers
  * changes its status, so the later handler still drops what was measured
- * before it arrived. Anything else (`refresh()`, a teardown) drops them
- * unconditionally.
+ * before it arrived.
+ *
+ * The probes are needed as well because the face set does not decide what a
+ * font string draws. A face edited in place (its `unicode-range`, its
+ * `family`) keeps its identity and status, and an engine can switch the
+ * system fallback it uses for a script the first-listed face lacks; neither
+ * is announced. A handler that kept the caches for an unchanged face set
+ * after such a change would re-lay out from the old widths and then adopt the
+ * new ones as its baseline, so nothing would ever notice again. The probes
+ * are read for every live controller at each drop, which is what lets the
+ * second controller on one load recognize that the first has already dropped
+ * against the widths it sees now.
+ *
+ * Anything else (`refresh()`, a teardown) drops them unconditionally.
  */
-function clearFontCaches(onlyIfFontsChanged = false): void {
+function clearFontCaches(unlessCurrentFor?: readonly FontProbe[]): void {
   const now = fontSetNow();
   const last = fontsAtLastClear;
   if (
-    onlyIfFontsChanged &&
+    unlessCurrentFor !== undefined &&
     last !== null &&
     last.length === now.length &&
-    now.every(([face, status], i) => last[i]![0] === face && last[i]![1] === status)
+    now.every(([face, status], i) => last[i]![0] === face && last[i]![1] === status) &&
+    probesMatchLastClear(unlessCurrentFor)
   ) {
     return;
   }
   fontsAtLastClear = now;
+  for (const probes of liveFontProbes) recordClearAdvances(probes());
   clearMeasureCache();
   clearCalibrationCache();
   // Measured protrusion is derived from rasterized glyphs, so it goes stale
@@ -319,6 +340,9 @@ export function justify(
   /** Font probes for this controller's content; baselines are refreshed at
    * every commit and re-measure. */
   let fontProbes: FontProbe[] = [];
+  /** This controller's entry in `liveFontProbes`, registered for as long as
+   * its font listeners are. */
+  const currentFontProbes = (): readonly FontProbe[] => fontProbes;
   /** True once the needed faces settled (loaded or failed) and the layout
    * was reconciled with them — the module-level measure caches then hold
    * settled-font metrics that a future controller may safely reuse. */
@@ -329,8 +353,9 @@ export function justify(
    * drops the measurement caches and re-probes baselines: what a font change
    * needs, because every cached advance may now describe the wrong letterforms.
    * "loaded" is a font-load handler's, and does the same except that the
-   * shared caches are kept if no face has changed since another controller
-   * dropped them (`clearFontCaches`).
+   * shared caches are kept if neither the faces nor what this controller's
+   * probes measure have changed since another controller dropped them
+   * (`clearFontCaches`).
    *
    * A configuration change passes "unchanged": glyph advances are unaffected,
    * so re-measuring the document would be pure waste, and nothing else needs
@@ -354,7 +379,7 @@ export function justify(
     }
     if (!floatGeometryFresh) floats.refreshIntrusions();
     if (fonts !== "unchanged") {
-      clearFontCaches(fonts === "loaded");
+      clearFontCaches(fonts === "loaded" ? fontProbes : undefined);
       reprobeFontBaselines();
     }
     // Taken after the float pass above, which can disown a paragraph.
@@ -540,6 +565,7 @@ export function justify(
     }
     document.fonts.addEventListener("loadingdone", onFontsLoaded);
     document.fonts.addEventListener("loading", onFontsLoading);
+    liveFontProbes.add(currentFontProbes);
   };
 
   /**
@@ -708,6 +734,7 @@ export function justify(
       leaveClipboardCleanup?.();
       document.fonts.removeEventListener("loadingdone", onFontsLoaded);
       document.fonts.removeEventListener("loading", onFontsLoading);
+      liveFontProbes.delete(currentFontProbes);
       drain.disconnect();
       observer?.disconnect();
       observer = null;
