@@ -465,7 +465,7 @@ function stopChurn(page: Page): Promise<void> {
   });
 }
 
-test("an unrelated per-frame style animation costs at most a slice of comparisons a frame", async ({
+test("an unrelated per-frame style animation costs at most a slice of comparisons a frame", { tag: "@timing" }, async ({
   page,
 }) => {
   test.setTimeout(60_000);
@@ -499,7 +499,7 @@ test("an unrelated per-frame style animation costs at most a slice of comparison
   expect(await rescans(page)).toEqual([]);
 });
 
-test("a real change during that churn is still found within a second", async ({ page }) => {
+test("a real change during that churn is still found within a second", { tag: "@timing" }, async ({ page }) => {
   test.setTimeout(60_000);
   await open(page, CHURN_PAGE);
   await bootLive(page);

@@ -47,7 +47,7 @@ test.beforeEach(async ({ page }) => {
   await page.waitForFunction(() => window.__ready === true);
 });
 
-test("rescan() survives randomised author CSS churn", async ({ page }) => {
+test("rescan() survives randomised author CSS churn", { tag: "@timing" }, async ({ page }) => {
   test.slow();
   const result = await page.evaluate(
     async ([shapes, changes]) => {
@@ -254,7 +254,7 @@ test("rescan() survives randomised author CSS churn", async ({ page }) => {
  * here goes through a stylesheet, since that is what a theme, a class or an
  * inspector edit actually does, and nothing calls the library at all.
  */
-test("the drop-in survives randomised author CSS churn", async ({ page }) => {
+test("the drop-in survives randomised author CSS churn", { tag: "@timing" }, async ({ page }) => {
   test.slow();
   await page.goto("/test-e2e/fixture-auto-css.html");
   await page.waitForFunction(() => (window as Window & { justif?: unknown }).justif !== undefined);

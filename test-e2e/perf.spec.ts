@@ -16,7 +16,7 @@ function ciEnv(): string | undefined {
  * drain. Run with generous CI headroom (3×) — the numbers logged are the
  * interesting part.
  */
-test("10k-word document enhances within budget", async ({ page }) => {
+test("10k-word document enhances within budget", { tag: "@timing" }, async ({ page }) => {
   await page.goto("/test-e2e/fixture.html");
   await page.waitForFunction(() => window.__ready === true);
 

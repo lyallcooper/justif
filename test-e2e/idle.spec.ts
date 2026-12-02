@@ -49,7 +49,7 @@ async function idleWork(
   );
 }
 
-test("the drop-in goes idle: after boot, after a change, after a resize", async ({
+test("the drop-in goes idle: after boot, after a change, after a resize", { tag: "@timing" }, async ({
   page,
 }) => {
   test.slow();
@@ -89,7 +89,7 @@ test("the drop-in goes idle: after boot, after a change, after a resize", async 
   expect(afterResize, "after a resize").toEqual({ frames: 0, mutations: 0 });
 });
 
-test("the API goes idle: after justify, after a rescan, after a font loads", async ({
+test("the API goes idle: after justify, after a rescan, after a font loads", { tag: "@timing" }, async ({
   page,
 }) => {
   test.slow();
