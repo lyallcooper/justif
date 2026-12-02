@@ -401,3 +401,232 @@ test("a copy the page already handled is left alone", async ({ page }) => {
   expect(r.plain).toBe("CUSTOM");
   expect(r.html).toBe("<b>CUSTOM</b>");
 });
+
+/**
+ * Unmanaged content around #host: a heading before it and, after it, a block
+ * holding hidden text, a nested block and a table. That is the structure a
+ * plain-text serializer has to get right on its own.
+ */
+async function surroundHost(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const host = document.getElementById("host")!;
+    const before = document.createElement("h2");
+    before.id = "before-host";
+    before.innerHTML = 'Chapter <span style="display:none">SECRET</span>One';
+    host.before(before);
+    const after = document.createElement("div");
+    after.id = "after-host";
+    after.innerHTML =
+      '<span style="display:none">HIDDEN</span><div>NOSELECT</div>' +
+      "<table><tbody><tr><td>a</td><td>b</td></tr><tr><td>c</td><td>d</td></tr></tbody></table>";
+    host.after(after);
+  });
+}
+
+/** Copy `range` through a synthetic copy event, as the tests above do. */
+function copyRange(range: Range): { prevented: boolean; plain: string; html: string } {
+  const sel = getSelection()!;
+  sel.removeAllRanges();
+  sel.addRange(range);
+  const e = new ClipboardEvent("copy", { clipboardData: new DataTransfer(), cancelable: true });
+  document.dispatchEvent(e);
+  sel.removeAllRanges();
+  return {
+    prevented: e.defaultPrevented,
+    plain: e.clipboardData!.getData("text/plain"),
+    html: e.clipboardData!.getData("text/html"),
+  };
+}
+
+test("plain text copied across managed and unmanaged content matches the native copy", async ({
+  page,
+}) => {
+  await surroundHost(page);
+  // The browser's own serialization of the same selections, taken before
+  // anything is enhanced.
+  const native = await page.evaluate(() => {
+    const read = (range: Range) => {
+      const sel = getSelection()!;
+      sel.removeAllRanges();
+      sel.addRange(range);
+      const text = sel.toString();
+      sel.removeAllRanges();
+      return text;
+    };
+    const after = document.createRange();
+    after.setStartBefore(document.getElementById("p2")!);
+    after.setEndAfter(document.getElementById("after-host")!);
+    const before = document.createRange();
+    before.setStartBefore(document.getElementById("before-host")!);
+    before.setEndAfter(document.getElementById("p1")!);
+    const both = document.createRange();
+    both.selectNodeContents(document.getElementById("host")!);
+    return { after: read(after), before: read(before), both: read(both) };
+  });
+  // Guard against a vacuous pass: the native text really has the structure.
+  expect(native.after).toContain("NOSELECT\na\tb\nc\td");
+  expect(native.after).not.toContain("HIDDEN");
+  expect(native.before).not.toContain("SECRET");
+
+  await enhance(page, { hyphenate: true });
+  const copied = await page.evaluate((copyRangeSource) => {
+    const copy = new Function(`return (${copyRangeSource})`)() as (r: Range) => {
+      prevented: boolean;
+      plain: string;
+    };
+    const after = document.createRange();
+    after.setStartBefore(document.getElementById("p2")!);
+    after.setEndAfter(document.getElementById("after-host")!);
+    const before = document.createRange();
+    before.setStartBefore(document.getElementById("before-host")!);
+    before.setEndAfter(document.getElementById("p1")!);
+    const both = document.createRange();
+    both.selectNodeContents(document.getElementById("host")!);
+    const enhanced = document.querySelectorAll("#host [data-justif]").length;
+    return { enhanced, after: copy(after), before: copy(before), both: copy(both) };
+  }, copyRange.toString());
+  expect(copied.enhanced).toBe(2);
+  for (const key of ["after", "before", "both"] as const) {
+    expect(copied[key].prevented, key).toBe(true);
+    expect(copied[key].plain, key).toBe(native[key]);
+  }
+});
+
+test("a copy reaching past the managed paragraphs leaves the selection as it was", async ({
+  page,
+}) => {
+  await surroundHost(page);
+  await enhance(page, { hyphenate: true });
+  const r = await page.evaluate(() => {
+    const sel = getSelection()!;
+    const heading = document.getElementById("before-host")!.lastChild!;
+    const seg = document.querySelector("#p1 .justif-seg")!.firstChild!;
+    // Backward: anchored in the paragraph, extended up into the heading.
+    sel.setBaseAndExtent(seg, 5, heading, 1);
+    const before = [sel.anchorNode, sel.anchorOffset, sel.focusNode, sel.focusOffset];
+    const e = new ClipboardEvent("copy", { clipboardData: new DataTransfer(), cancelable: true });
+    document.dispatchEvent(e);
+    const after = [sel.anchorNode, sel.anchorOffset, sel.focusNode, sel.focusOffset];
+    return {
+      prevented: e.defaultPrevented,
+      plain: e.clipboardData!.getData("text/plain"),
+      same: before.every((v, i) => v === after[i]),
+    };
+  });
+  expect(r.prevented).toBe(true);
+  expect(r.plain.startsWith("ne\n")).toBe(true);
+  expect(r.plain).toContain("In ol");
+  expect(r.same).toBe(true);
+});
+
+test("copied HTML carries the author's markup, not the layout scaffolding", async ({ page }) => {
+  await page.evaluate(() => {
+    // Painted, padded inline code opening the first line: its clone carries
+    // the protrusion margin that hangs the padding into the margin.
+    const p = document.createElement("p");
+    p.id = "p-code";
+    p.setAttribute("style", "width: 210px; color: rgb(1, 2, 3);");
+    p.innerHTML =
+      '<code style="background:#eee;padding:0 7px">justify()</code> calls ' +
+      "<code style=\"background:#eee\">fetch()</code> and " +
+      "<code style=\"background:#eee\">read()</code> may each return early, so " +
+      "every caller of <code style=\"background:#eee\">open()</code> has to check " +
+      "for <code style=\"background:#eee\">null</code> before it touches " +
+      "<code style=\"background:#eee\">data</code>, and only then hand it on to " +
+      "<code style=\"background:#eee\">write()</code> for the final " +
+      "<code style=\"background:#eee\">flush()</code> of the stream.";
+    document.getElementById("host")!.append(p);
+  });
+  const source = await page.evaluate(() => {
+    const html = (id: string, whole: boolean) => {
+      const range = document.createRange();
+      if (whole) range.selectNode(document.getElementById(id)!);
+      else range.selectNodeContents(document.getElementById(id)!);
+      const div = document.createElement("div");
+      div.append(range.cloneContents());
+      return div.innerHTML;
+    };
+    return {
+      p2: html("p2", true),
+      code: html("p-code", false),
+      chip: html("p-chip", false),
+    };
+  });
+  await enhance(page, { hyphenate: true });
+  await page.evaluate(async () => {
+    const c = window.__justif.justify(document.querySelectorAll("#obj-host p"), {});
+    await c.ready;
+  });
+  const r = await page.evaluate((copyRangeSource) => {
+    const copy = new Function(`return (${copyRangeSource})`)() as (r: Range) => { html: string };
+    const html = (id: string, whole: boolean) => {
+      const range = document.createRange();
+      if (whole) range.selectNode(document.getElementById(id)!);
+      else range.selectNodeContents(document.getElementById(id)!);
+      return copy(range).html;
+    };
+    const codeMargins = [...document.querySelectorAll<HTMLElement>("#p-code code")].filter(
+      (el) => el.style.marginInlineStart !== "" || el.style.marginInlineEnd !== "",
+    ).length;
+    return {
+      enhanced: ["p2", "p-code", "p-chip"].map((id) =>
+        document.getElementById(id)!.hasAttribute("data-justif"),
+      ),
+      codeMargins,
+      p2: html("p2", true),
+      code: html("p-code", false),
+      chip: html("p-chip", false),
+    };
+  }, copyRange.toString());
+  expect(r.enhanced).toEqual([true, true, true]);
+  expect(r.codeMargins, "test precondition: an inline clone carries a margin").toBeGreaterThan(0);
+  // Source whitespace is collapsed in the enhanced text; nothing else differs.
+  const collapse = (html: string) => html.replace(/\s+/g, " ");
+  for (const key of ["p2", "code", "chip"] as const) {
+    expect(r[key], key).not.toMatch(
+      /justif-|data-justif|word-spacing|letter-spacing|margin|size-adjust/,
+    );
+    expect(collapse(r[key]), key).toBe(collapse(source[key]));
+  }
+});
+
+test("dragging a selection carries the cleaned text and leaves other drags alone", async ({
+  page,
+}) => {
+  await enhance(page, { hyphenate: true });
+  const r = await page.evaluate(() => {
+    const p = document.getElementById("p2")!;
+    const range = document.createRange();
+    range.selectNodeContents(p);
+    const sel = getSelection()!;
+    sel.removeAllRanges();
+    sel.addRange(range);
+    // What the engine puts in the drag data store before dragstart: the
+    // selection's text, layout characters included.
+    const raw = sel.toString();
+    const drag = (types: Record<string, string>) => {
+      const data = new DataTransfer();
+      for (const [type, value] of Object.entries(types)) data.setData(type, value);
+      const e = new DragEvent("dragstart", { dataTransfer: data, bubbles: true, cancelable: true });
+      p.querySelector(".justif-seg")!.dispatchEvent(e);
+      return {
+        prevented: e.defaultPrevented,
+        plain: data.getData("text/plain"),
+        html: data.getData("text/html"),
+      };
+    };
+    const selection = drag({ "text/plain": raw, "text/html": p.innerHTML });
+    const url = "https://example.com/";
+    const link = drag({ "text/uri-list": url, "text/plain": url });
+    sel.removeAllRanges();
+    return { raw, selection, link };
+  });
+  expect(r.raw).toMatch(/[ ⁠]/);
+  expect(r.selection.prevented).toBe(false);
+  expect(r.selection.plain).not.toMatch(/[ ⁠]/);
+  expect(r.selection.plain.replace(/\s+/g, " ")).toContain("princess's golden ball");
+  expect(r.selection.html).not.toMatch(/justif-seg|⁠/);
+  expect(r.selection.html).toContain("<em>");
+  expect(r.link.prevented).toBe(false);
+  expect(r.link.plain).toBe("https://example.com/");
+});

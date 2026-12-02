@@ -518,6 +518,14 @@ function ensureStylesheet(root: Document | ShadowRoot): void {
   rootSheets.set(root, style);
 }
 
+/**
+ * The author element each rendered clone was made from: the shallow clones of
+ * inline ancestors and the deep clones of atomic objects. Justif writes its own
+ * declarations and classes onto these clones, so a copy restores the author's
+ * attributes from here (see ./clipboard.js).
+ */
+export const cloneSources = new WeakMap<Element, Element>();
+
 export interface LineEntry {
   el: HTMLElement;
   seg: RenderSegment | null;
@@ -670,6 +678,7 @@ export function writeParagraph(
         parent.append(generatedWeld());
       }
       const clone = src.cloneNode(false) as HTMLElement;
+      cloneSources.set(clone, src);
       if (snapshots !== undefined) {
         pinGenerated(clone, "before", snapshots[0]);
         pinGenerated(clone, "after", snapshots[1]);
@@ -815,6 +824,7 @@ export function writeParagraph(
       el.className = "justif-seg";
       disableTextAutosizing(el);
       const clone = segment.atomic.box.source.cloneNode(true) as HTMLElement;
+      cloneSources.set(clone, segment.atomic.box.source);
       // Pinned on the CLONE, not on this segment: the segment must stay
       // nowrap (it is a line fragment like any other), while the object
       // inside it has to lay out under the values it was measured under.
