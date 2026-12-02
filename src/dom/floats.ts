@@ -26,8 +26,8 @@
  */
 
 import type { PatchEntry } from "./corrections.js";
-import type { DrainQueues } from "./drain.js";
-import { type ParaState, restoreManagedOutput } from "./paragraph-state.js";
+import type { Drain, DrainQueues } from "./drain.js";
+import { type ParaState, restoreManagedOutput, states } from "./paragraph-state.js";
 import {
   type ElementFloatIntrusion,
   displacedFloatLines,
@@ -38,6 +38,7 @@ import {
   renderedElementFloatIntrusionOf,
 } from "./float-geometry.js";
 import { contentWidthOf } from "./read.js";
+import type { AdoptionRecord } from "./reread.js";
 
 /** Sub-pixel noise in a live rect read must not count as a geometry
  * change, or every remeasure would invalidate every float paragraph. */
@@ -50,28 +51,27 @@ function floatGeometryEquals(
 
 /** What float tracking needs from the controller that owns the paragraphs. */
 export interface FloatHost {
-  destroyed(): boolean;
+  readonly destroyed: boolean;
   /** Every paragraph this controller holds. */
   readonly paragraphs: readonly HTMLElement[];
+  /** Where a paragraph given back to the engine is recorded as bailed. */
+  readonly record: AdoptionRecord;
   ownedState(p: HTMLElement): ParaState | undefined;
   /** Leave the paragraph in its author DOM for good, telling user code why.
    * Returns whether its rendering changed. */
   bailToNative(p: HTMLElement, reason: string): boolean;
-  /**
-   * The same, for a paragraph whose managed output this pass has ALREADY
-   * restored: the DOM is the author's again, so only the record, the skip and
-   * the relayout are left to settle. Rebinding the observation is the
-   * controller's to sequence, which is why this is one call and not three.
-   */
-  declineRestored(p: HTMLElement, reason: string): void;
+  /** Tell user code this paragraph was declined, and why. */
+  emitSkip(p: HTMLElement, reason: string): void;
   /** Tell user code a paragraph's rendering changed. */
   emitRelayout(p: HTMLElement): void;
   /** Whether a paragraph's width is in flight, and where a discovered
    * re-layout is queued. */
   readonly queues: DrainQueues;
   /** Re-order the drain queue around newly queued paragraphs and run it. */
-  restartPendingOrder(): void;
+  readonly drain: Pick<Drain, "restartPendingOrder">;
 }
+
+export type FloatTracking = ReturnType<typeof createFloatTracking>;
 
 /** Bind float tracking to one controller. */
 export function createFloatTracking(host: FloatHost) {
@@ -243,7 +243,7 @@ export function createFloatTracking(host: FloatHost) {
       host.queues.pendingFloatRelayout.add(p);
       queued = true;
     }
-    if (queued) host.restartPendingOrder();
+    if (queued) host.drain.restartPendingOrder();
   };
 
   /** Re-read every managed paragraph's float geometry from the rendering it
@@ -298,7 +298,7 @@ export function createFloatTracking(host: FloatHost) {
    * read, and that is not a verdict: it keeps the geometry on record, exactly
    * as the resize observer leaves an unrendered float alone. */
   const refreshNativeIntrusions = (): boolean => {
-    if (host.destroyed()) return false;
+    if (host.destroyed) return false;
     const candidates = host.paragraphs.flatMap((p) => {
       const state = host.ownedState(p);
       return state !== undefined &&
@@ -319,13 +319,24 @@ export function createFloatTracking(host: FloatHost) {
         state.scan.floatIntrusion ?? undefined,
       );
       if (next === null) {
-        host.declineRestored(p, "could not remeasure paragraph float after font change");
+        declineRestored(p, "could not remeasure paragraph float after font change");
         continue;
       }
       if (!floatGeometryEquals(next, state.scan.floatIntrusion!)) changed = true;
       state.scan.floatIntrusion = next;
     }
     return changed;
+  };
+
+  /** `bailToNative` for a paragraph whose managed output this pass has
+   * ALREADY restored: the DOM is the author's again, so only the state, the
+   * observation, the record, the skip and the relayout are left to settle. */
+  const declineRestored = (p: HTMLElement, reason: string): void => {
+    states.delete(p);
+    rebind(p);
+    host.record.bailed.add(p);
+    host.emitSkip(p, reason);
+    host.emitRelayout(p);
   };
 
   /**
@@ -411,7 +422,7 @@ export function createFloatTracking(host: FloatHost) {
       host.queues.pendingFloatRelayout.add(p);
       queued = true;
     }
-    if (queued) host.restartPendingOrder();
+    if (queued) host.drain.restartPendingOrder();
   };
 
   const disconnect = (): void => {

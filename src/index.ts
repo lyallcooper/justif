@@ -15,10 +15,9 @@ import { clearCalibrationCache } from "./dom/calibrate.js";
 import { clearOpticalCache } from "./dom/optical.js";
 import { clearMeasureCache, supportsSpec, unsupportedSpecReason } from "./dom/measure.js";
 import { joinClipboardCleanup } from "./dom/clipboard.js";
-import { createCorrectionPass, type PatchEntry, type PatchOutcome } from "./dom/corrections.js";
-import { createDrain, createDrainQueues } from "./dom/drain.js";
+import { createControllerContext, layoutSettingsOf } from "./dom/context.js";
+import type { PatchEntry } from "./dom/corrections.js";
 import { beginScanBatch, endScanBatch, type ScanBatch } from "./dom/float-geometry.js";
-import { createFloatTracking } from "./dom/floats.js";
 import {
   collectFontProbes,
   type FontProbe,
@@ -26,9 +25,7 @@ import {
   reprobeBaselines,
 } from "./dom/font-probes.js";
 import { createWidthObserver, type WidthObserver } from "./dom/observe.js";
-import { createMetricsPass } from "./dom/metrics.js";
-import { type ParaState, restoreManagedOutput, states } from "./dom/paragraph-state.js";
-import { createPatchPass } from "./dom/patch.js";
+import { restoreParagraph, states } from "./dom/paragraph-state.js";
 import {
   contentWidthOf,
   IMAGE_STILL_LOADING,
@@ -36,12 +33,7 @@ import {
   readParagraph,
   refreshAtomicWidths,
 } from "./dom/read.js";
-import {
-  createAdoptionRecord,
-  createRereadPass,
-  styleKeyNow,
-  suppressAutosizingForScan,
-} from "./dom/reread.js";
+import { styleKeyNow, suppressAutosizingForScan } from "./dom/reread.js";
 import { clearComposedProtrusionCache } from "./dom/protrusion-tables.js";
 import { watchSelection } from "./dom/write.js";
 import {
@@ -219,26 +211,16 @@ export function justify(
     if (el instanceof HTMLElement) paragraphs.push(el);
   }
 
-  const owner = Symbol("justif-controller");
-  /** Every decision this controller has made about each paragraph, shared with
-   * the re-read pass in ./dom/reread.js that compares against them. */
-  const record = createAdoptionRecord();
-  const { awaitingImages, bailed, decidedStyleKey, floatDecisions, scanned } = record;
   /** Membership, for the `rescan(targets)` filter: the drop-in hands every
    * controller the same set of changed paragraphs, so this is asked once per
    * target per controller and a linear scan of `paragraphs` showed up as real
    * time on long pages. */
   const owned = new Set(paragraphs);
-  let destroyed = false;
 
   const initialResolution = resolveOptions(options);
   /** Fixed for this controller's lifetime: `hyphenate` is outside the
    * reconfigurable subset, and its memoized cache must survive one. */
   const { hyphenate } = initialResolution;
-  // Reassignable: applyLayoutOptions() re-resolves these in place, and every
-  // reader takes them at use time.
-  let { breakOpts, buildOpts, lastLineMinWidth, expansion, spacing, protrusionCtx } =
-    initialResolution;
   /**
    * The options a reconfiguration must preserve — callbacks, the hyphenator,
    * breaker penalties. The layout keys are stripped so that a field omitted
@@ -247,6 +229,23 @@ export function justify(
    */
   const fixedOptions: JustifyOptions = { ...options };
   for (const key of LAYOUT_OPTION_KEYS) delete fixedOptions[key];
+
+  // Every pass, and the state they share, lives in ./dom/context.js. The four
+  // operations handed over here belong to this controller rather than to any
+  // one pass.
+  const ctx = createControllerContext(paragraphs, options, layoutSettingsOf(initialResolution), {
+    adopt,
+    resyncObservation,
+    suspendWidthObservation,
+    reprobeBaselines: reprobeFontBaselines,
+  });
+  const { emitRelayout, emitSkip, ownedState, queues, bailToNative } = ctx;
+  const { awaitingImages, bailed, decidedStyleKey, floatDecisions, scanned } = ctx.record;
+  const { drain, floats } = ctx;
+  const { domWidthEntriesFor, prepare, rebuildMetrics, warmDomWidths } = ctx.metrics;
+  const { safePatch } = ctx.patch;
+  const { flushPatches } = ctx.corrections;
+  const { reread } = ctx.reread;
 
   /** Declines found by `scanParagraph`, reported once the scan batch has
    * restored the styles it borrowed. */
@@ -289,72 +288,6 @@ export function justify(
     }
     scanned.set(p, scan);
     return true;
-  };
-
-  /**
-   * patchOne with the per-paragraph fail-safe: an unexpected throw while
-   * breaking/laying out/writing restores the paragraph's original DOM and
-   * bails it to native rendering — never a half-patched paragraph, a dead
-   * resize loop, or a poisoned controller. (writeParagraph builds its
-   * fragment off-DOM and installs it atomically, so a throw cannot leave
-   * partial segments behind; restore() covers the already-enhanced case.)
-   */
-  const safePatch = (p: HTMLElement): PatchOutcome => {
-    try {
-      const outcome = patchOne(p);
-      floats.rebind(p, ownedState(p));
-      return outcome;
-    } catch (error) {
-      const outcome = {
-        changed: bailToNative(p, `threw while rendering: ${describeError(error)}`),
-        pending: null,
-      };
-      floats.rebind(p, ownedState(p));
-      return outcome;
-    }
-  };
-
-  /** Isolated like emitRelayout: a throwing onSkip must never disturb the
-   * fail-safe path that is busy leaving a paragraph native. */
-  const emitSkip = (p: HTMLElement, reason: string): void => {
-    try {
-      options.onSkip?.(p, reason);
-    } catch (err) {
-      console.error("justif: onSkip callback threw", err);
-    }
-  };
-
-  /** User callbacks are isolated like observer callbacks: one throwing
-   * onRelayout must not abort the batch or kill a drain slice. */
-  const emitRelayout = (p: HTMLElement): void => {
-    try {
-      options.onRelayout?.(p);
-    } catch (err) {
-      console.error("justif: onRelayout callback threw", err);
-    }
-  };
-
-  /** Owned live state for `p` — undefined when another controller took it
-   * over, or none manages it at all. */
-  const ownedState = (p: HTMLElement): ParaState | undefined => {
-    const state = states.get(p);
-    return state !== undefined && state.owner === owner ? state : undefined;
-  };
-
-  /** Everything queued for a later frame, plus the passive viewport state.
-   * Created here because all three of the passes below share it: the patch
-   * pipeline queues a correction, the correction pass parks one, and the
-   * drain works through both. */
-  const queues = createDrainQueues();
-
-  /** Leave `p` in its author DOM for good and tell user code why. Returns
-   * whether its rendering changed (a relayout notification is then due). */
-  const bailToNative = (p: HTMLElement, reason: string): boolean => {
-    const changed = states.get(p)?.enhanced === true;
-    restore(p);
-    bailed.add(p);
-    emitSkip(p, reason);
-    return changed;
   };
 
   /**
@@ -407,7 +340,7 @@ export function justify(
     floatGeometryFresh = false,
     fonts: "stale" | "loaded" | "unchanged" = "stale",
   ): void => {
-    if (destroyed) return;
+    if (ctx.destroyed) return;
     // Atomic widths are scan inputs too. Refresh them before deriving any
     // items so a font swap or explicit refresh can never be mistaken for
     // correctable prose drift. Read from `paragraphs` rather than from a list
@@ -420,7 +353,7 @@ export function justify(
     if (!floatGeometryFresh) floats.refreshIntrusions();
     if (fonts !== "unchanged") {
       clearFontCaches(fonts === "loaded");
-      reprobeBaselines(fontProbes);
+      reprobeFontBaselines();
     }
     // Taken after the float pass above, which can disown a paragraph.
     const mine = paragraphs.filter((p) => ownedState(p) !== undefined);
@@ -458,93 +391,6 @@ export function justify(
     for (const p of changed) emitRelayout(p);
   };
 
-  // Scan → per-run metrics → breaker items lives in ./dom/metrics.js.
-  const { domWidthEntriesFor, prepare, rebuildMetrics, warmDomWidths } = createMetricsPass(record, {
-    layoutOptions: () => ({ buildOpts, expansion, spacing, protrusionCtx }),
-    owner,
-    emitSkip: (p, reason) => emitSkip(p, reason),
-  });
-
-  // Line measures, breaking and the segment write live in ./dom/patch.js.
-  const { patchOne } = createPatchPass({
-    ownedState: (p) => ownedState(p),
-    layoutOptions: () => ({ breakOpts, buildOpts, lastLineMinWidth }),
-    queues,
-  });
-
-  // The frame-budgeted resize drain, its queues and the viewport tracking that
-  // orders it live in ./dom/drain.js. It is built before the correction pass
-  // and takes `flushPatches` as a thunk: the two share the queues above, and
-  // resolving the call at call time is what keeps that from being a cycle.
-  const drain = createDrain(queues, {
-    destroyed: () => destroyed,
-    paragraphs,
-    ownedState: (p) => ownedState(p),
-    safePatch: (p) => safePatch(p),
-    emitRelayout: (p) => emitRelayout(p),
-    flushPatches: (batch, relayouts) => flushPatches(batch, relayouts),
-    suspendWidthObservation: (p) => observer?.suspend(p),
-    refreshFloatInlineSize: (p) => floats.refreshFloatInlineSize(p),
-  });
-
-  // Float intrusion geometry — its re-reads, the float's own resize
-  // observation, and the post-patch verification below — lives in
-  // ./dom/floats.js. Built before the correction pass, which asks it to take
-  // that second look; `declineRestored` is a thunk for the same reason
-  // `flushPatches` is one above.
-  const floats = createFloatTracking({
-    destroyed: () => destroyed,
-    paragraphs,
-    ownedState: (p) => ownedState(p),
-    bailToNative: (p, reason) => bailToNative(p, reason),
-    declineRestored: (p, reason) => {
-      states.delete(p);
-      floats.rebind(p);
-      bailed.add(p);
-      emitSkip(p, reason);
-      emitRelayout(p);
-    },
-    emitRelayout: (p) => emitRelayout(p),
-    queues,
-    restartPendingOrder: () => drain.restartPendingOrder(),
-  });
-
-  // Re-reading author styling and re-deciding from it lives in ./dom/reread.js.
-  const { reread } = createRereadPass(record, {
-    ownedState: (p) => ownedState(p),
-    adopt: (targets) => adopt(targets),
-    emitRelayout: (p) => emitRelayout(p),
-    resyncObservation: (p) => {
-      const state = ownedState(p);
-      floats.rebind(p, state);
-      if (state === undefined) {
-        observer?.unobserve(p);
-        drain.unobserve(p);
-      } else {
-        observer?.observe(p);
-        drain.observe(p);
-      }
-      syncImageWatch(p);
-    },
-    reprobeBaselines: () => reprobeBaselines(fontProbes),
-    queues,
-  });
-
-  // The correction pass and its width negotiation live in ./dom/corrections.js;
-  // `CorrectionHost` there is the whole of what they need from this controller.
-  const { flushPatches } = createCorrectionPass({
-    ownedState: (p) => ownedState(p),
-    bailToNative: (p, reason) => bailToNative(p, reason),
-    emitRelayout: (p) => emitRelayout(p),
-    safePatch: (p) => safePatch(p),
-    rebuildMetrics: (state) => rebuildMetrics(state),
-    seedNearViewport: (batch) => drain.seedNearViewport(batch),
-    verifyElementFloats: (batch) => floats.verifyElementFloats(batch),
-    queues,
-    tracksViewport: drain.tracksViewport,
-    viewportReady: () => drain.viewportReady(),
-  });
-
   /** This controller's contribution to the shared copy handler. */
   const leaveClipboardCleanup =
     options.cleanClipboard === false
@@ -580,7 +426,7 @@ export function justify(
   const onFontsLoading = (): void => {
     document.fonts.ready.then(
       () => {
-        if (!destroyed) onFontsLoaded();
+        if (!ctx.destroyed) onFontsLoaded();
       },
       () => {},
     );
@@ -615,7 +461,7 @@ export function justify(
    */
   const relayoutResizedObjects = (p: HTMLElement): void => {
     const state = ownedState(p);
-    if (destroyed || state === undefined) return;
+    if (ctx.destroyed || state === undefined) return;
     if (!refreshAtomicWidths(state.scan)) {
       drain.promote(p);
       return;
@@ -640,7 +486,7 @@ export function justify(
   const syncImageWatch = (p: HTMLElement): void => {
     const state = ownedState(p);
     const wanted =
-      !destroyed &&
+      !ctx.destroyed &&
       (awaitingImages.has(p) ||
         (state !== undefined &&
           state.scan.runs.some(
@@ -698,7 +544,7 @@ export function justify(
    * Read `targets` and enhance whatever of them can be: the whole adoption
    * sequence, shared by the first pass and by every later `rescan()`.
    */
-  const adopt = (targets: readonly HTMLElement[]): void => {
+  function adopt(targets: readonly HTMLElement[]): void {
     const restoreScanStyles = suppressAutosizingForScan(targets);
     let scannable: HTMLElement[];
     const scanBatch = beginScanBatch(targets.length);
@@ -722,7 +568,30 @@ export function justify(
       paragraphs.flatMap((p) => ownedState(p)?.scan ?? []),
       hyphenate !== undefined,
     );
-  };
+  }
+
+  /** Point every observer at this paragraph as it now stands, or stop
+   * observing it if this controller no longer manages it. */
+  function resyncObservation(p: HTMLElement): void {
+    const state = ownedState(p);
+    floats.rebind(p, state);
+    if (state === undefined) {
+      observer?.unobserve(p);
+      drain.unobserve(p);
+    } else {
+      observer?.observe(p);
+      drain.observe(p);
+    }
+    syncImageWatch(p);
+  }
+
+  function suspendWidthObservation(p: HTMLElement): void {
+    observer?.suspend(p);
+  }
+
+  function reprobeFontBaselines(): void {
+    reprobeBaselines(fontProbes);
+  }
 
   let ready: Promise<void>;
   try {
@@ -741,7 +610,7 @@ export function justify(
     // a still-loading face whenever the font string carries an available
     // fallback family. Probe advances are the only ground truth used here.)
     adopt(paragraphs);
-    reprobeBaselines(fontProbes);
+    reprobeFontBaselines();
     attachObservers();
     // `ready` keeps its contract — it resolves only once the needed faces
     // settled (loaded or failed) and the layout converged on them. The
@@ -757,7 +626,7 @@ export function justify(
         fontProbes.map((f) => document.fonts.load(f.font, f.sample + f.kernSample).catch(() => {})),
       ).then(() => {
         fontsConverged = true;
-        if (!destroyed) onFontsLoaded();
+        if (!ctx.destroyed) onFontsLoaded();
       });
     }
   } catch (error) {
@@ -787,7 +656,7 @@ export function justify(
       remeasureAll(true);
     },
     rescan(targets) {
-      if (destroyed) return [];
+      if (ctx.destroyed) return [];
       const candidates =
         targets === undefined
           ? paragraphs
@@ -803,7 +672,7 @@ export function justify(
       return reread(considered);
     },
     applyLayoutOptions(config) {
-      if (destroyed) return;
+      if (ctx.destroyed) return;
       // Only the layout subset is taken: a caller handing over a whole option
       // object must not replace the breaker penalties or callbacks this
       // controller was constructed with.
@@ -816,12 +685,7 @@ export function justify(
       // Keep the memoized hyphenator: re-resolving wraps the same function in
       // a fresh, empty cache, which would re-split every word in the document.
       resolved.buildOpts.hyphenate = hyphenate;
-      breakOpts = resolved.breakOpts;
-      buildOpts = resolved.buildOpts;
-      lastLineMinWidth = resolved.lastLineMinWidth;
-      expansion = resolved.expansion;
-      spacing = resolved.spacing;
-      protrusionCtx = resolved.protrusionCtx;
+      ctx.layout = layoutSettingsOf(resolved);
       // Float geometry on record stands: it is the author's CSS that sizes a
       // float, never these options, and re-reading it natively would restore
       // every float paragraph first (a fresh clone, a lost selection) for an
@@ -829,7 +693,7 @@ export function justify(
       remeasureAll(true, "unchanged");
     },
     destroy() {
-      destroyed = true;
+      ctx.destroyed = true;
       // Destroyed before the faces settled: the module-level measure
       // caches hold fallback-font metrics that nothing would ever
       // invalidate now (spec keys carry no font-load state, and this
@@ -849,7 +713,7 @@ export function justify(
       for (const stop of imageWatches.values()) stop();
       imageWatches.clear();
       for (const p of paragraphs) {
-        if (ownedState(p) !== undefined) restore(p);
+        if (ownedState(p) !== undefined) restoreParagraph(p);
       }
       for (const release of releaseSelectionWatches) release();
     },
@@ -859,13 +723,6 @@ export function justify(
 /** Restore paragraphs enhanced by any controller to their original DOM. */
 export function unjustify(targets: Element | Iterable<Element>): void {
   for (const el of targets instanceof Element ? [targets] : targets) {
-    if (el instanceof HTMLElement) restore(el);
+    if (el instanceof HTMLElement) restoreParagraph(el);
   }
-}
-
-function restore(p: HTMLElement): void {
-  const state = states.get(p);
-  if (state === undefined) return;
-  restoreManagedOutput(p, state);
-  states.delete(p);
 }

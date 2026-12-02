@@ -51,21 +51,27 @@ export interface MetricsOptions {
 /** What the metrics pass needs from the controller that owns the paragraphs. */
 export interface MetricsHost {
   /** The controller's layout configuration as it stands right now. */
-  layoutOptions(): MetricsOptions;
+  readonly layout: MetricsOptions;
   /** Stamped into every state this pass creates, so a paragraph another
    * controller has taken over is recognizable as no longer ours. */
   readonly owner: symbol;
+  /** Where scans wait to be promoted, where a decline is recorded, and the
+   * style attribute a re-read paragraph carries over. */
+  readonly record: AdoptionRecord;
   /** Tell user code this paragraph was declined, and why. */
   emitSkip(p: HTMLElement, reason: string): void;
 }
 
-export function createMetricsPass(record: AdoptionRecord, host: MetricsHost) {
+export type MetricsPass = ReturnType<typeof createMetricsPass>;
+
+export function createMetricsPass(host: MetricsHost) {
+  const { record } = host;
   const buildParts = (
     scan: ParagraphScan,
     runsMetrics: RunMetrics[],
     specByKey: Map<string, FontSpec>,
   ): ParaPart[] => {
-    const { buildOpts } = host.layoutOptions();
+    const { buildOpts } = host.layout;
     // RTL paragraphs never letterspace: tracking inside Arabic cursive
     // joining is typographically wrong, and engines disagree on whether
     // joined pairs receive letter-spacing at all — the width model would
@@ -107,7 +113,7 @@ export function createMetricsPass(record: AdoptionRecord, host: MetricsHost) {
   /** Re-derive a live paragraph's metrics and items in place, against the
    * settings and font metrics as they stand now. */
   const rebuildMetrics = (state: ParaState): void => {
-    const { expansion, spacing, protrusionCtx } = host.layoutOptions();
+    const { expansion, spacing, protrusionCtx } = host.layout;
     const build = (): { runsMetrics: RunMetrics[]; parts: ParaPart[] } => {
       const runsMetrics = buildRunMetrics(state.scan, expansion, spacing, protrusionCtx);
       return { runsMetrics, parts: buildParts(state.scan, runsMetrics, state.specByKey) };
@@ -135,7 +141,7 @@ export function createMetricsPass(record: AdoptionRecord, host: MetricsHost) {
   const warmDomWidths = (
     entries: readonly { scan: ParagraphScan; specByKey: Map<string, FontSpec> }[],
   ): void => {
-    const { expansion, spacing, protrusionCtx } = host.layoutOptions();
+    const { expansion, spacing, protrusionCtx } = host.layout;
     collectDomMeasurements(() => {
       for (const { scan, specByKey } of entries) {
         if (!scan.specs.some(requiresDomMeasurement)) continue;

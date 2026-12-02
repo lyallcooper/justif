@@ -13,8 +13,10 @@
  * during a continuous drag superseded corrections are simply dropped.
  */
 
-import type { PatchEntry, PatchOutcome } from "./corrections.js";
+import type { CorrectionPass, PatchEntry } from "./corrections.js";
+import type { FloatTracking } from "./floats.js";
 import type { ParaState } from "./paragraph-state.js";
+import type { PatchPass } from "./patch.js";
 import { contentWidthOf } from "./read.js";
 import type { PendingParagraph } from "./write.js";
 
@@ -22,10 +24,10 @@ import type { PendingParagraph } from "./write.js";
  * The drain's shared mutable state: what is queued for a later frame, and
  * what the viewport observers currently report as near.
  *
- * It is created before any of the passes that touch it and handed to each,
- * which is what lets the patch pipeline queue a correction, the correction
- * pass park one, and the scheduler below work through them all without any
- * of the three having to import another.
+ * One per controller, shared by every pass that touches it: the patch
+ * pipeline queues a correction, the correction pass parks one, and the
+ * scheduler below works through them all, without any of the three having to
+ * call another to do it.
  */
 export interface DrainQueues {
   /** Paragraphs whose measure has moved, with the width to re-break to. */
@@ -81,27 +83,27 @@ export function createDrainQueues(): DrainQueues {
 export interface DrainHost {
   /** True once the controller has been torn down; every slice checks it,
    * because a user callback may destroy mid-drain. */
-  destroyed(): boolean;
+  readonly destroyed: boolean;
   /** Every paragraph this controller holds, in document order. */
   readonly paragraphs: readonly HTMLElement[];
+  /** What this scheduler works through. */
+  readonly queues: DrainQueues;
   ownedState(p: HTMLElement): ParaState | undefined;
-  /** Re-break and re-write one paragraph, never throwing. */
-  safePatch(p: HTMLElement): PatchOutcome;
   /** Tell user code a paragraph's rendering changed. */
   emitRelayout(p: HTMLElement): void;
-  /** Measure and apply the wrap-guarantee corrections for a batch. A thunk:
-   * the correction pass is constructed after this scheduler, over the same
-   * queues. A paragraph the flush re-breaks or gives back is added to
-   * `relayouts` when one is passed, for the caller to announce, and announced
-   * by the flush itself otherwise. */
-  flushPatches(batch: readonly PatchEntry[], relayouts?: Set<HTMLElement>): void;
   /** Stop width observation of `p` for the rest of this frame, because it is
    * about to be re-broken inside the observer's own delivery. */
   suspendWidthObservation(p: HTMLElement): void;
-  /** Take the live inline size of `p`'s leading element float, if it has one,
-   * into its model. A thunk, like `flushPatches`: float tracking is built
-   * after this scheduler. */
-  refreshFloatInlineSize(p: HTMLElement): void;
+  /** Re-break and re-write one paragraph, never throwing. */
+  readonly patch: Pick<PatchPass, "safePatch">;
+  /** Measure and apply the wrap-guarantee corrections for a batch. A
+   * paragraph the flush re-breaks or gives back is added to `relayouts` when
+   * one is passed, for the caller to announce, and announced by the flush
+   * itself otherwise. */
+  readonly corrections: Pick<CorrectionPass, "flushPatches">;
+  /** Take the live inline size of `p`'s leading element float, if it has
+   * one, into its model. */
+  readonly floats: Pick<FloatTracking, "refreshFloatInlineSize">;
 }
 
 /** What keeps a paragraph in view: the window, or a scrolling element. */
@@ -194,8 +196,11 @@ function visibleBand(scroller: Scroller): { top: number; bottom: number } {
   };
 }
 
+export type Drain = ReturnType<typeof createDrain>;
+
 /** Bind the drain to one controller. */
-export function createDrain(queues: DrainQueues, host: DrainHost) {
+export function createDrain(host: DrainHost) {
+  const { queues } = host;
   const {
     hiddenCorrections,
     nearViewport,
@@ -332,7 +337,7 @@ export function createDrain(queues: DrainQueues, host: DrainHost) {
 
   const drainPending = (): void => {
     sliceQueued = false;
-    if (host.destroyed()) {
+    if (host.destroyed) {
       reset();
       return;
     }
@@ -419,10 +424,10 @@ export function createDrain(queues: DrainQueues, host: DrainHost) {
         // margins) gets no resize notification of its own to say so. Read it
         // now, or this re-break sets its lines beside the previous width's
         // float and the post-patch verification has to re-break it again.
-        host.refreshFloatInlineSize(el);
+        host.floats.refreshFloatInlineSize(el);
       }
       if (floatRelayout) state.lastPatch = "";
-      const outcome = host.safePatch(el);
+      const outcome = host.patch.safePatch(el);
       if (outcome.changed) {
         if (outcome.pending !== null) pendingCorrections.set(el, outcome.pending);
         wrote = true;
@@ -432,7 +437,7 @@ export function createDrain(queues: DrainQueues, host: DrainHost) {
         }
         host.emitRelayout(el);
         // onRelayout may call destroy(); stop before touching anything else.
-        if (host.destroyed()) return;
+        if (host.destroyed) return;
       }
     }
     if (wrote) {
@@ -463,15 +468,15 @@ export function createDrain(queues: DrainQueues, host: DrainHost) {
           pendingCorrections.delete(el);
           return { p: el, pending };
         });
-        host.flushPatches(batch, reannounced);
-        if (host.destroyed()) return;
+        host.corrections.flushPatches(batch, reannounced);
+        if (host.destroyed) return;
       }
       for (const el of new Set([...announceAfterFlush, ...reannounced])) {
         // Given back to the engine during the flush by the float check, which
         // announces that itself.
         if (!reannounced.has(el) && host.ownedState(el)?.enhanced !== true) continue;
         host.emitRelayout(el);
-        if (host.destroyed()) return;
+        if (host.destroyed) return;
       }
     }
     if (pendingCursor < pendingOrder.length) {
@@ -487,7 +492,7 @@ export function createDrain(queues: DrainQueues, host: DrainHost) {
         batch.push({ p: el, pending: pendingCorrections.get(el)! });
         pendingCorrections.delete(el);
       }
-      host.flushPatches(batch);
+      host.corrections.flushPatches(batch);
     }
     if (
       pendingCorrections.size > 0 ||

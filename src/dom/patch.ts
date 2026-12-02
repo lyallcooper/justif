@@ -10,6 +10,7 @@
  */
 
 import { breakParagraph } from "../core/breaker.js";
+import { describeError } from "../core/errors.js";
 import { layoutLines } from "../core/layout.js";
 import type {
   BreakOptions,
@@ -31,6 +32,7 @@ import {
 } from "./paragraph-state.js";
 import type { PatchOutcome } from "./corrections.js";
 import type { DrainQueues } from "./drain.js";
+import type { FloatTracking } from "./floats.js";
 import { type RenderContent, writeParagraph } from "./write.js";
 
 /** A float that leaves less than this beside it has no usable line box. */
@@ -56,22 +58,31 @@ interface PartsLayout {
 export interface PatchHost {
   ownedState(p: HTMLElement): ParaState | undefined;
   /**
-   * The controller's layout configuration as it stands right now — a call,
-   * not a snapshot, because `applyLayoutOptions()` replaces all three objects
-   * on a live controller and every break after it must use the new ones.
+   * The controller's layout configuration as it stands right now. Read at
+   * use time and never kept, because `applyLayoutOptions()` replaces all
+   * three objects on a live controller and every break after it must use the
+   * new ones.
    *
    * `lastLineMinWidth` is the clamped public value, shared by breaker pricing
    * and the layout floor so the two cannot disagree.
    */
-  layoutOptions(): {
-    breakOpts: BreakOptions;
-    buildOpts: BuildOptions;
-    lastLineMinWidth: number;
+  readonly layout: {
+    readonly breakOpts: BreakOptions;
+    readonly buildOpts: BuildOptions;
+    readonly lastLineMinWidth: number;
   };
   /** The drain's queues: a patch drops what it supersedes and queues the
    * correction its own write is owed. */
   readonly queues: DrainQueues;
+  /** Leave the paragraph in its author DOM for good, telling user code why.
+   * Returns whether its rendering changed. */
+  bailToNative(p: HTMLElement, reason: string): boolean;
+  /** Every patch can change which element carries a paragraph's float, so
+   * the float's observation follows it. */
+  readonly floats: Pick<FloatTracking, "rebind">;
 }
+
+export type PatchPass = ReturnType<typeof createPatchPass>;
 
 /** Bind the patch pipeline to one controller. */
 export function createPatchPass(host: PatchHost) {
@@ -115,7 +126,7 @@ export function createPatchPass(host: PatchHost) {
     widths: LineWidths,
     paragraphMinWidth: number,
   ): PartsLayout => {
-    const { breakOpts, buildOpts, lastLineMinWidth } = host.layoutOptions();
+    const { breakOpts, buildOpts, lastLineMinWidth } = host.layout;
     const paragraphBreakOpts =
       paragraphMinWidth === lastLineMinWidth
         ? breakOpts
@@ -251,7 +262,7 @@ export function createPatchPass(host: PatchHost) {
     // `justify-all` is the CSS-level rectangular mode: it requests that
     // even the final (or only) line fill the measure. The ordinary public
     // default remains 0.33 for multi-line endings only.
-    const paragraphMinWidth = state.scan.justifyAll ? 1 : host.layoutOptions().lastLineMinWidth;
+    const paragraphMinWidth = state.scan.justifyAll ? 1 : host.layout.lastLineMinWidth;
     const layout = layoutParts(state, widths, paragraphMinWidth);
 
     if (
@@ -322,5 +333,28 @@ export function createPatchPass(host: PatchHost) {
     };
   };
 
-  return { patchOne };
+  /**
+   * patchOne with the per-paragraph fail-safe: an unexpected throw while
+   * breaking/laying out/writing restores the paragraph's original DOM and
+   * bails it to native rendering — never a half-patched paragraph, a dead
+   * resize loop, or a poisoned controller. (writeParagraph builds its
+   * fragment off-DOM and installs it atomically, so a throw cannot leave
+   * partial segments behind; the restore covers the already-enhanced case.)
+   */
+  const safePatch = (p: HTMLElement): PatchOutcome => {
+    try {
+      const outcome = patchOne(p);
+      host.floats.rebind(p, host.ownedState(p));
+      return outcome;
+    } catch (error) {
+      const outcome = {
+        changed: host.bailToNative(p, `threw while rendering: ${describeError(error)}`),
+        pending: null,
+      };
+      host.floats.rebind(p, host.ownedState(p));
+      return outcome;
+    }
+  };
+
+  return { safePatch };
 }

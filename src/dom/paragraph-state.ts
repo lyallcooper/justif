@@ -389,6 +389,15 @@ export function restoreManagedOutput(
   return true;
 }
 
+/** Restore a paragraph enhanced by any controller to its original DOM, and
+ * forget its state: the controller that held it no longer manages it. */
+export function restoreParagraph(p: HTMLElement): void {
+  const state = states.get(p);
+  if (state === undefined) return;
+  restoreManagedOutput(p, state);
+  states.delete(p);
+}
+
 /**
  * Take over a paragraph: stash its author DOM and neutralize the CSS that
  * would fight the model's own line breaking. Everything written here is an

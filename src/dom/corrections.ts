@@ -10,7 +10,9 @@
  */
 
 import { describeError } from "../core/errors.js";
-import type { DrainQueues } from "./drain.js";
+import type { Drain, DrainQueues } from "./drain.js";
+import type { FloatTracking } from "./floats.js";
+import type { MetricsPass } from "./metrics.js";
 import {
   maskAuthorStyle,
   type ParaState,
@@ -23,6 +25,7 @@ import {
   measureCorrections,
   type ParagraphOutcome,
 } from "./line-corrections.js";
+import type { PatchPass } from "./patch.js";
 import { refreshAtomicWidths } from "./read.js";
 import type { PendingParagraph } from "./write.js";
 
@@ -46,27 +49,28 @@ export interface CorrectionHost {
   /** Leave the paragraph in its author DOM for good, telling user code why.
    * Returns whether its rendering changed. */
   bailToNative(p: HTMLElement, reason: string): boolean;
-  /** Re-break and re-write one paragraph, never throwing. */
-  safePatch(p: HTMLElement): PatchOutcome;
-  /** Rebuild measured runs and breaker items after a rigid object changes. */
-  rebuildMetrics(state: ParaState): void;
   /** Tell user code a paragraph's rendering changed. */
   emitRelayout(p: HTMLElement): void;
-  /** Classify a batch's viewport proximity directly, for the window before
-   * IntersectionObserver has reported anything. */
-  seedNearViewport(batch: readonly PatchEntry[]): void;
-  /** Take a second look at the float geometry of the paragraphs just
-   * corrected, from the layout the patch itself produced. */
-  verifyElementFloats(batch: readonly PatchEntry[]): void;
   /** The drain's queues: this pass parks what it cannot measure and queues
    * the float re-layouts it discovers. */
   readonly queues: DrainQueues;
-  /** False when the environment has no IntersectionObserver, in which case
-   * nothing is ever parked and every paragraph is corrected in full. */
-  readonly tracksViewport: boolean;
-  /** False until the observers have supplied the passive viewport state. */
-  viewportReady(): boolean;
+  /** Re-break and re-write one paragraph, never throwing. */
+  readonly patch: Pick<PatchPass, "safePatch">;
+  /** Rebuild measured runs and breaker items after a rigid object changes. */
+  readonly metrics: Pick<MetricsPass, "rebuildMetrics">;
+  /** `tracksViewport` is false when the environment has no
+   * IntersectionObserver, in which case nothing is ever parked and every
+   * paragraph is corrected in full; `viewportReady` is false until the
+   * observers have supplied the passive viewport state; and
+   * `seedNearViewport` classifies a batch's viewport proximity directly, for
+   * the window before IntersectionObserver has reported anything. */
+  readonly drain: Pick<Drain, "tracksViewport" | "viewportReady" | "seedNearViewport">;
+  /** `verifyElementFloats` takes a second look at the float geometry of the
+   * paragraphs just corrected, from the layout the patch itself produced. */
+  readonly floats: Pick<FloatTracking, "verifyElementFloats">;
 }
+
+export type CorrectionPass = ReturnType<typeof createCorrectionPass>;
 
 export interface PatchEntry {
   p: HTMLElement;
@@ -129,7 +133,7 @@ export function createCorrectionPass(host: CorrectionHost) {
     // IntersectionObserver cannot populate nearViewport synchronously. Until
     // its first report, classify this batch directly so visible corrections
     // land in the same task as their initial patch.
-    if (host.tracksViewport && !host.viewportReady()) host.seedNearViewport(batch);
+    if (host.drain.tracksViewport && !host.drain.viewportReady()) host.drain.seedNearViewport(batch);
     let active = batch.filter((entry) => entry.p.isConnected);
     // Terminates on the filter below: past SETTLE_PASSES a mismatch is left
     // alone rather than negotiated, so a further pass can only be triggered by
@@ -144,7 +148,7 @@ export function createCorrectionPass(host: CorrectionHost) {
       // observers promote them on approach. Without an IntersectionObserver
       // everything is corrected directly.
       const detailed = active.map(
-        (entry) => !host.tracksViewport || host.queues.nearViewport.has(entry.p),
+        (entry) => !host.drain.tracksViewport || host.queues.nearViewport.has(entry.p),
       );
       let outcomes: ParagraphOutcome[];
       try {
@@ -199,9 +203,9 @@ export function createCorrectionPass(host: CorrectionHost) {
             // Take the new widths now, in the write phase, and re-price the
             // paragraph against them.
             refreshAtomicWidths(state.scan);
-            host.rebuildMetrics(state);
+            host.metrics.rebuildMetrics(state);
             state.lastPatch = "";
-            const patched = host.safePatch(entry.p);
+            const patched = host.patch.safePatch(entry.p);
             if (patched.pending !== null) entry.pending = patched.pending;
             if (patched.changed) noteRelayout(entry.p);
             break;
@@ -264,7 +268,7 @@ export function createCorrectionPass(host: CorrectionHost) {
       try {
         applyCorrections(corrections);
         for (const entry of park) host.queues.hiddenCorrections.set(entry.p, entry.pending);
-        host.verifyElementFloats(measured);
+        host.floats.verifyElementFloats(measured);
       } catch (error) {
         console.error("justif: correction write threw", error);
       }
@@ -360,7 +364,7 @@ export function createCorrectionPass(host: CorrectionHost) {
     // or a shrink was never ours to begin with.
     state.width = width;
     state.lastPatch = "";
-    const outcome = host.safePatch(entry.p);
+    const outcome = host.patch.safePatch(entry.p);
     if (outcome.pending !== null) entry.pending = outcome.pending;
     if (outcome.changed) note(entry.p);
   };

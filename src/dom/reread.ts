@@ -213,6 +213,8 @@ export function createAdoptionRecord(): AdoptionRecord {
 
 /** What the re-read pass needs from the controller that owns the paragraphs. */
 export interface RereadHost {
+  /** Every decision this controller has made about each paragraph. */
+  readonly record: AdoptionRecord;
   ownedState(p: HTMLElement): ParaState | undefined;
   /** Read `targets` and enhance whatever of them can be — the same adoption
    * sequence the first pass runs. */
@@ -228,7 +230,10 @@ export interface RereadHost {
   readonly queues: DrainQueues;
 }
 
-export function createRereadPass(record: AdoptionRecord, host: RereadHost) {
+export type RereadPass = ReturnType<typeof createRereadPass>;
+
+export function createRereadPass(host: RereadHost) {
+  const { record } = host;
   /**
    * The AUTHOR's key for each paragraph — what `styleKeyNow` would read if justif
    * had never touched it. Justif's own `hyphens`, one-line `text-indent`, and
