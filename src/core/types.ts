@@ -261,6 +261,10 @@ export interface Penalty {
   cjk?: boolean;
   /** Soft-wrap boundary after a complete fixed-width separator run. */
   fixedSpace?: boolean;
+  /** Break opened by a U+200B ZERO WIDTH SPACE. The character itself stays
+   * in the box text; like the CJK breaks, the site has NO source space, so a
+   * line broken here renders a bare zero-width joint. */
+  zeroWidthSpace?: boolean;
   /** Break at an atomic object's junction (see ATOMIC_BREAK_PENALTY). Like
    * the CJK breaks, the site has NO source space, so a line broken here must
    * render a zero-width joint rather than the space a hand-built penalty in

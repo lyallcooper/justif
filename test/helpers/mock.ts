@@ -21,6 +21,7 @@ set("0123456789", 8);
 set("\u2002", 8);
 set("\u2003", 16);
 set("\u2007", 8);
+set("\u200B", 0);
 
 export function charWidth(ch: string): number {
   return WIDTHS[ch] ?? 8;

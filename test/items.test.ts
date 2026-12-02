@@ -1150,6 +1150,104 @@ describe("atomic (nowrap) scopes", () => {
 
 });
 
+describe("zero-width space break opportunities", () => {
+  const ZW = "\u200B";
+  const TAIL = "pen(10000) fil pen(-10000)";
+  const penalties = (items: Item[]) =>
+    items.filter(
+      (it): it is Extract<Item, { type: typeof ItemType.Penalty }> =>
+        it.type === ItemType.Penalty && it.penalty === 0,
+    );
+
+  it("breaks after each zero-width space with no space and no hyphen", () => {
+    const url = `https://example.com/${ZW}very/${ZW}long/${ZW}path`;
+    const para = build(url);
+    expect(shape(para.items)).toBe(
+      `box(https://example.com/${ZW}) pen(0) box(very/${ZW}) pen(0) ` +
+        `box(long/${ZW}) pen(0) box(path) ${TAIL}`,
+    );
+    const breaks = penalties(para.items);
+    expect(breaks).toHaveLength(3);
+    for (const brk of breaks) {
+      expect(brk).toMatchObject({ width: 0, flagged: false, hyphen: false, zeroWidthSpace: true });
+    }
+    // The source characters, zero-width spaces included, stay in the boxes.
+    const text = para.items
+      .map((it) => (it.type === ItemType.Box ? it.text : ""))
+      .join("");
+    expect(text).toBe(url);
+  });
+
+  it("opens one opportunity after a run and none at a token's edges", () => {
+    const para = build(`${ZW}${ZW}ab${ZW}${ZW}cd${ZW} ef`);
+    expect(shape(para.items)).toBe(
+      `box(${ZW}${ZW}ab${ZW}${ZW}) pen(0) box(cd${ZW}) glue box(ef) ${TAIL}`,
+    );
+    expect(shape(build(`ab${ZW}`).items)).toBe(`box(ab${ZW}) ${TAIL}`);
+    expect(shape(build(`${ZW}`).items)).toBe(`box(${ZW}) ${TAIL}`);
+  });
+
+  it("breaks where a zero-width space meets an element boundary", () => {
+    const pieces = (a: string, b: string) =>
+      buildItems(
+        [
+          { text: a, run: 0 },
+          { text: b, run: 1 },
+        ],
+        [mockRun(), mockRun()],
+        defaultBuildOptions,
+        mockMeasure,
+      );
+    expect(shape(pieces(`ab${ZW}`, "cd").items)).toBe(`box(ab${ZW}) pen(0) box(cd) ${TAIL}`);
+    expect(shape(pieces("ab", `${ZW}cd`).items)).toBe(`box(ab) pen(0) box(${ZW}cd) ${TAIL}`);
+    // A real space beside it is the opportunity already.
+    expect(shape(pieces(`ab${ZW} `, "cd").items)).toBe(`box(ab${ZW}) glue box(cd) ${TAIL}`);
+    expect(shape(pieces("ab ", `${ZW}cd`).items)).toBe(`box(ab) glue box(${ZW}cd) ${TAIL}`);
+  });
+
+  it("never puts a fixed-width space at a line start", () => {
+    const para = build(`ab${ZW}\u2002cd`);
+    expect(shape(para.items)).toBe(`box(ab${ZW}) box(\u2002) pen(0) box(cd) ${TAIL}`);
+    expect(penalties(para.items).every((it) => it.zeroWidthSpace === undefined)).toBe(true);
+  });
+
+  it("offers no break inside a nowrap element", () => {
+    const para = buildItems(
+      [
+        { text: `ab${ZW}cd${ZW}`, run: 0, atomicKey: 2 },
+        { text: `ef${ZW}gh`, run: 0, atomicKey: 2 },
+      ],
+      [mockRun()],
+      defaultBuildOptions,
+      mockMeasure,
+    );
+    expect(shape(para.items)).toBe(`box(ab${ZW}cd${ZW}) box(ef${ZW}gh) ${TAIL}`);
+  });
+
+  it("hyphenates each side on its own, never across the zero-width space", () => {
+    const seen: string[] = [];
+    const para = build(`justification${ZW}opportunity`, {
+      hyphenate: (w) => {
+        seen.push(w);
+        return hyphenateEnUS(w);
+      },
+    });
+    expect(seen).toEqual(["justification", "opportunity"]);
+    const boxes = para.items.filter((it) => it.type === ItemType.Box).map((it) => it.text);
+    expect(boxes.join("")).toBe(`justification${ZW}opportunity`);
+    expect(boxes.some((t) => t.endsWith(ZW))).toBe(true);
+    expect(boxes.every((t) => t.indexOf(ZW) === -1 || t.endsWith(ZW))).toBe(true);
+    expect(penalties(para.items).filter((it) => it.zeroWidthSpace === true)).toHaveLength(1);
+  });
+
+  it("keeps dash breaks on either side", () => {
+    const para = build(`self-made${ZW}well-known`);
+    expect(shape(para.items)).toBe(
+      `box(self-) pen(50) box(made${ZW}) pen(0) box(well-) pen(50) box(known) ${TAIL}`,
+    );
+  });
+});
+
 describe("atomic object boxes", () => {
   const OBJECT_WIDTH = 40;
   const object = (run = 0, widthPx = OBJECT_WIDTH) => ({

@@ -207,6 +207,27 @@ const ATOMIC_BREAK_PENALTY = 500;
 const TEXT_SEPARATOR_SPLIT =
   /([\u0009\u000A\u000D\u0020]+|[\u1680\u2000-\u200A\u205F\u3000])/;
 
+/** U+200B ZERO WIDTH SPACE, UAX #14 class ZW: a break opportunity after it,
+ * with no visible space and nothing for a line end to hang. */
+const ZERO_WIDTH_SPACE = 0x200b;
+
+/**
+ * Where the token segment starting at `from` ends: just after the first run
+ * of zero-width spaces that has other text on both sides, or at the token's
+ * end. A run at the token's start belongs to the first segment, and one at
+ * its end to the last, so every segment but the last ends in zero-width
+ * spaces and every segment but the first begins with something else.
+ */
+function zeroWidthSegmentEnd(token: string, from: number): number {
+  let i = from;
+  // A run at the very start of the token has nothing before it to end.
+  if (i === 0) while (i < token.length && token.charCodeAt(i) === ZERO_WIDTH_SPACE) i++;
+  i = token.indexOf("\u200B", i);
+  if (i < 0) return token.length;
+  while (i < token.length && token.charCodeAt(i) === ZERO_WIDTH_SPACE) i++;
+  return i;
+}
+
 /**
  * A necessary condition for CJK_CHAR.test, decided by one charCodeAt scan.
  * U+1100 (Hangul Jamo) is the LOWEST code point that class matches — verified
@@ -728,6 +749,11 @@ export function buildItems(
    * whatever comes next is one the engine would break at (see
    * ATOMIC_BREAK_PENALTY). Cleared by any glue, which carries its own. */
   let atomicBreakPending = false;
+  /** A zero-width space stands at the junction in front of whatever box
+   * comes next: the last token ended in one, or the token about to be
+   * emitted begins with one. Outside a nowrap element only; cleared, like
+   * atomicBreakPending, by the next flushPendingSpace. */
+  let zeroWidthBreakPending = false;
 
   const emitBox = (box: Box, runIndex: number): void => {
     if (pendingPad > 0 || pendingPaintedStart) {
@@ -858,13 +884,32 @@ export function buildItems(
   };
 
   /**
+   * The break a zero-width space opens: free, unflagged and without width,
+   * like a CJK inter-character break, and like one it stands at no source
+   * space, so the renderer must not turn it into one. It keeps its own
+   * literal for the same reason the CJK joints do (see pushPenalty).
+   */
+  const pushZeroWidthBreak = (runIndex: number): void => {
+    items.push({
+      type: ItemType.Penalty,
+      penalty: 0,
+      width: 0,
+      flagged: false,
+      hyphen: false,
+      rp: 0, // breakRp walks back to the box, whose own rp applies
+      run: runIndex,
+      zeroWidthSpace: true,
+    } satisfies Penalty);
+  };
+
+  /**
    * The fragments of the token being emitted, as scratch arrays reused for the
    * whole paragraph. They are safe to reuse because a token is fully planned
    * and then fully emitted before the next one is touched: `pieceCount` is the
    * only live extent, so stale entries past it are unreachable. `pieceAfter`
    * says what follows fragment q — 0 nothing, 1 a hyphenation penalty, 2 an
-   * dash penalty, 3 a near-prohibitive dash penalty — and
-   * `pieceFromHyphenator` is meaningful only
+   * dash penalty, 3 a near-prohibitive dash penalty, 4 a zero-width-space
+   * break — and `pieceFromHyphenator` is meaningful only
    * where `pieceAfter` is 1.
    */
   const pieceText: string[] = [];
@@ -968,6 +1013,8 @@ export function buildItems(
     /** The box about to follow is itself an atomic object. */
     nextAtomic = false,
   ): void => {
+    const zeroWidthBreak = zeroWidthBreakPending;
+    zeroWidthBreakPending = false;
     if (pendingSpaceRun < 0 && (atomicBreakPending || nextAtomic) && !fixedSpaceInitial) {
       // No space separates this atomic from its neighbor, so the engine's own
       // opportunity here has no glue to stand on. Give it a penalty of its
@@ -993,6 +1040,20 @@ export function buildItems(
           atomic: true,
         } satisfies Penalty);
       }
+    }
+    // A zero-width space at a junction with no space opens a break there
+    // that no punctuation rule withdraws (LB8 outranks them), unless an
+    // atomic junction penalty above already stands at it, a nowrap element
+    // encloses both sides, or the break would start a line with a
+    // fixed-width space, which this model never does.
+    if (
+      zeroWidthBreak &&
+      pendingSpaceRun < 0 &&
+      !fixedSpaceInitial &&
+      items[items.length - 1]?.type === ItemType.Box &&
+      !(pieceKey !== undefined && pieceKey === lastBoxKey)
+    ) {
+      pushZeroWidthBreak(nextRun);
     }
     atomicBreakPending = false;
     if (pendingSpaceRun >= 0 && hasBox) {
@@ -1045,23 +1106,42 @@ export function buildItems(
       if (pieceCount > 0) pieceAfter[pieceCount - 1] = 0;
     } else {
       const noHyphens = run.noHyphens === true;
-      const chunks = splitAtDashes(token);
-      for (let c = 0; c < chunks.length; c++) {
-        const first = pieceCount;
-        const fromHyphenator = chunkPieces(chunks[c]!, noHyphens);
-        for (let q = first; q < pieceCount - 1; q++) {
-          pieceAfter[q] = 1;
-          pieceFromHyphenator[q] = fromHyphenator;
+      // A zero-width space opens a break after itself (UAX #14 LB8), so the
+      // token is planned as segments that each end just after an interior
+      // run of them. Each segment keeps its zero-width spaces as box text and
+      // is dashed and hyphenated on its own, so no hyphenator ever sees a
+      // word that spans one. Runs at the token's edges open no break here:
+      // the token's own neighbors decide those (see zeroWidthBreakPending).
+      for (let segStart = 0; segStart < token.length; ) {
+        const segEnd = zeroWidthSegmentEnd(token, segStart);
+        const segment =
+          segStart === 0 && segEnd === token.length ? token : token.slice(segStart, segEnd);
+        const segmentBoundary = pieceCount - 1;
+        const chunks = splitAtDashes(segment);
+        for (let c = 0; c < chunks.length; c++) {
+          const first = pieceCount;
+          const fromHyphenator = chunkPieces(chunks[c]!, noHyphens);
+          for (let q = first; q < pieceCount - 1; q++) {
+            pieceAfter[q] = 1;
+            pieceFromHyphenator[q] = fromHyphenator;
+          }
+          // A chunk that yielded NO fragments (a lone soft hyphen) has no last
+          // fragment to hang the dash penalty on, and must not steal the
+          // previous chunk's. A junction the dash rules forbid takes class 0:
+          // with no penalty item between the two boxes the breaker has no
+          // break point there at all, which is exactly the intent.
+          if (pieceCount > first) {
+            pieceAfter[pieceCount - 1] =
+              c < chunks.length - 1 ? dashJunctionClass(chunks[c]!, chunks[c + 1]!) : 0;
+          }
         }
-        // A chunk that yielded NO fragments (a lone soft hyphen) has no last
-        // fragment to hang the dash penalty on, and must not steal the
-        // previous chunk's. A junction the dash rules forbid takes class 0:
-        // with no penalty item between the two boxes the breaker has no
-        // break point there at all, which is exactly the intent.
-        if (pieceCount > first) {
-          pieceAfter[pieceCount - 1] =
-            c < chunks.length - 1 ? dashJunctionClass(chunks[c]!, chunks[c + 1]!) : 0;
+        // The zero-width break joins two segments only when both produced
+        // fragments; a segment that was nothing but soft hyphens has no box
+        // to break in front of.
+        if (segmentBoundary >= 0 && pieceCount - 1 > segmentBoundary) {
+          pieceAfter[segmentBoundary] = 4;
         }
+        segStart = segEnd;
       }
     }
     // A token with no measurable pieces (e.g. a lone soft hyphen) emits
@@ -1069,7 +1149,16 @@ export function buildItems(
     // would get a doubled glue.
     if (pieceCount === 0) return;
 
+    // A zero-width space at the very start of the token breaks against the
+    // box in front of it when no space separates the two: an element
+    // boundary inside a word. The break lands before the zero-width space
+    // rather than after it, which nothing can tell apart.
+    if (pieceKey === undefined && token.charCodeAt(0) === ZERO_WIDTH_SPACE) {
+      zeroWidthBreakPending = true;
+    }
     flushPendingSpace(runIndex, isAnyDash(token.charCodeAt(0)), false, firstCodePoint(token));
+    zeroWidthBreakPending =
+      pieceKey === undefined && token.charCodeAt(token.length - 1) === ZERO_WIDTH_SPACE;
 
     // The shape almost every prose token has — one unbreakable fragment with
     // nothing withdrawn from flow — is the whole token measured once. The
@@ -1126,6 +1215,8 @@ export function buildItems(
           box.rp,
           runIndex,
         );
+      } else if (after === 4) {
+        pushZeroWidthBreak(runIndex);
       }
     }
   };

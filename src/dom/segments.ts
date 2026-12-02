@@ -919,8 +919,8 @@ export function buildRenderSegments(
       // silently delete it from copies and find-in-page. CJK inter-character
       // penalties have NO source space: a space joint would inject one into
       // copies (and render a visible gap), so they get the bare zero-width
-      // joint. Explicit-hyphen breaks are flagged and keep the zero-width
-      // joint below.
+      // joint, as do breaks a source zero-width space opens. Explicit-hyphen
+      // breaks are flagged and keep the zero-width joint below.
       //
       // An atomic object's junction has no source space either, but cannot
       // use that zero-width joint: measured, Firefox ignores it between two
@@ -931,7 +931,10 @@ export function buildRenderSegments(
         pendingJoint = "space";
         pendingJointVoid = true;
       } else {
-        pendingJoint = brk.cjk === true || brk.fixedSpace === true ? "wbr" : "space";
+        pendingJoint =
+          brk.cjk === true || brk.fixedSpace === true || brk.zeroWidthSpace === true
+            ? "wbr"
+            : "space";
       }
     } else pendingJoint = "wbr"; // zero-width flagged penalty (dash break)
   }
