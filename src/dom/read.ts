@@ -353,16 +353,22 @@ const ATOMIC_DISPLAYS = new Set([
  */
 const UNCLONEABLE =
   "canvas,iframe,video,audio,object,embed,input,button,select,textarea,slot," +
-  '[contenteditable=""],[contenteditable="true"]';
+  '[contenteditable=""],[contenteditable="true"],[contenteditable="plaintext-only"]';
 
 /**
  * Inherited properties pinned onto an atomic box's clone. Each is a
- * declaration the enhancement itself writes on the segments it emits, and so
- * one that would otherwise reach INSIDE an object whose advance is already
- * modeled: the letterfit and expansion a line carries, the word-spacing its
- * glue resolved to, the nowrap that makes a line one unbreakable fragment,
- * the kerning suppression a CJK segment declares, and the alignment justif
- * substitutes for the author's.
+ * declaration the enhancement itself writes on the paragraph or on the
+ * segments it emits, and so one that would otherwise reach INSIDE an object
+ * whose advance is already modeled: the letterfit and expansion a line
+ * carries, the word-spacing its glue resolved to, the nowrap that makes a
+ * line one unbreakable fragment, the kerning suppression a CJK segment
+ * declares, the alignment justif substitutes for the author's, the Safari
+ * hanging punctuation it switches off, and the line-breaking resets it
+ * writes so the engine cannot re-break a set line. An object that wraps its
+ * own content lays it out under every one of those. (`text-indent` is
+ * written only while the paragraph stays native, when no clone exists, and
+ * text autosizing is suppressed both while objects are measured and on the
+ * segment that holds the clone.)
  */
 const ATOMIC_PINNED_PROPERTIES = [
   "white-space",
@@ -371,6 +377,12 @@ const ATOMIC_PINNED_PROPERTIES = [
   "font-stretch",
   "font-kerning",
   "text-align",
+  "text-align-last",
+  "hanging-punctuation",
+  "hyphens",
+  "overflow-wrap",
+  "word-break",
+  "line-break",
 ] as const;
 
 /**
@@ -420,13 +432,15 @@ const BIDI_CONTROLS = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/;
 /**
  * Strong-RTL characters: every BMP RTL block (Hebrew … Arabic Extended-A,
  * both presentation-forms blocks) plus the supplementary RTL planes
- * (historic scripts, Adlam, Arabic Mathematical symbols). An LTR paragraph
+ * (historic scripts, Adlam, Arabic Mathematical symbols). Forms-B stops at
+ * its last letter, U+FEFC: the block ends with U+FEFF, the byte-order mark,
+ * which is a zero-width no-break space with no direction. An LTR paragraph
  * containing any of these is mixed-bidi → native rendering. (Before RTL
  * support this bail was implicit — RTL blocks sat inside
  * UNSUPPORTED_SCRIPTS — it is now explicit and covers the presentation
  * forms the old range missed.)
  */
-const STRONG_RTL = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF\u{10800}-\u{10FFF}\u{1E800}-\u{1EFFF}]/u;
+const STRONG_RTL = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC\u{10800}-\u{10FFF}\u{1E800}-\u{1EFFF}]/u;
 
 /**
  * A letter outside the two supported RTL scripts (Latin, Greek, Cyrillic,

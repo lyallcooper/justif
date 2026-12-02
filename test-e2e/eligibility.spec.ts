@@ -206,3 +206,92 @@ test("an inline element hosting a shadow root keeps the paragraph native", async
   expect(result.reason).toContain("shadow root");
   expect(result.textKept).toBe(true);
 });
+
+test("an atomic box keeps the line-breaking properties it inherited from the paragraph", async ({
+  page,
+}) => {
+  // The enhancement resets these on the paragraph and on every segment; an
+  // inline-block that wraps its own content inherited the author's values and
+  // must keep laying out under them.
+  const declarations: Record<string, string> = {
+    hyphens: "hyphens:auto;-webkit-hyphens:auto",
+    "overflow-wrap": "overflow-wrap:anywhere",
+    "word-break": "word-break:break-all",
+    "line-break": "line-break:anywhere",
+    "text-align-last": "text-align-last:justify",
+  };
+  const result = await page.evaluate(async (cases) => {
+    const host = document.getElementById("host")!;
+    host.replaceChildren();
+    /** The box's size, and where its own text sits inside it. */
+    const layoutOf = (box: Element) => {
+      const rect = box.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(box);
+      return {
+        width: rect.width,
+        height: rect.height,
+        text: [...range.getClientRects()].map((r) =>
+          [r.left - rect.left, r.top - rect.top, r.width].map((n) => Math.round(n * 10) / 10),
+        ),
+      };
+    };
+    const boxes = new Map<string, ReturnType<typeof layoutOf>>();
+    const paragraphs: HTMLElement[] = [];
+    for (const [name, css] of Object.entries(cases)) {
+      const p = document.createElement("p");
+      p.lang = "en";
+      p.style.cssText = `width:440px;${css}`;
+      p.innerHTML =
+        "Some prose runs before an object box whose content wraps inside its own " +
+        `fixed width: <span data-box="${name}" style="display:inline-block;width:70px">` +
+        "extraordinarily incomprehensibilities so it is</span> and the paragraph carries on " +
+        "with enough words after it to wrap over several lines of its own.";
+      host.append(p);
+      paragraphs.push(p);
+      boxes.set(name, layoutOf(p.querySelector("[data-box]")!));
+    }
+    const controller = window.__justif.justify(paragraphs, {});
+    await controller.ready;
+    const out: Record<string, { enhanced: boolean; before: object; after: object }> = {};
+    for (const [index, name] of Object.keys(cases).entries()) {
+      out[name] = {
+        enhanced: paragraphs[index]!.hasAttribute("data-justif"),
+        before: boxes.get(name)!,
+        after: layoutOf(paragraphs[index]!.querySelector("[data-box]")!),
+      };
+    }
+    return out;
+  }, declarations);
+  for (const [name, verdict] of Object.entries(result)) {
+    expect(verdict.enhanced, name).toBe(true);
+    expect.soft(verdict.after, name).toEqual(verdict.before);
+  }
+});
+
+test("a stray byte-order mark does not read as right-to-left text", async ({ page }) => {
+  // U+FEFF is ZERO WIDTH NO-BREAK SPACE, at the very end of the Arabic
+  // Presentation Forms-B block but not one of its letters. Pasted text
+  // carries it often.
+  const result = await verdicts(
+    page,
+    `<p data-case="bom" style="${CASE_STYLE}">\uFEFF${PROSE}</p>` +
+      `<p data-case="rtl" style="${CASE_STYLE}">${PROSE} \uFEFC</p>`,
+  );
+  expectFlush("bom", result["bom"]!);
+  expect(result["rtl"]!.enhanced).toBe(false);
+  expect(result["rtl"]!.reason).toContain("mixed direction");
+});
+
+test("an atomic box holding plaintext-only editable content stays native", async ({ page }) => {
+  // A clone would take the edits, and the author's element would never see
+  // them, exactly as for the other contenteditable values.
+  const result = await verdicts(
+    page,
+    `<p data-case="editable" style="${CASE_STYLE}">${PROSE} An object ` +
+      `<span style="display:inline-block"><span contenteditable="plaintext-only">edit me</span></span> ` +
+      `sits in the text.</p>`,
+  );
+  expect(result["editable"]!.enhanced).toBe(false);
+  expect(result["editable"]!.reason).toContain("content a clone would not reproduce");
+});
