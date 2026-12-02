@@ -38,12 +38,34 @@ const files = [];
 // whose esbuild feature flags matter here.
 const VERIFY_TARGET = ["es2020", "edge88", "firefox78", "chrome87", "safari14"];
 
+// Babel reprints every file it is given, so a changed output says nothing
+// about whether anything was lowered. This records, before the transforms
+// run, whether a file has any syntax the two plugins rewrite: binding
+// patterns, parameter defaults and rest elements.
+let hasLowerableSyntax = false;
+const detectLowerableSyntax = () => ({
+  pre(file) {
+    hasLowerableSyntax = false;
+    file.path.traverse({
+      "Pattern|RestElement"(path) {
+        hasLowerableSyntax = true;
+        path.stop();
+      },
+    });
+  },
+});
+
+// tsup ends every file it writes a sourcemap for with the same
+// `//# sourceMappingURL=` line twice; Babel keeps comments, so both would
+// survive into the published file.
+const DUPLICATE_SOURCE_MAP_URL = /(\n\/\/# sourceMappingURL=[^\n]*)(?:\1)+$/;
+
 let lowered = 0;
 for (const path of files) {
   const source = readFileSync(path, "utf8");
   const mapPath = path + ".map";
   const hasMap = existsSync(mapPath);
-  const result = await transformAsync(source, {
+  const transformed = await transformAsync(source, {
     configFile: false,
     babelrc: false,
     compact: false,
@@ -52,17 +74,20 @@ for (const path of files) {
     // a real array (Map entries, Object.entries pairs).
     assumptions: { iterableIsArray: true, objectRestNoSymbols: true, ignoreFunctionLength: true },
     plugins: [
+      detectLowerableSyntax,
       "@babel/plugin-transform-destructuring",
       "@babel/plugin-transform-parameters",
     ],
     inputSourceMap: hasMap ? JSON.parse(readFileSync(mapPath, "utf8")) : undefined,
     sourceMaps: hasMap,
   });
-  if (result?.code == null) throw new Error(`lower-dist: Babel produced no output for ${path}`);
-  if (result.code !== source) {
-    writeFileSync(path, result.code);
-    if (hasMap && result.map) writeFileSync(mapPath, JSON.stringify(result.map));
-    lowered++;
+  if (transformed?.code == null) throw new Error(`lower-dist: Babel produced no output for ${path}`);
+  const result = { ...transformed, code: transformed.code.replace(DUPLICATE_SOURCE_MAP_URL, "$1") };
+  if (hasLowerableSyntax) lowered++;
+  if (result.code !== source) writeFileSync(path, result.code);
+  // A file Babel reprinted unchanged keeps tsup's map, which also names it.
+  if (hasMap && result.map && transformed.code !== source) {
+    writeFileSync(mapPath, JSON.stringify(result.map));
   }
 
   // Gate: the file must now pass the exact transform Vite 6 defaults run.
@@ -94,7 +119,9 @@ for (const path of files) {
   }
 }
 
-console.log(`dist lowered for ${VERIFY_TARGET.join(",")} (${lowered}/${files.length} files rewritten)`);
+console.log(
+  `dist lowered for ${VERIFY_TARGET.join(",")} (${lowered}/${files.length} files had destructuring or parameter syntax to rewrite)`,
+);
 
 // auto.js is loaded directly by browsers rather than passed through an
 // application's bundler, so it is the one entry that needs to ship minified.

@@ -14,6 +14,8 @@ const { synchronizeReadme } = readmeSynchronization;
 import * as packageChecking from "../tools/check-package.mjs";
 const {
   collectPublishedTargets,
+  legacyTypeResolutionProblems,
+  resolveTypesVersions,
   validatePackResult,
 } = packageChecking;
 // @ts-ignore Release helpers are executable JavaScript tools.
@@ -135,10 +137,11 @@ describe("npm artifact validation", () => {
   const packageJson = {
     name: "justif",
     version: "1.2.3",
+    types: "./dist/index.d.ts",
     exports: {
       ".": {
         types: "./dist/index.d.ts",
-        import: "./dist/index.js",
+        default: "./dist/index.js",
       },
     },
     unpkg: "./dist/auto.js",
@@ -186,6 +189,58 @@ describe("npm artifact validation", () => {
         packageJson,
       ),
     ).toThrow("private source");
+  });
+
+  it("requires node10 type resolution to agree with exports", () => {
+    const typed = {
+      ...packageJson,
+      types: "./dist/index.d.ts",
+      exports: {
+        ...packageJson.exports,
+        "./core": { types: "./dist/core.d.ts", default: "./dist/core.js" },
+        "./hyphenate/de": {
+          types: "./dist/hyphenate/de.d.ts",
+          default: "./dist/hyphenate/de.js",
+        },
+        "./package.json": "./package.json",
+      },
+      typesVersions: {
+        "*": {
+          core: ["./dist/core.d.ts"],
+          "hyphenate/*": ["./dist/hyphenate/*.d.ts"],
+        },
+      },
+    };
+    expect(resolveTypesVersions(typed.typesVersions, "hyphenate/de")).toBe(
+      "dist/hyphenate/de.d.ts",
+    );
+    expect(legacyTypeResolutionProblems(typed)).toEqual([]);
+    expect(
+      legacyTypeResolutionProblems({ ...typed, types: undefined }),
+    ).toEqual(["types resolves . to nothing, not dist/index.d.ts"]);
+    expect(
+      legacyTypeResolutionProblems({
+        ...typed,
+        typesVersions: { "*": { core: ["./dist/core.d.ts"] } },
+      }),
+    ).toEqual([
+      "typesVersions resolves ./hyphenate/de to nothing, not dist/hyphenate/de.d.ts",
+    ]);
+  });
+
+  it("rejects a sideEffects entry the artifact does not contain", () => {
+    expect(
+      validatePackResult(packResult, {
+        ...packageJson,
+        sideEffects: ["./dist/auto.js"],
+      }).fileCount,
+    ).toBe(6);
+    expect(() =>
+      validatePackResult(packResult, {
+        ...packageJson,
+        sideEffects: ["./dist/auto.mjs"],
+      }),
+    ).toThrow("sideEffects lists ./dist/auto.mjs");
   });
 
   it("makes publish retries idempotent by integrity", () => {

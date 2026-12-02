@@ -1,9 +1,10 @@
 /**
  * Synchronizes release-specific values in README CDN script examples.
  *
- * This runs from the npm `version` lifecycle hook, after a fresh build, so an
- * `npm version` commit contains both the new CDN pin and the SRI hash of the
- * exact file that will be published.
+ * tools/release.mjs runs this after bumping the version and building, so the
+ * release commit contains both the new CDN pin and the SRI hash of the exact
+ * file that will be published. `--check` only verifies; the Release workflow
+ * uses it to refuse a tag whose README is out of date.
  */
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";

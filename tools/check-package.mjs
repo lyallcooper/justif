@@ -44,6 +44,20 @@ export function validatePackResult(packResult, packageJson) {
     }
   }
 
+  for (const problem of legacyTypeResolutionProblems(packageJson)) {
+    throw new Error(problem);
+  }
+
+  // Bundlers drop an import of any file not listed here, so a stale entry
+  // silently empties `import "justif/auto"` in an application bundle.
+  if (Array.isArray(packageJson.sideEffects)) {
+    for (const entry of packageJson.sideEffects) {
+      if (!/[*?[{]/.test(entry) && !files.has(normalizePackagePath(entry))) {
+        throw new Error(`sideEffects lists ${entry}, which is not in the artifact`);
+      }
+    }
+  }
+
   const forbidden = [...files].filter((file) =>
     ["src/", "test/", "test-e2e/", "tools/", ".github/"].some((prefix) =>
       file.startsWith(prefix),
@@ -60,10 +74,69 @@ export function validatePackResult(packResult, packageJson) {
   };
 }
 
+/**
+ * TypeScript's `node10` resolution ignores `exports`: it finds the root
+ * entry's declarations through `types` and every subpath's through
+ * `typesVersions`. Both must lead to the declarations `exports` names, or
+ * those consumers type-check against the wrong file or none at all.
+ */
+export function legacyTypeResolutionProblems(packageJson) {
+  const problems = [];
+  for (const [subpath, target] of Object.entries(packageJson.exports ?? {})) {
+    const types =
+      target && typeof target === "object" && typeof target.types === "string"
+        ? normalizePackagePath(target.types)
+        : null;
+    if (types === null) continue;
+    const legacy =
+      subpath === "."
+        ? typeof packageJson.types === "string"
+          ? normalizePackagePath(packageJson.types)
+          : null
+        : resolveTypesVersions(packageJson.typesVersions, subpath.slice(2));
+    if (legacy !== types) {
+      const field = subpath === "." ? "types" : "typesVersions";
+      problems.push(
+        `${field} resolves ${subpath} to ${legacy ?? "nothing"}, not ${types}`,
+      );
+    }
+  }
+  return problems;
+}
+
+/**
+ * Applies the `"*"` (every TypeScript version) entry of a `typesVersions`
+ * map as TypeScript does: an exact key wins, then the wildcard key with the
+ * longest prefix, and the first listed target is the one checked.
+ */
+export function resolveTypesVersions(typesVersions, subpath) {
+  const paths = typesVersions?.["*"];
+  if (!paths) return null;
+  const exact = paths[subpath]?.[0];
+  if (typeof exact === "string") return normalizePackagePath(exact);
+  let best = null;
+  for (const [pattern, [first] = []] of Object.entries(paths)) {
+    const star = pattern.indexOf("*");
+    if (star === -1 || typeof first !== "string") continue;
+    const prefix = pattern.slice(0, star);
+    const suffix = pattern.slice(star + 1);
+    if (
+      subpath.length >= prefix.length + suffix.length &&
+      subpath.startsWith(prefix) &&
+      subpath.endsWith(suffix) &&
+      (best === null || prefix.length > best.prefix.length)
+    ) {
+      const matched = subpath.slice(prefix.length, subpath.length - suffix.length);
+      best = { prefix, target: first.replace("*", matched) };
+    }
+  }
+  return best === null ? null : normalizePackagePath(best.target);
+}
+
 export function collectPublishedTargets(packageJson) {
   const targets = new Set();
   collectExportTargets(packageJson.exports, targets);
-  for (const field of ["unpkg", "jsdelivr"]) {
+  for (const field of ["types", "unpkg", "jsdelivr"]) {
     const target = packageJson[field];
     if (typeof target === "string") {
       targets.add(normalizePackagePath(target));
