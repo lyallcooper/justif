@@ -149,3 +149,32 @@ test("block containers for inline content stay enhanced, including flex and grid
   const result = await verdicts(page, markup);
   for (const [name, verdict] of Object.entries(result)) expectFlush(name, verdict);
 });
+
+test("scripts whose line breaks need dictionary or syllable segmentation stay native", async ({
+  page,
+}) => {
+  // Browsers break these inside words (a dictionary for Khmer, Myanmar and
+  // the Tai scripts, after each tsheg for Tibetan); the line model breaks
+  // only at spaces, so it would set each run of words as one overfull box.
+  const samples: Record<string, string> = {
+    thai: "ประเทศไทยเป็นประเทศในภูมิภาคเอเชียตะวันออกเฉียงใต้ มีพรมแดนติดกับประเทศเพื่อนบ้านหลายประเทศ",
+    khmer:
+      "ព្រះរាជាណាចក្រកម្ពុជាជាប្រទេសមួយនៅអាស៊ីអាគ្នេយ៍ ដែលមានព្រំដែនជាប់នឹងប្រទេសថៃ ឡាវ និងវៀតណាម",
+    myanmar:
+      "မြန်မာနိုင်ငံသည်အရှေ့တောင်အာရှတွင်တည်ရှိသောနိုင်ငံတစ်ခုဖြစ်ပြီး အိန္ဒိယနှင့်တရုတ်နိုင်ငံတို့ကြားတွင်ရှိသည်",
+    tibetan:
+      "བོད་ཀྱི་སྐད་ཡིག་ནི་བོད་ཡུལ་དང་ཧི་མ་ལ་ཡའི་ཁུལ་གྱི་མི་རྣམས་ཀྱིས་བེད་སྤྱོད་གཏོང་བའི་སྐད་ཡིག་ཅིག་ཡིན།",
+    taitham: "ᨣᩤᩴᨾᩯᩬᩢᨠ᩠ᨡᩁᨵᨾ᩠ᨾᩃ᩶ᩣᨶᨶᩤ ᨣᩤᩴᨾᩯᩬᩢᨠ᩠ᨡᩁᨵᨾ᩠ᨾᩃ᩶ᩣᨶᨶᩤ",
+  };
+  const markup = Object.entries(samples)
+    .map(
+      ([name, text]) =>
+        `<p data-case="${name}" style="${CASE_STYLE};width:240px">${`${text} `.repeat(4)}</p>`,
+    )
+    .join("");
+  const result = await verdicts(page, markup);
+  for (const name of Object.keys(samples)) {
+    expect(result[name]!.enhanced, name).toBe(false);
+    expect(result[name]!.reason, name).toContain("a script without break support");
+  }
+});

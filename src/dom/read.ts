@@ -397,14 +397,18 @@ const BLOCK_CONTAINER_DISPLAYS = new Set([
 ]);
 
 /**
- * Scripts still out of scope: Southeast Asian scripts whose line breaks
- * need dictionary word segmentation (Thai, Lao). CJK (Han, kana, Hangul,
- * fullwidth forms) is supported — buildItems segments it into per-cluster
- * boxes with kinsoku-aware inter-character break opportunities — and
- * pure-RTL Hebrew/Arabic paragraphs are governed by the direction rules
- * below.
+ * Scripts still out of scope, because browsers break their lines inside what
+ * the line model reads as one word. The Southeast Asian scripts of UAX #14
+ * class SA write words without spaces and need dictionary segmentation:
+ * Thai, Lao, Khmer, Myanmar, Tai Le, New Tai Lue, Tai Tham, Tai Viet and
+ * Ahom. Tibetan is not SA, but breaks after every tsheg (U+0F0B, class BA)
+ * between unspaced syllables. CJK (Han, kana, Hangul, fullwidth forms) is
+ * supported — buildItems segments it into per-cluster boxes with
+ * kinsoku-aware inter-character break opportunities — and pure-RTL
+ * Hebrew/Arabic paragraphs are governed by the direction rules below.
  */
-const UNSUPPORTED_SCRIPTS = /[\u0E00-\u0EFF]/;
+const UNSUPPORTED_SCRIPTS =
+  /[\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}\p{Script=Tibetan}\p{Script=Tai_Le}\p{Script=New_Tai_Lue}\p{Script=Tai_Tham}\p{Script=Tai_Viet}\p{Script=Ahom}]/u;
 
 /**
  * Explicit bidi controls (ALM, LRM/RLM, embeddings, overrides, isolates):
