@@ -374,6 +374,29 @@ const ATOMIC_PINNED_PROPERTIES = [
 ] as const;
 
 /**
+ * Computed `display` values under which the paragraph is itself a block
+ * container that lays its inline content out in ordinary line boxes — the one
+ * layout the line model reproduces. An allowlist, because every value outside
+ * it lays the text out some other way: a flex or grid container wraps it in
+ * one anonymous item sized to its max-content (a single overflowing row), an
+ * inline paragraph has one rect per line, `contents` and `none` have no box,
+ * a table or ruby container puts it inside a box of its own, and `-webkit-box`
+ * is the legacy flexbox. Engines serialize the shortest equivalent form, so
+ * `block flow` reads back as `block` and `inline flow-root` as `inline-block`.
+ * A flex or grid ITEM is unaffected: what decides is the paragraph's own
+ * display, which blockifies to `block` there.
+ */
+const BLOCK_CONTAINER_DISPLAYS = new Set([
+  "block",
+  "flow-root",
+  "list-item",
+  "flow-root list-item",
+  "inline-block",
+  "table-cell",
+  "table-caption",
+]);
+
+/**
  * Scripts still out of scope: Southeast Asian scripts whose line breaks
  * need dictionary word segmentation (Thai, Lao). CJK (Han, kana, Hangul,
  * fullwidth forms) is supported — buildItems segments it into per-cluster
@@ -772,7 +795,7 @@ export function readParagraph(p: HTMLElement, batch?: ScanBatch): ParagraphScan 
   if (view === null) return "detached from its document";
   const cs = view.getComputedStyle(p);
 
-  if (cs.display === "none") return "display: none";
+  if (!BLOCK_CONTAINER_DISPLAYS.has(cs.display)) return `display: ${cs.display}`;
   if (cs.whiteSpace !== "normal") return `white-space: ${cs.whiteSpace} on the paragraph`;
   if (!supportedTextTransform(cs.textTransform)) return `text-transform: ${cs.textTransform}`;
   if (cs.writingMode !== "horizontal-tb") return `writing-mode: ${cs.writingMode}`;
