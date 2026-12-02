@@ -5,21 +5,42 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
+# A newer push to a pull request supersedes its running checks. Pushes to main
+# never share a group: tools/wait-for-ci.mjs waits on the run for one exact
+# release commit, and a shared group would let a later push cancel it while
+# it is still pending.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
           cache: npm
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
-      - run: npm run build
+      # The package build plus the Cloudflare Pages copy of the demo.
+      - run: npm run build:demo
       - run: npm run check:package
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        with:
+          version: "0.13.11"
+          enable-cache: false
+      # Reads only the committed WOFF2 files; nothing is downloaded but the
+      # script's own Python dependencies.
+      - run: npm run check:fonts
       # The fixtures assume fonts Linux runners don't ship: Georgia
       # (mscorefonts) for the Latin suites, Noto CJK for the Japanese
       # fixture's font stack, Noto core for Hebrew/Arabic fallback. The
@@ -33,7 +54,18 @@ jobs:
           sudo apt-get install -y -qq ttf-mscorefonts-installer fonts-noto-cjk fonts-noto-core
           fc-cache -f
           fc-match Georgia
+      # Browser builds are pinned by the Playwright release, so its version
+      # is the whole cache key.
+      - name: Read the Playwright version
+        id: playwright
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
       # e2e runs against the freshly built dist across all three engines
       # (the suite includes sub-0.5px flushness geometry and a perf budget).
+      # On a cache hit this downloads nothing but still installs the
+      # browsers' system packages, which the cache does not hold.
       - run: npx playwright install --with-deps chromium firefox webkit
       - run: npm run test:e2e
