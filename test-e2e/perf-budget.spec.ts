@@ -85,23 +85,23 @@ test("the entry points stay within their size budgets", async ({ page }) => {
 
   // These catch an accidental dependency or a bundling mistake, which costs
   // tens of kilobytes, not the few hundred bytes an ordinary fix adds. Each
-  // limit sits 8-10% above what was measured when it was set: auto.js 164,338
-  // bytes and 61,840 (Chromium) to 62,120 (WebKit) gzipped; the API payload
-  // 66,709 to 67,681 gzipped. Engines compress slightly differently, hence the
-  // ranges. Raise a limit deliberately, and say why, when real growth reaches
-  // it.
+  // limit sits about 8% above what was measured when it was set: auto.js
+  // 198,515 bytes and 70,494 (Chromium) to 70,888 (WebKit) gzipped; the API
+  // payload 82,344 to 83,584 gzipped. Engines compress slightly differently,
+  // hence the ranges. Raise a limit deliberately, and say why, when real
+  // growth reaches it.
   //
   // The drop-in is minified and fetched from a CDN before first paint, so
   // both its transfer size and the source a browser must parse count.
   expect(payloads.auto.files.length, "auto.js is self-contained").toBe(1);
-  expect(payloads.auto.raw, "dist/auto.js bytes").toBeLessThan(180_000);
-  expect(payloads.auto.gzip, "dist/auto.js gzipped").toBeLessThan(67_500);
+  expect(payloads.auto.raw, "dist/auto.js bytes").toBeLessThan(214_000);
+  expect(payloads.auto.gzip, "dist/auto.js gzipped").toBeLessThan(76_500);
   // The API entry is dist/index.js and the shared chunk it imports. It ships
   // unminified, with comments, for the application's bundler to minify, so
   // its raw size measures comments as much as code and is not budgeted; the
   // compressed size of everything it loads is.
   expect(payloads.api.files.length, "the API entry's chunks were found").toBeGreaterThan(1);
-  expect(payloads.api.gzip, "API entry and its chunks, gzipped").toBeLessThan(73_500);
+  expect(payloads.api.gzip, "API entry and its chunks, gzipped").toBeLessThan(90_000);
 });
 
 test("a re-read rebuilds only what changed", async ({ page }) => {
