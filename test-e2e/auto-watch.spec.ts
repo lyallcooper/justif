@@ -284,6 +284,107 @@ test("a --justif-* change through the cascade regroups by itself", async ({ page
   await expect.poll(groups).toEqual(["p1,p2"]);
 });
 
+/** The paragraphs each controller manages, one comma-joined entry per controller. */
+function groupsOf(page: Page): Promise<string[]> {
+  return page.evaluate(() =>
+    window.justif!.controllers.map((c) => c.managed.map((p) => p.id).join(",")).sort(),
+  );
+}
+
+/**
+ * A `--justif-*` change is heard through the transition it starts. A re-read
+ * turns transitions off on the paragraphs it reads, and an element with no box
+ * runs none, so a change can land where its transition never runs: it is
+ * cancelled before its first event, or the value moves while nothing may
+ * transition it. Each case below changes one paragraph's configuration at such
+ * a moment, in the same task as whatever opens it, and the paragraphs must
+ * still regroup by themselves, then go quiet.
+ */
+const UNHEARD_CHANGES: Array<{ when: string; style?: string; change: () => Promise<void> | void }> =
+  [
+    {
+      // Both changes reach the watcher's next pass together: the font change is
+      // re-read with transitions fenced off, which in Chromium cancels the
+      // `--justif-*` transition before it has raised anything.
+      when: "in the same task as a font change",
+      change: () => {
+        document.getElementById("col")!.classList.add("big");
+        document.getElementById("p2")!.style.setProperty("--justif-tracking", "none");
+      },
+    },
+    {
+      // The page's own re-read, synchronous: its fence comes down in this task.
+      when: "just before the page's own rescan()",
+      change: () => {
+        document.getElementById("col")!.classList.add("big");
+        document.getElementById("p2")!.style.setProperty("--justif-tracking", "none");
+        window.justif!.controllers[0]!.rescan();
+      },
+    },
+    {
+      // No standard change at all: the fence here is the one a re-read puts up
+      // to lift the engine's own `hyphens` declaration and read the author's.
+      // And a CSSOM edit, which no observer hears, so the fence is the only
+      // signal the change comes with.
+      when: "just before a re-read lifts the engine's declarations",
+      style: '<style>.col p { hyphens: auto }</style><style id="config">#p2 {}</style>',
+      change: () => {
+        if (document.getElementById("p2")!.style.getPropertyValue("hyphens") !== "manual") {
+          throw new Error("premise: the engine's own hyphens declaration is in place");
+        }
+        const sheet = (document.getElementById("config") as HTMLStyleElement).sheet!;
+        (sheet.cssRules[0] as CSSStyleRule).style.setProperty("--justif-tracking", "none");
+        window.justif!.controllers[0]!.rescan();
+      },
+    },
+    {
+      // reconfigure() reads the configuration while the change's own transition
+      // has not run yet, then re-reads the font change behind a fence.
+      when: "just before reconfigure()",
+      change: () => {
+        document.getElementById("p2")!.style.setProperty("--justif-tracking", "none");
+        document.getElementById("col")!.classList.add("big");
+        void window.justif!.reconfigure();
+      },
+    },
+    {
+      // Nothing transitions on an element that is not rendered, and showing it
+      // again compares no before-change value with the new one.
+      when: "while the paragraph is not rendered",
+      change: async () => {
+        const col = document.getElementById("col")!;
+        const frame = () => new Promise(requestAnimationFrame);
+        col.style.display = "none";
+        await frame();
+        await frame();
+        document.getElementById("p2")!.style.setProperty("--justif-tracking", "none");
+        await frame();
+        await frame();
+        col.style.display = "";
+      },
+    },
+  ];
+
+for (const { when, style, change } of UNHEARD_CHANGES) {
+  test(`a --justif-* change ${when} still regroups`, async ({ page }) => {
+    await open(
+      page,
+      `${COLUMN_STYLE}${style ?? ""}
+      <div class="col" id="col"><p id="p1">${PROSE}</p><p id="p2">${PROSE}</p></div>
+      <script type="module" src="/dist/auto.js"></script>`,
+    );
+    await bootLive(page);
+    expect(await groupsOf(page)).toEqual(["p1,p2"]);
+    await page.evaluate(change);
+    await expect.poll(() => groupsOf(page)).toEqual(["p1", "p2"]);
+    // Applied once, and then nothing: no re-read and no reconciliation.
+    await frames(page, 10);
+    await countRescans(page);
+    await page.waitForTimeout(1000);
+    expect(await rescans(page)).toEqual([]);
+  });
+}
+
 test("a media query that moves the font follows a viewport change", async ({ page }) => {
   await page.setViewportSize({ width: 1000, height: 700 });
   await open(
