@@ -462,14 +462,14 @@ describe("buildRenderSegments", () => {
     const scan = scanOf([{ text: "extraordinary circumstances" }], {
       floatIntrusion: { kind: "element", lines: 1, inlineSize: 40, source: element("img") } as never,
     });
-    const { metrics, para } = itemsOf(scan, { hyphenate: hyphenateEnUS });
+    const { metrics, edges, para } = itemsOf(scan, { hyphenate: hyphenateEnUS });
     const hyphenAt = para.items.findIndex((item) => item.type === ItemType.Penalty && item.width > 0);
     expect(hyphenAt).toBeGreaterThan(0);
     const lines = [
       lineOver(0, hyphenAt, { hyphenated: true, rightHang: 2 }),
       lineOver(hyphenAt + 1, para.items.length - 1),
     ];
-    const segments = buildRenderSegments(scan, metrics, para, lines);
+    const segments = buildRenderSegments(scan, metrics, edges, para, lines);
     const closing = segmentsByLine(segments)[0]!.at(-1)!;
     expect(closing.hyphenEndHangPx).toBe(2);
     // The hyphen's advance pays for the hang and then the pad, as far as it

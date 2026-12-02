@@ -1,3 +1,4 @@
+import { normalizeRunTexts } from "./inline-edge.js";
 import { ItemBuilder } from "./item-builder.js";
 import type { BuildOptions, Measure, ParagraphItems, RunMetrics, RunText } from "./types.js";
 
@@ -21,6 +22,6 @@ export function buildItems(
   measure: Measure,
 ): ParagraphItems {
   const builder = new ItemBuilder(runs, opts, measure);
-  for (const piece of texts) builder.addPiece(piece);
+  for (const piece of normalizeRunTexts(texts)) builder.addPiece(piece);
   return builder.finish();
 }

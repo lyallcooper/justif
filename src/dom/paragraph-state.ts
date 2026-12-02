@@ -12,6 +12,7 @@
 import type { ParagraphItems, RunMetrics } from "../core/types.js";
 import type { FontSpec } from "./measure.js";
 import { clearAtomicRendered, type HardBreak, type ParagraphScan } from "./read.js";
+import type { RunEdges } from "./run-edges.js";
 
 export interface ParaPart {
   para: ParagraphItems;
@@ -58,6 +59,9 @@ export interface ParaState {
   originalDeclarations: string;
   scan: ParagraphScan;
   runsMetrics: RunMetrics[];
+  /** Each run's inline boundaries, built with `runsMetrics` (generated
+   * content is measured in the fonts those metrics were taken with). */
+  runEdges: readonly RunEdges[];
   specByKey: Map<string, FontSpec>;
   parts: ParaPart[];
   width: number;

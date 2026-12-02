@@ -36,6 +36,7 @@ import { declarationSet, type ParaPart, type ParaState, states } from "./paragra
 import { type HardBreak, type ParagraphScan } from "./read.js";
 import type { AdoptionRecord } from "./reread.js";
 import type { ProtrusionSettings } from "./protrusion-tables.js";
+import { type RunEdges, resolveRunEdges } from "./run-edges.js";
 import { buildRunMetrics, measureFor, runTexts } from "./run-metrics.js";
 
 /** The settings every derived number here depends on. Taken at use time: a
@@ -69,6 +70,7 @@ export function createMetricsPass(host: MetricsHost) {
   const buildParts = (
     scan: ParagraphScan,
     runsMetrics: RunMetrics[],
+    runEdges: readonly RunEdges[],
     specByKey: Map<string, FontSpec>,
   ): ParaPart[] => {
     const { buildOpts } = host.layout;
@@ -78,7 +80,7 @@ export function createMetricsPass(host: MetricsHost) {
     // drift by pixels per word. (Hyphenation is likewise suppressed, via
     // noHyphens in buildRunMetrics.)
     const opts = scan.direction === "rtl" ? { ...buildOpts, tracking: false as const } : buildOpts;
-    const texts = runTexts(scan);
+    const texts = runTexts(scan, runEdges);
     const measure = measureFor(specByKey);
     const parts: ParaPart[] = [];
     let startRun = 0;
@@ -114,17 +116,24 @@ export function createMetricsPass(host: MetricsHost) {
    * settings and font metrics as they stand now. */
   const rebuildMetrics = (state: ParaState): void => {
     const { expansion, spacing, protrusionCtx } = host.layout;
-    const build = (): { runsMetrics: RunMetrics[]; parts: ParaPart[] } => {
+    type Built = { runsMetrics: RunMetrics[]; runEdges: readonly RunEdges[]; parts: ParaPart[] };
+    const build = (): Built => {
       const runsMetrics = buildRunMetrics(state.scan, expansion, spacing, protrusionCtx);
-      return { runsMetrics, parts: buildParts(state.scan, runsMetrics, state.specByKey) };
+      const runEdges = resolveRunEdges(state.scan);
+      return {
+        runsMetrics,
+        runEdges,
+        parts: buildParts(state.scan, runsMetrics, runEdges, state.specByKey),
+      };
     };
-    let built: { runsMetrics: RunMetrics[]; parts: ParaPart[] };
+    let built: Built;
     if (state.scan.specs.some(requiresDomMeasurement)) {
       const { result, texts } = measureExactly(build);
       domTextsByScan.set(state.scan, texts);
       built = result;
     } else built = build();
     state.runsMetrics = built.runsMetrics;
+    state.runEdges = built.runEdges;
     state.parts = built.parts;
   };
 
@@ -151,7 +160,12 @@ export function createMetricsPass(host: MetricsHost) {
           continue;
         }
         try {
-          buildParts(scan, buildRunMetrics(scan, expansion, spacing, protrusionCtx), specByKey);
+          buildParts(
+            scan,
+            buildRunMetrics(scan, expansion, spacing, protrusionCtx),
+            resolveRunEdges(scan),
+            specByKey,
+          );
         } catch {
           /* deliberately ignored; see above */
         }
@@ -200,6 +214,7 @@ export function createMetricsPass(host: MetricsHost) {
         originalDeclarations: declarationSet(p.style),
         scan,
         runsMetrics: [],
+        runEdges: [],
         specByKey,
         parts: [],
         width: scan.contentWidth,

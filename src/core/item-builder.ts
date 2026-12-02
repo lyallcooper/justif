@@ -23,6 +23,7 @@ import {
   graphemes,
 } from "./cjk.js";
 import { clipExclusion, type Exclusion, excludeFlow } from "./flow-exclusion.js";
+import type { EdgePiece } from "./inline-edge.js";
 import { withSums } from "./paragraph-items.js";
 import {
   leadingProtrusion,
@@ -50,7 +51,6 @@ import {
   type ParagraphItems,
   type Penalty,
   type RunMetrics,
-  type RunText,
 } from "./types.js";
 
 /** One box-to-be of a CJK token: a CJK grapheme cluster, or a run of
@@ -76,24 +76,24 @@ export class ItemBuilder {
    * or is an atomic object). */
   private hasFlowBox = false;
 
-  // Inline box extras, painted-box scopes and no-break scopes
-  // (RunText.padStartPx/padEndPx/paintedBox/atomicKey). pendingPad
-  // accumulates until the element's first box exists (its own first piece
-  // may be whitespace-only); lastBox is patched retroactively when a piece
-  // marked padEndPx finishes. At a painted inline's REAL open/close, its
-  // side inset replaces glyph protrusion so the enclosed glyph can meet the
-  // measure while the decoration itself hangs outside it. Ordinary boxes
-  // between those markers retain glyph protrusion at internal line slices.
+  // Inline boundaries (EdgePiece.startEdge/endEdge) and no-break scopes
+  // (atomicKey). An opening edge waits in pendingPad until the element's first
+  // box exists (its own first piece may be whitespace-only); a closing edge
+  // patches lastBox, wherever the last box-bearing piece was. At a fixed
+  // boundary, the edge's protrusion replaces glyph protrusion so the enclosed
+  // glyph can meet the measure while the decoration itself hangs outside it.
+  // Ordinary boxes between the two boundaries retain glyph protrusion at
+  // internal line slices.
   private pendingPad = 0;
-  private explicitStart = false;
+  private pendingFixedStart = false;
+  private pendingStartProtrusion = 0;
   private lastBox: Box | null = null;
   private lastBoxRun = -1;
   private lastBoxKey: number | undefined = undefined;
   private pieceKey: number | undefined = undefined;
-  private piecePaintedStart = false;
-  private piecePaintedEnd = false;
-  private pendingBoxStartProtrusion = 0;
-  private pendingPaintedStart = false;
+  /** Character protrusion every box of the current piece forgoes. */
+  private pieceBareStart = false;
+  private pieceBareEnd = false;
   /** The last box emitted was an atomic object, so the junction in front of
    * whatever comes next is one the engine would break at (see
    * ATOMIC_BREAK_PENALTY). Cleared by any glue, which carries its own. */
@@ -114,28 +114,22 @@ export class ItemBuilder {
   ) {}
 
   /**
-   * Tokenizes one RunText and emits its items, applying the inline-element
-   * extras it opens and closes around them.
+   * Tokenizes one piece and emits its items, applying the inline boundaries
+   * it opens and closes around them.
    */
-  addPiece(piece: RunText): void {
+  addPiece(piece: EdgePiece): void {
     const { text, run } = piece;
     const opts = this.opts;
     this.pieceKey = piece.atomicKey;
-    this.piecePaintedStart = piece.paintedBox === true || piece.paintedStart === true;
-    this.piecePaintedEnd = piece.paintedBox === true || piece.paintedEnd === true;
-    if (piece.startEdge !== undefined) {
-      this.pendingPad += piece.startEdge.advancePx;
-      this.pendingPaintedStart = true;
-      this.explicitStart = true;
-      this.pendingBoxStartProtrusion +=
-        opts.protrusion === false ? 0 : piece.startEdge.protrusionPx;
-    } else if (piece.padStartPx !== undefined) this.pendingPad += piece.padStartPx;
-    if (
-      piece.startEdge === undefined && opts.protrusion !== false &&
-      piece.boxStartProtrusionPx !== undefined
-    ) {
-      this.pendingPaintedStart = true;
-      this.pendingBoxStartProtrusion += piece.boxStartProtrusionPx;
+    this.pieceBareStart = piece.suppressProtrusion?.start === true;
+    this.pieceBareEnd = piece.suppressProtrusion?.end === true;
+    const start = piece.startEdge;
+    if (start !== undefined) {
+      this.pendingPad += start.advancePx ?? 0;
+      if (start.protrusionPx !== undefined) {
+        this.pendingFixedStart = true;
+        this.pendingStartProtrusion += start.protrusionPx;
+      }
     }
     if (piece.atomic !== undefined) {
       // An atomic piece carries no text to tokenize; its extras (a padded
@@ -183,35 +177,27 @@ export class ItemBuilder {
         this.pushWord(part, run, overlap);
       }
     }
-    // The element's trailing extras ride its LAST box, wherever the last
+    // The element's closing edge rides its LAST box, wherever the last
     // box-bearing piece was (this piece may end in whitespace, or be
     // whitespace-only). The reader guarantees a padded element contains at
     // least one box-worthy character, so lastBox is that element's.
     const lb = this.lastBox;
-    if (piece.endEdge !== undefined && lb !== null) {
-      lb.paintedEnd = true;
-      lb.width += piece.endEdge.advancePx;
-      lb.padPx = (lb.padPx ?? 0) + piece.endEdge.advancePx;
-      lb.rp = opts.protrusion === false ? 0 : piece.endEdge.protrusionPx;
-    } else if ((piece.padEndPx !== undefined || piece.boxEndProtrusionPx !== undefined) && lb !== null) {
-      if (piece.padEndPx !== undefined) {
-        lb.width += piece.padEndPx;
-        lb.padPx = (lb.padPx ?? 0) + piece.padEndPx;
+    const end = piece.endEdge;
+    if (end !== undefined && lb !== null) {
+      const advance = end.advancePx;
+      // Presence marks the real close even when the boundary hangs 0.
+      if (end.protrusionPx !== undefined) lb.paintedEnd = true;
+      if (advance !== undefined) {
+        lb.width += advance;
+        lb.padPx = (lb.padPx ?? 0) + advance;
       }
-      if (piece.boxEndProtrusionPx !== undefined) {
-        // Presence marks the real close even when the painted box is
-        // unpadded (fixed hang 0). Padding accumulated on this same raw run
-        // can include unpainted ancestors outside the painter.
-        lb.paintedEnd = true;
-        lb.rp =
-          opts.protrusion === false
-            ? 0
-            : Math.max(piece.boxEndProtrusionPx, piece.padEndPx ?? 0);
+      if (end.protrusionPx !== undefined) {
+        lb.rp = opts.protrusion === false ? 0 : end.protrusionPx;
       } else if (lb.paintedEnd === true) {
         // A later whitespace-only run may carry an unpainted ancestor's
         // closing padding while still referring to the painted descendant's
         // last box. Extend that already-established optical inset.
-        if (opts.protrusion !== false) lb.rp += piece.padEndPx ?? 0;
+        if (opts.protrusion !== false) lb.rp += advance ?? 0;
       } else {
         // Ordinary padded inline: its decoration, not glyph punctuation,
         // remains the boundary, but no painted-box hanging is requested.
@@ -238,25 +224,24 @@ export class ItemBuilder {
   }
 
   private emitBox(box: Box, runIndex: number): void {
-    if (this.pendingPad > 0 || this.pendingPaintedStart) {
+    if (this.pendingPad > 0 || this.pendingFixedStart) {
       const pendingPad = this.pendingPad;
       if (pendingPad > 0) {
         box.width += pendingPad;
         box.padPx = (box.padPx ?? 0) + pendingPad;
       }
-      // Every pending side decoration precedes this same first glyph. A
-      // painted descendant's own inset may have been recorded before an
-      // unpainted padded ancestor closes in the DOM walk, so the complete
-      // pending padding is the authoritative border-to-glyph distance.
-      const boxHang = !this.pendingPaintedStart ? 0 : this.explicitStart
-        ? this.pendingBoxStartProtrusion
-        : Math.max(this.pendingBoxStartProtrusion, pendingPad);
+      // Every pending opening edge precedes this same first glyph. Only a
+      // fixed one hangs; an unpainted inset still stands between the glyph
+      // and the margin, so the glyph does not protrude either.
+      const boxHang =
+        this.pendingFixedStart && this.opts.protrusion !== false
+          ? this.pendingStartProtrusion
+          : 0;
       box.lp = boxHang;
       box.lpFirst = boxHang;
       this.pendingPad = 0;
-      this.explicitStart = false;
-      this.pendingBoxStartProtrusion = 0;
-      this.pendingPaintedStart = false;
+      this.pendingStartProtrusion = 0;
+      this.pendingFixedStart = false;
     }
     this.items.push(box);
     this.hasBox = true;
@@ -270,7 +255,7 @@ export class ItemBuilder {
   }
 
   private hyphenRp(run: RunMetrics): number {
-    return this.piecePaintedEnd
+    return this.pieceBareEnd
       ? 0
       : protrusionHang(
           protrusionTable(this.opts, run, false),
@@ -295,14 +280,14 @@ export class ItemBuilder {
     let rp = 0;
     let lpFirst = 0;
     if (opts.protrusion !== false && flowText.length > 0) {
-      if (!this.piecePaintedStart) {
+      if (!this.pieceBareStart) {
         lp = leadingProtrusion(opts, measure, flowText, run, false);
         lpFirst =
           (run.protrusionFirst ?? opts.protrusionFirst) === undefined
             ? lp
             : leadingProtrusion(opts, measure, flowText, run, true);
       }
-      if (!this.piecePaintedEnd) rp = trailingProtrusion(opts, measure, flowText, run);
+      if (!this.pieceBareEnd) rp = trailingProtrusion(opts, measure, flowText, run);
     }
     let expStretch = 0;
     let expShrink = 0;

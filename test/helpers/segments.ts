@@ -13,6 +13,7 @@ import {
 import type { FontSpec } from "../../src/dom/measure.js";
 import type { ParagraphScan, StyledRun } from "../../src/dom/read.js";
 import type { RenderSegment } from "../../src/dom/render-segment.js";
+import { type RunEdges, resolveRunEdges } from "../../src/dom/run-edges.js";
 import { runTexts } from "../../src/dom/run-metrics.js";
 import { buildRenderSegments } from "../../src/dom/segments.js";
 import { charWidth, mockMeasure, mockRun } from "./mock.js";
@@ -129,6 +130,7 @@ export function scanOf(
 export interface Segmented {
   readonly scan: ParagraphScan;
   readonly metrics: RunMetrics[];
+  readonly edges: readonly RunEdges[];
   readonly para: ParagraphItems;
   readonly lines: Line[];
   readonly segments: RenderSegment[];
@@ -138,10 +140,12 @@ export interface Segmented {
 export function itemsOf(
   scan: ParagraphScan,
   options: Partial<BuildOptions> = {},
-): { metrics: RunMetrics[]; para: ParagraphItems } {
+): { metrics: RunMetrics[]; edges: readonly RunEdges[]; para: ParagraphItems } {
   const metrics = scan.runs.map((run) => mockRun({ fontKey: scan.specs[run.spec]!.key }));
-  const para = buildItems(runTexts(scan), metrics, { ...defaultBuildOptions, ...options }, mockMeasure);
-  return { metrics, para };
+  const edges = resolveRunEdges(scan);
+  const opts = { ...defaultBuildOptions, ...options };
+  const para = buildItems(runTexts(scan, edges), metrics, opts, mockMeasure);
+  return { metrics, edges, para };
 }
 
 /** Break and lay out the scan at `widths`, then build its segments. */
@@ -151,13 +155,14 @@ export function segment(
   options: Partial<BuildOptions> = {},
 ): Segmented {
   const build = { ...defaultBuildOptions, ...options };
-  const { metrics, para } = itemsOf(scan, options);
+  const { metrics, edges, para } = itemsOf(scan, options);
   const result = breakParagraph(para, widths, {
     ...defaultBreakOptions,
     lastLineMinWidth: build.lastLineMinWidth,
   });
   const lines = layoutLines(para, result, widths, build);
-  return { scan, metrics, para, lines, segments: buildRenderSegments(scan, metrics, para, lines) };
+  const segments = buildRenderSegments(scan, metrics, edges, para, lines);
+  return { scan, metrics, edges, para, lines, segments };
 }
 
 /** A line over items [start, end) as the layout would hand it over, set at

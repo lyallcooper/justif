@@ -27,7 +27,6 @@
  */
 
 import { textMakesBox } from "../core/items.js";
-import type { InlineEdge } from "../core/types.js";
 import { readGeneratedText, type GeneratedText } from "./generated-content.js";
 import {
   type FirstLetterFloatIntrusion,
@@ -200,6 +199,9 @@ export interface StyledRun {
   spec: number;
   /** Inline ancestor chain within the paragraph, outermost → innermost. */
   ancestors: readonly Element[];
+  // The inline-boundary extras below are raw, as the reader found them on the
+  // element's first and last runs; resolveRunEdges turns them into the edges
+  // everything downstream reads.
   /** Px of painted-box protrusion carried by this run's first/last box. */
   boxStartProtrusionPx?: number;
   boxEndProtrusionPx?: number;
@@ -220,10 +222,6 @@ export interface StyledRun {
   /** Generated advances, measured with their own font when metrics rebuild. */
   generatedStart?: GeneratedText[];
   generatedEnd?: GeneratedText[];
-  /** Resolved boundaries shared by the breaker and corrective measurement. */
-  startEdge?: InlineEdge;
-  endEdge?: InlineEdge;
-  endEdgeOwner?: Element;
   /** Innermost `white-space: nowrap` inline element containing this run
    * (one id per element instance): no break opportunity inside. */
   atomicKey?: number;

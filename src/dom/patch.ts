@@ -177,7 +177,14 @@ export function createPatchPass(host: PatchHost) {
           isFinal ? priorLastLineFit : undefined,
         );
         rendered.push(
-          ...buildRenderSegments(state.scan, state.runsMetrics, part.para, lines, partLineOffset),
+          ...buildRenderSegments(
+            state.scan,
+            state.runsMetrics,
+            state.runEdges,
+            part.para,
+            lines,
+            partLineOffset,
+          ),
         );
         for (const line of lines) lineWidths.push(line.width);
         visualLineCount += lines.length;

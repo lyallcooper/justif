@@ -13,7 +13,6 @@
  * guarantee exists to catch.
  */
 
-import { textMakesBox } from "../core/items.js";
 import {
   type ExpansionOptions,
   type Measure,
@@ -30,6 +29,7 @@ import {
 } from "./measure.js";
 import { composedForFamily, type ProtrusionSettings } from "./protrusion-tables.js";
 import type { ParagraphScan } from "./read.js";
+import type { RunEdges } from "./run-edges.js";
 
 /**
  * Rendered advance of the inter-word space in a run containing `runText`.
@@ -95,73 +95,26 @@ export function measureFor(specByKey: Map<string, FontSpec>): Measure {
   };
 }
 
-/** The core's RunText input, aligned index-for-index with scan.runs. */
-export function runTexts(scan: ParagraphScan): RunText[] {
-  // Resolve all ancestor contributions at the actual box-bearing run. A
-  // whitespace-only run cannot own an edge, but may carry an ancestor's
-  // padding or painted marker. Both consumers use these same resolved values.
-  for (const side of ["start", "end"] as const) {
-    let advance = 0;
-    let painted = false;
-    let generated = false;
-    let present = false;
-    let owner: Element | undefined;
-    const order = side === "start" ? scan.runs : [...scan.runs].reverse();
-    for (const run of order) {
-      if (side === "start") {
-        run.startEdge = undefined;
-      } else {
-        run.endEdge = undefined;
-        run.endEdgeOwner = undefined;
-      }
-      const pad = side === "start" ? run.padStartPx : run.padEndPx;
-      const hang = side === "start" ? run.boxStartProtrusionPx : run.boxEndProtrusionPx;
-      const content = side === "start" ? run.generatedStart : run.generatedEnd;
-      present ||= pad !== undefined || hang !== undefined || content !== undefined;
-      advance += pad ?? 0;
-      painted ||= hang !== undefined;
-      generated ||= content !== undefined;
-      for (const value of content ?? []) {
-        advance += measureWidth(value.text, scan.specs[value.spec]!) + value.insetPx;
-      }
-      if (owner === undefined) owner = run.padEndOwner;
-      if (run.atomic === undefined && !textMakesBox(run.text)) continue;
-      const fixedBoundary = generated || painted;
-      if (present && fixedBoundary) {
-        // Generated ink occupies the boundary: neither it nor punctuation
-        // behind it is eligible for decoration or character hanging.
-        const edge = {
-          advancePx: advance,
-          protrusionPx: painted && !generated ? advance : 0,
-        };
-        if (side === "start") run.startEdge = edge;
-        else {
-          run.endEdge = edge;
-          run.endEdgeOwner = owner;
-          run.boxEndProtrusionOwner ??= owner;
-        }
-      }
-      advance = 0;
-      painted = generated = present = false;
-      owner = undefined;
-    }
-  }
-  return scan.runs.map((r, i) => ({
-    text: r.text,
-    run: i,
-    flowExclusion: r.flowExclusion,
-    startEdge: r.startEdge,
-    endEdge: r.endEdge,
-    boxStartProtrusionPx: r.boxStartProtrusionPx,
-    boxEndProtrusionPx: r.boxEndProtrusionPx,
-    padStartPx: r.padStartPx,
-    padEndPx: r.padEndPx,
-    atomicKey: r.atomicKey,
-    // The core needs the object's advance and nothing else about it; its
-    // element and styling stay on the scan, where the writer reads them.
-    atomic: r.atomic === undefined ? undefined : { widthPx: r.atomic.widthPx },
-  }));
+/** The core's RunText input, aligned index-for-index with scan.runs, with
+ * each run's boundaries as `resolveRunEdges` resolved them. */
+export function runTexts(scan: ParagraphScan, edges: readonly RunEdges[]): RunText[] {
+  return scan.runs.map((r, i) => {
+    const { start, end } = edges[i]!;
+    return {
+      text: r.text,
+      run: i,
+      flowExclusion: r.flowExclusion,
+      // A RunEdge is an InlineEdge; the core reads only those fields.
+      startEdge: start,
+      endEdge: end,
+      atomicKey: r.atomicKey,
+      // The core needs the object's advance and nothing else about it; its
+      // element and styling stay on the scan, where the writer reads them.
+      atomic: r.atomic === undefined ? undefined : { widthPx: r.atomic.widthPx },
+    };
+  });
 }
+
 export function buildRunMetrics(
   scan: ParagraphScan,
   expansion: ExpansionOptions | false,

@@ -86,11 +86,36 @@ export interface RunMetrics {
   familyKey?: string;
 }
 
-/** Fixed inline-boundary advance and the portion allowed outside the measure.
- * Both values are in px; neither participates in glyph expansion. */
+/**
+ * One side of an inline element where it meets the glyph it encloses: the
+ * element's first box (start) or last box (end). Values are px, and neither
+ * participates in glyph expansion.
+ *
+ * The advance is layout width that travels with the element's first or last
+ * fragment, CSS `box-decoration-break: slice` semantics, which is also how
+ * the DOM writer's whole-element clones fragment across lines. Whether the
+ * boundary is FIXED decides everything else:
+ *
+ * - A fixed boundary (`protrusionPx` present) has something visible at it, a
+ *   painted background or shadow, or generated content. The glyph behind it
+ *   never protrudes; `protrusionPx` hangs in its place (0 sets the boundary
+ *   flush), and the box is marked as the boundary's real end
+ *   (`Box.paintedEnd`) so renderers keep their margins outside the paint.
+ *   Boxes between the two boundaries keep ordinary character protrusion,
+ *   because an internal line slice has no decoration at its edge.
+ * - An unpainted inset (`protrusionPx` absent: padding or border with nothing
+ *   painted behind it) hangs nothing of its own. A nonzero one opening the
+ *   element still stands between its first glyph and the margin, so that
+ *   glyph does not protrude. At the close it does the same for the last
+ *   glyph, unless a fixed boundary already closed that box: the inset then
+ *   lies outside the paint and extends that boundary's hang.
+ */
 export interface InlineEdge {
-  advancePx: number;
-  protrusionPx: number;
+  /** Fixed advance folded into the adjacent box's width. Absent: none. */
+  advancePx?: number;
+  /** How far the boundary may hang outside the measure. Present exactly
+   * when the boundary is fixed (see above). */
+  protrusionPx?: number;
 }
 
 /** A piece of paragraph text in one run, in document order. */
@@ -104,35 +129,54 @@ export interface RunText {
    * widths, expansion, and tracking are measured from the remaining text.
    */
   flowExclusion?: { start: number; end: number };
-  /** Shorthand for suppressing character protrusion at both sides of every
-   * Box produced by this piece (kept for headless callers). */
+  /**
+   * The inline boundary this piece's first box opens with. When it is a
+   * whitespace-only piece, the boundary carries to the next box any later
+   * piece produces.
+   */
+  startEdge?: InlineEdge;
+  /** The inline boundary closing the last box produced so far, by this piece
+   * or (for a piece that produces none) an earlier one. */
+  endEdge?: InlineEdge;
+  /**
+   * Suppresses character protrusion at both sides of EVERY box this piece
+   * produces, inserted hyphens included.
+   * @deprecated Mark the painted element's real open and close with
+   * `startEdge: { advancePx: 0, protrusionPx: 0 }` and the matching
+   * `endEdge` instead. Only the boxes at those boundaries then forgo
+   * character protrusion, which is what the decoration is in the way of.
+   */
   paintedBox?: boolean;
-  /** Side-specific forms of `paintedBox`. DOM scans use the fixed actual-edge
-   * markers below instead, so internal slices retain glyph protrusion. */
+  /** @deprecated The line-start half of `paintedBox`; use `startEdge`. */
   paintedStart?: boolean;
+  /** @deprecated The line-end half of `paintedBox`; use `endEdge`. */
   paintedEnd?: boolean;
-  /** Fixed line-start protrusion for a painted inline box, normally the
+  /**
+   * Fixed line-start protrusion of a painted inline box, normally the
    * distance from its border edge through its inline-start padding to the
-   * text. Unlike character codes, this value is already in px. */
+   * text. Its presence, even as 0, makes the start boundary fixed.
+   * @deprecated Use `startEdge.protrusionPx`. Together with `padStartPx`
+   * (padding and border of every element opening at this box) it reads as
+   * `startEdge: { advancePx: padStartPx, protrusionPx: max(this, padStartPx) }`.
+   */
   boxStartProtrusionPx?: number;
-  /** Fixed line-end counterpart of `boxStartProtrusionPx`. Defined as 0
-   * too: presence marks the actual final box of an unpadded painted inline. */
+  /**
+   * Line-end counterpart of `boxStartProtrusionPx`.
+   * @deprecated Use `endEdge.protrusionPx`, as for `boxStartProtrusionPx`.
+   */
   boxEndProtrusionPx?: number;
   /**
-   * Inline padding+border px preceding this piece's first box / following
-   * its last box (an inline element's side extras, resolved by the reader).
-   * Folded into the adjacent box's width: the extras are layout width that
-   * travels with the element's first/last fragment — CSS
-   * `box-decoration-break: slice` semantics, which is also how the DOM
-   * writer's whole-element clones fragment across lines.
+   * Inline padding+border px preceding this piece's first box.
+   * @deprecated Use `startEdge: { advancePx }`, without `protrusionPx` for
+   * an unpainted inset.
    */
   padStartPx?: number;
+  /**
+   * Inline padding+border px following this piece's last box.
+   * @deprecated Use `endEdge: { advancePx }`, without `protrusionPx` for an
+   * unpainted inset.
+   */
   padEndPx?: number;
-  /** Resolved boundaries, replacing the corresponding padding and fixed
-   * protrusion fields above. A zero protrusion still marks a real edge,
-   * suppressing character hanging there without affecting internal slices. */
-  startEdge?: InlineEdge;
-  endEdge?: InlineEdge;
   /**
    * Set when this piece lives inside a `white-space: nowrap` inline
    * element: no break opportunity may be created between two boxes that

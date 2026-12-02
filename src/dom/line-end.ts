@@ -20,6 +20,7 @@ import {
 } from "../core/types.js";
 import { measureWidth } from "./measure.js";
 import type { ParagraphScan } from "./read.js";
+import type { RunEdges } from "./run-edges.js";
 import {
   hangCarrierShed,
   type RenderSegment,
@@ -33,6 +34,7 @@ import { endWithoutCollapsibleSpaces, leadingCollapsibleSpaces } from "./whitesp
 export interface SegmentedParagraph {
   readonly scan: ParagraphScan;
   readonly runsMetrics: readonly RunMetrics[];
+  readonly runEdges: readonly RunEdges[];
   readonly para: ParagraphItems;
   readonly segments: RenderSegment[];
 }
@@ -278,7 +280,7 @@ export function finishLine(paragraph: SegmentedParagraph, built: BuiltLine): voi
   // an internal wrap in the same source run has no marker and retains
   // the ordinary per-line segment margin.
   if (endBox?.type === ItemType.Box && endBox.paintedEnd === true) {
-    last.marginEndOwner = scan.runs[endBox.run]?.boxEndProtrusionOwner;
+    last.marginEndOwner = paragraph.runEdges[endBox.run]?.end?.marginOwner;
   }
 }
 

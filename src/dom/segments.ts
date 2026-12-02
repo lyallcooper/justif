@@ -38,6 +38,7 @@ import { type BuiltLine, finishLine, type SegmentedParagraph } from "./line-end.
 import { type FontSpec, transformedText } from "./measure.js";
 import type { ParagraphScan } from "./read.js";
 import type { RenderSegment } from "./render-segment.js";
+import type { RunEdges } from "./run-edges.js";
 import { separatorWidthIn, spaceWidthIn } from "./run-metrics.js";
 import { leadingCollapsibleSpaces, trailingCollapsibleSpaces } from "./whitespace.js";
 
@@ -271,6 +272,7 @@ function resetSegment(pending: PendingSegment): void {
 export function buildRenderSegments(
   scan: ParagraphScan,
   runsMetrics: readonly RunMetrics[],
+  runEdges: readonly RunEdges[],
   para: ParagraphItems,
   lines: readonly Line[],
   lineOffset = 0,
@@ -278,6 +280,7 @@ export function buildRenderSegments(
   const ctx: ParagraphContext = {
     scan,
     runsMetrics,
+    runEdges,
     para,
     segments: [],
     decorStartSeen: new Set(),
@@ -404,7 +407,7 @@ function placeObject(
     // opening on it still hangs its decoration into the margin.
     marginStartPx: lc.first ? -line.leftHang : 0,
     marginStartOwner:
-      lc.first && line.leftHang > 0 ? srcRun.boxStartProtrusionOwner : undefined,
+      lc.first && line.leftHang > 0 ? ctx.runEdges[it.run]!.start?.marginOwner : undefined,
     marginEndPx: 0, // the line's last segment is patched by finishLine
     edgeTrim: { lead: 0, trail: 0, modelPx: 0 },
     decorPx,
@@ -652,7 +655,7 @@ function flushSegment(ctx: ParagraphContext, lc: LineContext, pending: PendingSe
       : 0;
   const srcRun = scan.runs[run]!;
   const decorPx = openingDecor(ctx, run);
-  const generatedWeldStart = decorPx !== undefined && srcRun.generatedStart !== undefined;
+  const generatedWeldStart = decorPx !== undefined && ctx.runEdges[run]!.start?.generated === true;
   segments.push({
     text: flowText,
     floatedPrefix,
@@ -689,7 +692,7 @@ function flushSegment(ctx: ParagraphContext, lc: LineContext, pending: PendingSe
     jointFlat: lc.jointFlat ? true : undefined,
     jointVoid: lc.jointVoid ? true : undefined,
     marginStartOwner:
-      lc.first && line.leftHang > 0 ? srcRun.boxStartProtrusionOwner : undefined,
+      lc.first && line.leftHang > 0 ? ctx.runEdges[run]!.start?.marginOwner : undefined,
     // Assigned only to the line's actual final segment, by finishLine.
     // Pointing multiple entries at one clone would make correction
     // measurement count the clone's single margin more than once.
@@ -773,8 +776,7 @@ function consumeOpening(lc: LineContext): void {
 /** The opening boundary a segment of the run carries: its start edge, on
  * the run's first segment only. */
 function openingDecor(ctx: ParagraphContext, runIndex: number): number | undefined {
-  const srcRun = ctx.scan.runs[runIndex]!;
-  const startEdgePx = srcRun.startEdge?.advancePx ?? srcRun.padStartPx;
+  const startEdgePx = ctx.runEdges[runIndex]!.start?.advancePx;
   if (startEdgePx === undefined || ctx.decorStartSeen.has(runIndex)) return undefined;
   ctx.decorStartSeen.add(runIndex);
   return startEdgePx;
@@ -783,8 +785,7 @@ function openingDecor(ctx: ParagraphContext, runIndex: number): number | undefin
 /** Record the segment just pushed as the run's latest, if the run has a
  * closing boundary for its last one to carry. */
 function noteClosingDecor(ctx: ParagraphContext, runIndex: number): void {
-  const srcRun = ctx.scan.runs[runIndex]!;
-  if ((srcRun.endEdge?.advancePx ?? srcRun.padEndPx) !== undefined) {
+  if (ctx.runEdges[runIndex]!.end?.advancePx !== undefined) {
     ctx.lastSegForRun.set(runIndex, ctx.segments.length - 1);
   }
 }
@@ -794,10 +795,9 @@ function noteClosingDecor(ctx: ParagraphContext, runIndex: number): void {
 function attachClosingDecorations(ctx: ParagraphContext): void {
   for (const [runIndex, segIndex] of ctx.lastSegForRun) {
     const seg = ctx.segments[segIndex]!;
-    const run = ctx.scan.runs[runIndex]!;
-    const endEdge = run.endEdge;
-    seg.decorPx = (seg.decorPx ?? 0) + (endEdge?.advancePx ?? run.padEndPx!);
-    seg.decorEndOwner = run.endEdgeOwner ?? run.padEndOwner;
-    if (run.generatedEnd !== undefined) seg.generatedWeldEnd = true;
+    const end = ctx.runEdges[runIndex]!.end!;
+    seg.decorPx = (seg.decorPx ?? 0) + end.advancePx!;
+    seg.decorEndOwner = end.paintOwner;
+    if (end.generated === true) seg.generatedWeldEnd = true;
   }
 }
