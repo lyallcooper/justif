@@ -6,6 +6,8 @@ import {
   fontSpecOf,
   measureWidth,
 } from "../src/dom/measure.js";
+import type { ParagraphScan } from "../src/dom/read.js";
+import { buildRunMetrics } from "../src/dom/run-metrics.js";
 
 /**
  * Just enough DOM for measure.ts to run in Node: a canvas whose advances are
@@ -99,6 +101,44 @@ afterAll(() => {
 
 beforeEach(() => {
   clearMeasureCache();
+});
+
+describe("monospace ink-only protrusion", () => {
+  // The fake canvas gives every glyph one advance, so every spec here is
+  // monospace; what decides ink-only is whether the run is in another family.
+  const scanOf = (specs: FontSpec[]): ParagraphScan =>
+    ({
+      runs: specs.map((_, spec) => ({ text: "word.", spec, ancestors: [] })),
+      hardBreaks: [],
+      specs,
+      baseSpec: 0,
+      direction: "ltr",
+    }) as unknown as ParagraphScan;
+
+  it("treats emphasis in a monospace paragraph's own family as that paragraph's text", () => {
+    const base = specWith();
+    const italic = specWith();
+    const bold = specWith();
+    italic.style = "italic";
+    bold.weight = "700";
+    for (const spec of [italic, bold]) {
+      spec.key = `${spec.key}|${spec.style}|${spec.weight}`;
+    }
+    const metrics = buildRunMetrics(scanOf([base, italic, bold]), false, {
+      stretch: 0.5,
+      shrink: 1 / 3,
+    });
+    expect(metrics.map((m) => m.protrudeInkOnly)).toEqual([false, false, false]);
+  });
+
+  it("still clamps a monospace run set in another family", () => {
+    const base = specWith();
+    const code = specWith();
+    code.family = "OtherMono";
+    code.key = `${code.key}|OtherMono`;
+    const metrics = buildRunMetrics(scanOf([base, code]), false, { stretch: 0.5, shrink: 1 / 3 });
+    expect(metrics.map((m) => m.protrudeInkOnly)).toEqual([false, true]);
+  });
 });
 
 describe("width cache trimming", () => {

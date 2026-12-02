@@ -260,8 +260,9 @@ export function buildRunMetrics(
       // hang reads as overflow against the base font's margin rhythm. A
       // paragraph set in a mono font owns its margin: it protrudes like any
       // other font (full cells hang under a hanging-punctuation mode — the
-      // typewriter-tradition grid behavior).
-      protrudeInkOnly: isMonospace(spec) && spec.key !== baseSpec.key,
+      // typewriter-tradition grid behavior). That includes its own <em> and
+      // <strong>, so the test is the family, not the whole font spec.
+      protrudeInkOnly: spec.family !== baseSpec.family && isMonospace(spec),
       // Glyph identity for protrusion lookups only; every width this run
       // carries was already measured with the property applied.
       textTransform:
