@@ -136,6 +136,24 @@ describe("buildItems", () => {
     expect(spaces).toHaveLength(1);
   });
 
+  it("offers no break on either side of a figure space, inside a separator run too", () => {
+    // UAX #14 GL: no break after U+2007 whatever follows, so a run it ends
+    // keeps no boundary of its own, and one it opens breaks only after the
+    // complete run. The space after it remains an ordinary break.
+    expect(shape(build("1\u20072\u2007\u20073").items)).toBe(
+      "box(1) box(\u2007) box(2) box(\u2007) box(\u2007) box(3) pen(10000) fil pen(-10000)",
+    );
+    expect(shape(build("a\u2002\u2007b").items)).toBe(
+      "box(a) box(\u2002) box(\u2007) box(b) pen(10000) fil pen(-10000)",
+    );
+    expect(shape(build("a\u2007\u2002b").items)).toBe(
+      "box(a) box(\u2007) box(\u2002) pen(0) box(b) pen(10000) fil pen(-10000)",
+    );
+    expect(shape(build("a\u2007 b").items)).toBe(
+      "box(a) box(\u2007) glue box(b) pen(10000) fil pen(-10000)",
+    );
+  });
+
   it("keeps engine-divergent control whitespace inside measured boxes", () => {
     const para = build("one\u000Btwo\u000Cthree");
     expect(shape(para.items)).toBe(

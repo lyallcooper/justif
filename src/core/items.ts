@@ -113,7 +113,10 @@ const ATOMIC_BREAK_PENALTY = 500;
 /** Fixed-width Unicode Zs characters CSS calls "other space separators".
  * These retain their source character and intrinsic advance. U+202F NARROW
  * NO-BREAK SPACE deliberately remains inside its surrounding no-break box,
- * alongside U+00A0, to preserve shaping and run-boundary protection. */
+ * alongside U+00A0, to preserve shaping and run-boundary protection. U+2007
+ * FIGURE SPACE is split out like the rest, so it hangs with a trailing
+ * separator run as CSS requires, but it is UAX #14 class GL rather than BA:
+ * pushOtherSpace offers no break after it. */
 const TEXT_SEPARATOR_SPLIT =
   /([\u0009\u000A\u000D\u0020]+|[\u1680\u2000-\u200A\u205F\u3000])/;
 
