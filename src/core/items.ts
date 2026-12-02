@@ -24,19 +24,94 @@ import {
 
 const SOFT_HYPHEN = "\u00AD";
 /**
- * Word core eligible for pattern hyphenation: letters, optionally joined by
- * apostrophes into parts (French and Italian elision, "l\u2019organisation",
+ * Word core eligible for pattern hyphenation: letters with any combining
+ * marks they carry (decomposed text), optionally joined by apostrophes into
+ * parts (French and Italian elision, "l\u2019organisation",
  * "dell'amministrazione"; English possessives and contractions). Each part
  * long enough is hyphenated on its own; no break is ever offered at the
  * apostrophe itself.
  */
-const WORD_CORE = /^(\P{L}*)(\p{L}+(?:['\u2019]\p{L}+)*)(\P{L}*)$/u;
+const WORD_CORE = /^(\P{L}*)(\p{L}[\p{L}\p{M}]*(?:['\u2019]\p{L}[\p{L}\p{M}]*)*)(\P{L}*)$/u;
 const MIN_HYPHENATION_LENGTH = 5;
 
 /** U+0027 APOSTROPHE or U+2019 RIGHT SINGLE QUOTATION MARK, the two
  * characters an elision is written with. */
 function isApostrophe(code: number): boolean {
   return code === 0x27 || code === 0x2019;
+}
+
+/** A letter and the combining marks that follow it. */
+const LETTER_CLUSTER = /\p{L}\p{M}*/gu;
+
+/**
+ * Appends to `out` the break offsets (UTF-16, into `part`, ascending, never
+ * at either end) the hyphenator proposes for one letters-and-marks part.
+ *
+ * The hyphenator always sees the NFC lowercase form, so decomposed text
+ * ("Ma\u0308dchen") breaks exactly where its composed form would. Its
+ * offsets are mapped back through each letter cluster's composed length,
+ * which keeps every base letter with its marks: a proposed break that lands
+ * inside a cluster NFC leaves partly decomposed has no such position and is
+ * dropped. Should composing the clusters one by one not rebuild the composed
+ * whole, no offset maps soundly and the part gets no breaks at all.
+ *
+ * Output whose total length differs from its input is rejected too
+ * (length-changing case mappings, e.g. İ→i̇, would misalign every later
+ * break). Empty syllables move no offset and are skipped in place.
+ */
+function hyphenationBreaks(
+  part: string,
+  hyphenate: (word: string) => readonly string[],
+  out: number[],
+): void {
+  // Every combining mark, and every character NFC can compose or replace
+  // with a different one, is at or above U+0300: below that, the part is
+  // its own NFC form, every letter its own cluster, and the hyphenator's
+  // offsets are the source's.
+  let plain = true;
+  for (let i = 0; i < part.length; i++) {
+    if (part.charCodeAt(i) >= 0x300) {
+      plain = false;
+      break;
+    }
+  }
+  if (plain) {
+    const syllables = hyphenate(part.toLowerCase());
+    let joined = 0;
+    for (const syllable of syllables) joined += syllable.length;
+    if (joined !== part.length) return;
+    let off = 0;
+    for (const syllable of syllables) {
+      off += syllable.length;
+      if (syllable.length > 0 && off < part.length) out.push(off);
+    }
+    return;
+  }
+  const composed = part.normalize("NFC");
+  // The same minimum the composed spelling of this word would face.
+  if (composed.length < MIN_HYPHENATION_LENGTH) return;
+  const syllables = hyphenate(composed.toLowerCase());
+  let joined = 0;
+  for (const syllable of syllables) joined += syllable.length;
+  if (joined !== composed.length) return;
+  const sourceEnds: number[] = [];
+  const composedEnds: number[] = [];
+  let rebuilt = "";
+  LETTER_CLUSTER.lastIndex = 0;
+  for (let m = LETTER_CLUSTER.exec(part); m !== null; m = LETTER_CLUSTER.exec(part)) {
+    rebuilt += m[0].normalize("NFC");
+    sourceEnds.push(LETTER_CLUSTER.lastIndex);
+    composedEnds.push(rebuilt.length);
+  }
+  if (rebuilt !== composed) return;
+  let off = 0;
+  let k = 0;
+  for (const syllable of syllables) {
+    off += syllable.length;
+    if (syllable.length === 0 || off >= composed.length) continue;
+    while (composedEnds[k]! < off) k++;
+    if (composedEnds[k] === off) out.push(sourceEnds[k]!);
+  }
 }
 
 /**
@@ -796,6 +871,8 @@ export function buildItems(
   const pieceAfter: number[] = [];
   const pieceFromHyphenator: boolean[] = [];
   let pieceCount = 0;
+  /** Scratch break offsets for one hyphenated part, reused like the above. */
+  const partBreaks: number[] = [];
 
   /**
    * Split one chunk (no dashes) at soft hyphens or hyphenator
@@ -838,24 +915,12 @@ export function buildItems(
           if (partEnd - partStart >= MIN_HYPHENATION_LENGTH) {
             const part =
               partStart === 0 && partEnd === core.length ? core : core.slice(partStart, partEnd);
-            const syllables = opts.hyphenate(part.toLowerCase());
-            // The offsets come from the lowercased part; reject output whose
-            // total length differs (length-changing case mappings, e.g.
-            // İ→i̇, would misalign every subsequent break point). Empty
-            // syllables are skipped in place rather than filtered into a new
-            // array: they move neither the offsets nor the length total.
-            let joined = 0;
-            for (const syllable of syllables) joined += syllable.length;
-            if (joined === part.length) {
-              // Slice the original (cased) core at the hyphenator's offsets.
-              let off = partStart;
-              for (const syllable of syllables) {
-                off += syllable.length;
-                if (syllable.length > 0 && off < partEnd) {
-                  pieceText[pieceCount++] = core.slice(from, off);
-                  from = off;
-                }
-              }
+            partBreaks.length = 0;
+            hyphenationBreaks(part, opts.hyphenate, partBreaks);
+            // Slice the original (cased, as-written) core at the offsets.
+            for (const offset of partBreaks) {
+              pieceText[pieceCount++] = core.slice(from, partStart + offset);
+              from = partStart + offset;
             }
           }
           partStart = partEnd + 1;

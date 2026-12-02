@@ -10,9 +10,13 @@ import {
 } from "../src/core/types.js";
 import { hangingPunctuation, latinProtrusion } from "../src/core/protrusion.js";
 import { hyphenateCa } from "../src/hyphenation/ca.js";
+import { hyphenateDe } from "../src/hyphenation/de.js";
+import { hyphenateEl } from "../src/hyphenation/el.js";
 import { hyphenateEnUS } from "../src/hyphenation/en-us.js";
 import { hyphenateFr } from "../src/hyphenation/fr.js";
 import { hyphenateIt } from "../src/hyphenation/it.js";
+import { hyphenateRu } from "../src/hyphenation/ru.js";
+import { hyphenateUk } from "../src/hyphenation/uk.js";
 import { charWidth, kernedMeasure, mockMeasure, mockRun } from "./helpers/mock.js";
 
 function build(text: string, opts: Partial<BuildOptions> = {}) {
@@ -448,6 +452,66 @@ describe("buildItems", () => {
       for (const word of ["don\u2019t", "shouldn\u2019t", "couldn't", "o\u2019clock", "rock\u2019n\u2019roll"]) {
         expect(fragments(word, hyphenateEnUS)).toEqual([word]);
       }
+    });
+  });
+
+  describe("decomposed (NFD) words", () => {
+    const fragments = (text: string, hyphenate: (w: string) => readonly string[]) =>
+      build(text, { hyphenate })
+        .items.filter((it) => it.type === ItemType.Box)
+        .map((it) => (it as Extract<Item, { type: typeof ItemType.Box }>).text);
+
+    it.each([
+      ["German", "Mädchenhandelsschule", hyphenateDe],
+      ["Greek", "τυπογραφία", hyphenateEl],
+      ["Russian", "действительно", hyphenateRu],
+      ["Ukrainian", "україна", hyphenateUk],
+      ["French", "élémentaire", hyphenateFr],
+    ])("hyphenates %s NFD text where its NFC form breaks", (_name, word, hyphenate) => {
+      const nfc = fragments(word, hyphenate);
+      expect(nfc.length).toBeGreaterThan(1);
+      const nfd = fragments(word.normalize("NFD"), hyphenate);
+      // The same breaks, each fragment the source's own (decomposed) text.
+      expect(nfd.map((f) => f.normalize("NFC"))).toEqual(nfc);
+      expect(nfd.join("")).toBe(word.normalize("NFD"));
+    });
+
+    it("hands the hyphenator the NFC lowercase form", () => {
+      const calls: string[] = [];
+      build("Ma\u0308dchenschule", {
+        hyphenate: (w) => {
+          calls.push(w);
+          return [w];
+        },
+      });
+      expect(calls).toEqual(["mädchenschule"]);
+    });
+
+    it("maps breaks onto Vietnamese stacked marks without splitting a base from them", () => {
+      // "nghiêng" + "người" with two stacked marks on several vowels.
+      const word = "nghiêngngười".normalize("NFD");
+      const split = (w: string) => [w.slice(0, 7), w.slice(7)];
+      expect(fragments(word, split)).toEqual(["nghiêng".normalize("NFD"), "người".normalize("NFD")]);
+    });
+
+    it("drops a break that would separate a base letter from a mark NFC keeps apart", () => {
+      // q + U+0303 has no precomposed form, so the NFC text still holds the
+      // mark as its own code unit: a break in front of it has no source
+      // position that keeps the cluster whole.
+      const word = "abcq\u0303defgh";
+      const everyChar = (w: string) => [...w];
+      const out = fragments(word, everyChar);
+      expect(out.join("")).toBe(word);
+      expect(out).toContain("q\u0303");
+      for (const f of out) expect(f.startsWith("\u0303")).toBe(false);
+    });
+
+    it("leaves source text exactly as written in every fragment", () => {
+      const word = "Ünterstützungsbedürftigkeit".normalize("NFD");
+      const out = fragments(word, hyphenateDe);
+      expect(out.length).toBeGreaterThan(1);
+      expect(out.join("")).toBe(word);
+      for (const f of out) expect(f).toBe(f.normalize("NFD"));
     });
   });
 
