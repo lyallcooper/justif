@@ -66,6 +66,9 @@ interface Group {
  * interim layout. */
 interface Entry extends Group {
   controller: Controller | null;
+  /** What `controller` managed when the loader last looked: the baseline a
+   * teardown from outside is detected against. */
+  managed: Set<Element>;
 }
 
 const DEFAULT_SELECTOR = "p, li, dd, blockquote, figcaption";
@@ -216,9 +219,14 @@ async function boot(): Promise<void> {
   // the paragraph keeps its native rendering — which is correct behavior
   // and a terrible debugging experience without this.
   const debug = document.querySelector("script[data-justif-debug]") !== null;
-  const onSkip = debug
-    ? (p: HTMLElement, reason: string): void => console.info("justif: skipped", p, "—", reason)
-    : undefined;
+  /** Paragraphs a controller declined since it last managed them. Declining is
+   * the controller's own answer, not a teardown, so these stay eligible: a
+   * later `rescan()` reconsiders them. */
+  const declined = new WeakSet<Element>();
+  const onSkip = (p: HTMLElement, reason: string): void => {
+    declined.add(p);
+    if (debug) console.info("justif: skipped", p, "—", reason);
+  };
 
   /** One warning per property-and-value pair: a bad rule hits every paragraph
    * it matches, and a thousand identical lines help nobody. Kept across
@@ -229,6 +237,27 @@ async function boot(): Promise<void> {
   const released = new WeakSet<Element>();
 
   let entries: Entry[] = [];
+
+  /**
+   * Record teardowns from outside — `controller.destroy()`, `unjustify()`, a
+   * manual restore — as releases, then take a fresh baseline.
+   *
+   * A paragraph was torn down when its controller managed it at the previous
+   * baseline, manages it no longer, and did not decline it in between. Neither
+   * a paragraph that was declined all along nor a group still waiting for its
+   * patterns (no controller, so an empty baseline) can read as torn down.
+   */
+  const noteReleases = (): void => {
+    for (const entry of entries) {
+      if (entry.controller === null) continue;
+      const now = new Set<Element>(entry.controller.managed);
+      for (const el of entry.managed) {
+        if (!now.has(el) && !declined.has(el)) released.add(el);
+      }
+      for (const el of now) declined.delete(el);
+      entry.managed = now;
+    }
+  };
 
   /**
    * Live updates: `--justif-*` changes reconcile, author-CSS changes rescan.
@@ -338,7 +367,10 @@ async function boot(): Promise<void> {
       // frame the page ever paints. Only languages needing a
       // pattern-module fetch go async.
       const controller = justify(els, { ...options, hyphenate, onSkip });
-      return { entry: { ...group, controller }, settled: Promise.resolve() };
+      return {
+        entry: { ...group, controller, managed: new Set(controller.managed) },
+        settled: Promise.resolve(),
+      };
     }
     // Pattern modules arrive by dynamic import, which nothing — not
     // even a render-blocking script tag — can hold first paint for.
@@ -350,7 +382,7 @@ async function boot(): Promise<void> {
     // instead of removing one, so it is skipped.
     const unpainted = allowInterim && performance.getEntriesByType("paint").length === 0;
     const interim: Controller | null = unpainted ? justify(els, { ...options, onSkip }) : null;
-    const entry: Entry = { ...group, controller: interim };
+    const entry: Entry = { ...group, controller: interim, managed: new Set(interim?.managed) };
     const settled = load().then((loaded) => {
       // Torn down while the patterns were in flight — by ANY route:
       // controller.destroy(), unjustify(), a manual restore. The
@@ -373,6 +405,7 @@ async function boot(): Promise<void> {
       if (loaded === undefined && interim !== null) return;
       interim?.destroy();
       entry.controller = justify(els, { ...entry.options, hyphenate: loaded, onSkip });
+      entry.managed = new Set(entry.controller.managed);
       syncControllers();
     });
     return { entry, settled };
@@ -428,6 +461,8 @@ async function boot(): Promise<void> {
     // Free where nothing changed: rescan() compares before it re-reads. Last, so
     // the paragraphs it re-enhances are built with the configuration just applied.
     for (const entry of entries) entry.controller?.rescan();
+    // The new baseline, taken after the rescan has made its own decisions.
+    noteReleases();
   };
 
   /** One entry per group: settles once the group's FINAL controller
@@ -446,15 +481,9 @@ async function boot(): Promise<void> {
     .then(() => Promise.allSettled(controllers.map((c) => c.ready)))
     .then(resolveBooted);
   reconfigureImpl = (): Promise<void> => {
-    // A paragraph this loader still lists but the controller no longer manages
-    // was torn down from outside. Record that before re-reading, so the
-    // reconciliation below does not re-adopt it.
-    for (const entry of entries) {
-      const managed = new Set<Element>(entry.controller?.managed ?? []);
-      for (const el of entry.els) {
-        if (!managed.has(el)) released.add(el);
-      }
-    }
+    // Record teardowns from outside before re-reading, so the reconciliation
+    // below does not re-adopt them.
+    noteReleases();
     watcher?.cancelPendingReconcile();
     reconcile();
     return Promise.allSettled(controllers.map((c) => c.ready)).then(() => undefined);

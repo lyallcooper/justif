@@ -68,3 +68,91 @@ test("a boot that throws settles booted and reports the error", async ({ page })
   expect(await bootedWithin(page, 2000)).toBe(true);
   expect(errors.some((text) => text.includes("failed to start"))).toBe(true);
 });
+
+const PROSE =
+  "The extraordinarily complicated development of unquestionably international " +
+  "typographical conventions demonstrates considerable responsibility throughout " +
+  "contemporary civilization.";
+
+const DE_PROSE =
+  "Die Silbentrennungsverantwortlichkeiten der Buchdruckerkunstgeschichte " +
+  "demonstrieren außerordentliche Aufmerksamkeitsanforderungen zeitgenössischer " +
+  "Universitätsbibliotheken.";
+
+const COLUMN_STYLE = `<style>
+  p { width: 230px; font: 17px/1.45 Georgia, serif; text-align: justify; }
+</style>`;
+
+test("reconfigure() keeps a declined paragraph eligible and its controller intact", async ({
+  page,
+}) => {
+  await open(
+    page,
+    `${COLUMN_STYLE}
+    <p id="plain">${PROSE}</p>
+    <p id="declined">${PROSE} Press <kbd style="margin: 0 4px">Enter</kbd> now.</p>
+    <script type="module" src="/dist/auto.js"></script>`,
+  );
+  await page.waitForFunction(() => window.justif !== undefined);
+  const result = await page.evaluate(async () => {
+    await window.justif!.booted;
+    const declined = document.getElementById("declined")!;
+    const before = window.justif!.controllers[0]!;
+    const declinedAtBoot = !before.managed.includes(declined);
+    await window.justif!.reconfigure();
+    const after = window.justif!.controllers[0]!;
+    // Make it eligible: no inline margin, and a paragraph-level style change so
+    // the re-read pass retries it.
+    declined.querySelector("kbd")!.style.margin = "0";
+    declined.style.lineHeight = "1.5";
+    // Past the watcher's own 1ms transition, which would otherwise still
+    // report the old line height to an immediate read.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await window.justif!.reconfigure();
+    return {
+      declinedAtBoot,
+      count: window.justif!.controllers.length,
+      sameController: before === after,
+      stillOffered: after.paragraphs.includes(declined),
+      enhancedLater: declined.hasAttribute("data-justif"),
+    };
+  });
+  expect(result.declinedAtBoot).toBe(true);
+  expect(result.count).toBe(1);
+  expect(result.sameController).toBe(true);
+  expect(result.stillOffered).toBe(true);
+  expect(result.enhancedLater).toBe(true);
+});
+
+test("reconfigure() while a pattern module loads does not drop that language", async ({
+  page,
+}) => {
+  await page.route("**/dist/hyphenate/de.js", async (route) => {
+    await new Promise((r) => setTimeout(r, 800));
+    await route.continue();
+  });
+  await open(
+    page,
+    `<html lang="en">${COLUMN_STYLE}
+    <p id="en">${PROSE}</p>
+    <p id="de" lang="de">${DE_PROSE}</p>`,
+  );
+  // Injected after first paint, so the German group commits no interim layout
+  // and has no controller until its patterns land.
+  await page.waitForFunction(() => performance.getEntriesByType("paint").length > 0);
+  const languages = await page.evaluate(async () => {
+    const script = document.createElement("script");
+    script.type = "module";
+    script.src = "/dist/auto.js";
+    const loaded = new Promise((resolve) => script.addEventListener("load", resolve));
+    document.head.append(script);
+    await loaded;
+    await window.justif!.reconfigure();
+    await window.justif!.booted;
+    return window.justif!.controllers
+      .map((c) => c.managed.map((p) => p.closest("[lang]")!.getAttribute("lang")))
+      .sort();
+  });
+  expect(languages).toEqual([["de"], ["en"]]);
+  await expect(page.locator("#de .justif-hyphen")).not.toHaveCount(0);
+});
