@@ -98,6 +98,55 @@ export function jointAfterLine(para: ParagraphItems, line: Line): LineJoint {
   return WBR_JOINT; // zero-width flagged penalty (dash break)
 }
 
+/**
+ * Whether a line beside a float may correct its fit with letter-spacing as
+ * well as word spacing: only where its boxes carry letterfit tracking flex,
+ * and never in an RTL paragraph, which tracking leaves alone because
+ * letterspacing a cursive script is wrong (see the `tracking` option).
+ */
+function allowsLetterCorrection(scan: ParagraphScan, para: ParagraphItems, line: Line): boolean {
+  if (scan.direction === "rtl") return false;
+  for (let i = line.start; i < line.end; i++) {
+    const item = para.items[i]!;
+    if (item.type === ItemType.Box && (item.trackStretch > 0 || item.trackShrink > 0)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * The item index of the collapsible space that hangs with the fixed
+ * separators ending `line`, or -1 when there is none. It is the glue just
+ * before that trailing run of other-space boxes, and only when the box the
+ * line breaks after carries hang flex: then the space hangs with the run
+ * and renders at its authored width in a segment of its own.
+ */
+export function trailingHangGlue(para: ParagraphItems, line: Line): number {
+  const lineEndBox = breakEndBox(para, line.end);
+  if (
+    lineEndBox === undefined ||
+    !(lineEndBox.hangStretch > 0 || lineEndBox.hangShrink > 0)
+  ) {
+    return -1;
+  }
+  let i = line.end - 1;
+  let candidate = para.items[i];
+  while (
+    i >= line.start &&
+    candidate?.type === ItemType.Box &&
+    candidate.otherSpace === true
+  ) {
+    i--;
+    candidate = para.items[i];
+  }
+  return i >= line.start &&
+    candidate?.type === ItemType.Glue &&
+    candidate.fixedSpaceInitial === true
+    ? i
+    : -1;
+}
+
 export function buildRenderSegments(
   scan: ParagraphScan,
   runsMetrics: readonly RunMetrics[],
@@ -148,12 +197,7 @@ export function buildRenderSegments(
   for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
     const line = lines[lineIndex]!;
     const besideFloat = lineOffset + lineIndex < (scan.floatIntrusion?.lines ?? 0);
-    const letterCorrectionAllowed =
-      scan.direction !== "rtl" &&
-      para.items.slice(line.start, line.end).some(
-        (item) =>
-          item.type === ItemType.Box && (item.trackStretch > 0 || item.trackShrink > 0),
-      );
+    const letterCorrectionAllowed = allowsLetterCorrection(scan, para, line);
     /** Where this line's own segments start, for line-wide adjustments. */
     const lineFirstSegment = segments.length;
     /** A closing line set to its natural length (see BuiltLine.raggedEnding). */
@@ -370,30 +414,7 @@ export function buildRenderSegments(
     /** See BuiltLine.fixedSegmentWidth. */
     const fixedSegmentWidth = new Map<number, number>();
 
-    let trailingHangGlue = -1;
-    const lineEndBox = breakEndBox(para, line.end);
-    if (
-      lineEndBox !== undefined &&
-      (lineEndBox.hangStretch > 0 || lineEndBox.hangShrink > 0)
-    ) {
-      let i = line.end - 1;
-      let candidate = para.items[i];
-      while (
-        i >= line.start &&
-        candidate?.type === ItemType.Box &&
-        candidate.otherSpace === true
-      ) {
-        i--;
-        candidate = para.items[i];
-      }
-      if (
-        i >= line.start &&
-        candidate?.type === ItemType.Glue &&
-        candidate.fixedSpaceInitial === true
-      ) {
-        trailingHangGlue = i;
-      }
-    }
+    const hangGlue = trailingHangGlue(para, line);
 
     for (let i = line.start; i < line.end; i++) {
       const it = para.items[i]!;
@@ -513,7 +534,7 @@ export function buildRenderSegments(
         }
       } else if (it.type === ItemType.Glue) {
         fixedBoundary = undefined;
-        if (i === trailingHangGlue) {
+        if (i === hangGlue) {
           // A collapsible space immediately before the trailing fixed run
           // shares that run's hang when this boundary is selected.
           // Render it at its authored width in a correction-proof segment;
