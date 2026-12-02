@@ -25,7 +25,7 @@ import {
   reprobeBaselines,
 } from "./dom/font-probes.js";
 import { createWidthObserver, type WidthObserver } from "./dom/observe.js";
-import { restoreParagraph, states } from "./dom/paragraph-state.js";
+import { restoreParagraph, states, suppressAutosizingForScan } from "./dom/paragraph-state.js";
 import {
   contentWidthOf,
   IMAGE_STILL_LOADING,
@@ -33,7 +33,7 @@ import {
   readParagraph,
   refreshAtomicWidths,
 } from "./dom/read.js";
-import { styleKeyNow, suppressAutosizingForScan } from "./dom/reread.js";
+import { styleKeyNow } from "./dom/reread.js";
 import { clearComposedProtrusionCache } from "./dom/protrusion-tables.js";
 import { watchSelection } from "./dom/write.js";
 import {

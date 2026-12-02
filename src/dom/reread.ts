@@ -27,7 +27,6 @@ import {
   type ParaState,
   releaseAuthorStyle,
   restoreManagedOutput,
-  restoreStyleAttribute,
   states,
 } from "./paragraph-state.js";
 import {
@@ -36,7 +35,6 @@ import {
   type ParagraphScan,
   refreshAtomicWidths,
 } from "./read.js";
-import { disableTextAutosizing, TEXT_AUTOSIZING_DECLARATIONS } from "./write.js";
 
 /**
  * The paragraph's styling as it computes right now.
@@ -83,75 +81,6 @@ export function suppressTransitions(targets: readonly HTMLElement[]): () => void
       if (unclassed.has(p) && p.classList.length === 0 && p.getAttribute("class") === "") {
         p.removeAttribute("class");
       }
-    }
-  };
-}
-
-/**
- * Temporarily suppress text autosizing on every source run before the scan,
- * returning the undo. WebKit exposes an already-active autosizing multiplier
- * through computed font sizes; applying the permanent opt-out only when output
- * was written would therefore measure boosted text and render it unboosted. Do
- * all writes up front so the first computed-style read pays one batched style
- * recalculation, then restore every style attribute before measurement or user
- * code can observe the temporary declarations.
- *
- * Descendants are written too, not just the paragraph: `text-size-adjust`
- * inherits, but a descendant's own declaration (an author rule on `em`, say)
- * outranks an inherited value, and the scan reads every run's computed size.
- *
- * The undo puts the author's two declarations back through the CSSOM first and
- * only then the attribute's original text (`restoreStyleAttribute`): under a
- * Content-Security-Policy that forbids inline styles, a restored attribute
- * would not apply, and the opt-out would stay on every scanned element.
- */
-export function suppressAutosizingForScan(paragraphs: readonly HTMLElement[]): () => void {
-  const saved: Array<{
-    el: HTMLElement;
-    style: string | null;
-    /** The element's own inline values for each autosizing declaration, read
-     * before either is written: the two are one property where both parse. */
-    author: ReadonlyArray<readonly [value: string, priority: string]> | null;
-  }> = [];
-  const seen = new WeakSet<HTMLElement>();
-  const disable = (el: HTMLElement): void => {
-    if (seen.has(el)) return;
-    seen.add(el);
-    const style = el.getAttribute("style");
-    saved.push({
-      el,
-      style,
-      // No attribute, no inline declarations to put back.
-      author:
-        style === null
-          ? null
-          : TEXT_AUTOSIZING_DECLARATIONS.map(([property]) => [
-              el.style.getPropertyValue(property),
-              el.style.getPropertyPriority(property),
-            ]),
-    });
-    disableTextAutosizing(el);
-  };
-  for (const p of paragraphs) {
-    // Held by a controller already, so the scan will not read it.
-    if (states.has(p)) continue;
-    disable(p);
-    for (const el of p.querySelectorAll("*")) {
-      if (el instanceof HTMLElement) disable(el);
-    }
-  }
-  return () => {
-    for (const { el, style, author } of saved) {
-      // Without an attribute to go back to, removing it takes every
-      // declaration with it, under any policy.
-      if (author !== null) {
-        for (const [index, [property]] of TEXT_AUTOSIZING_DECLARATIONS.entries()) {
-          const [value, priority] = author[index]!;
-          if (value === "") el.style.removeProperty(property);
-          else el.style.setProperty(property, value, priority);
-        }
-      }
-      restoreStyleAttribute(el, style);
     }
   };
 }

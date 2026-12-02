@@ -27,6 +27,7 @@ import {
   type GeneratedText,
 } from "./generated-content.js";
 import type { AtomicBox } from "./read.js";
+import { disableTextAutosizing } from "./paragraph-state.js";
 
 export interface RenderSegment {
   text: string;
@@ -429,31 +430,6 @@ const SHEET_TEXT =
   '.justif-generated-weld-start::before{content:"\u2060" / ""}' +
   '.justif-generated-weld-end::after{content:"\u2060" / ""}' +
   '.justif-generated-outer-weld::before{content:"\u2060" / ""}}';
-
-/**
- * The text-autosizing opt-out, as data. Both spellings are the same property
- * where each is recognized, so a caller that records what it writes over has
- * to read the author's values for both BEFORE writing either (see
- * maskAuthorStyles).
- */
-export const TEXT_AUTOSIZING_DECLARATIONS = [
-  ["-webkit-text-size-adjust", "100%"],
-  ["text-size-adjust", "100%"],
-] as const;
-
-/**
- * Pin rendered text to the CSS font size. iOS Safari's automatic text
- * autosizing is a post-CSS multiplier that can change after measurement and
- * can differ between the nowrap fragments that make up adjacent lines.
- * Inline !important is intentional: these metrics are as load-bearing as the
- * emitted px spacing, and neither a more-specific host rule nor a declaration
- * on an intervening cloned element may change them after measurement.
- */
-export function disableTextAutosizing(el: HTMLElement): void {
-  for (const [property, value] of TEXT_AUTOSIZING_DECLARATIONS) {
-    el.style.setProperty(property, value, "important");
-  }
-}
 
 /**
  * The sheet installed at each root (document or shadow root): the adopted
