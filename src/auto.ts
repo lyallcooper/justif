@@ -137,7 +137,63 @@ const booted = new Promise<void>((resolve) => {
  * a no-op rather than a wait on a boot that may never be asked for. */
 let reconfigureImpl: (() => Promise<void>) | null = null;
 
-function boot(): Promise<void> {
+const STYLESHEET_LINK = 'link[rel~="stylesheet" i][href]:not([rel~="alternate" i])';
+
+function applicableStylesheet(link: HTMLLinkElement): boolean {
+  if (!link.isConnected || link.disabled || !link.getAttribute("href")?.trim()) return false;
+  // An unsupported MIME type hint can leave a link with no load or error event.
+  const type = link.type.split(";", 1)[0]!.trim().toLowerCase();
+  return (!type || type === "text/css") && (!link.media || matchMedia(link.media).matches);
+}
+
+/** A module can execute before a linked stylesheet later in the document applies. */
+function pendingStylesheets(): Promise<void> | undefined {
+  if (document.readyState === "complete") return;
+  // A link can already have a .sheet while its @imports are still loading.
+  // Use the document's list of sheets, which also works for cross-origin CSS.
+  const loaded = new Set([...document.styleSheets].map((sheet) => sheet.ownerNode));
+  const pending = new Set(
+    [...document.querySelectorAll(STYLESHEET_LINK)].filter(
+      (link): link is HTMLLinkElement =>
+        link instanceof HTMLLinkElement && !loaded.has(link) && applicableStylesheet(link),
+    ),
+  );
+  if (pending.size === 0) return;
+  return new Promise<void>((resolve) => {
+    const finish = (): void => {
+      changes.disconnect();
+      document.removeEventListener("load", onSheet, true);
+      document.removeEventListener("error", onSheet, true);
+      window.removeEventListener("load", finish);
+      resolve();
+    };
+    const onSheet = (event: Event): void => {
+      if (event.target instanceof HTMLLinkElement && pending.delete(event.target) && !pending.size) {
+        finish();
+      }
+    };
+    // A removed or disabled link may never finish. Watch only during startup.
+    const changes = new MutationObserver(() => {
+      for (const link of pending) {
+        if (!link.matches(STYLESHEET_LINK) || !applicableStylesheet(link)) pending.delete(link);
+      }
+      if (!pending.size) finish();
+    });
+    changes.observe(document, {
+      subtree: true,
+      childList: true,
+      attributeFilter: ["disabled", "href", "media", "rel", "type"],
+    });
+    document.addEventListener("load", onSheet, true);
+    document.addEventListener("error", onSheet, true);
+    // A link that failed before we subscribed may have no sheet and no further event.
+    window.addEventListener("load", finish);
+  });
+}
+
+async function boot(): Promise<void> {
+  const styles = pendingStylesheets();
+  if (styles) await styles;
   // document.currentScript is null inside module scripts, so configuration
   // is looked up by attribute on whichever script tag carries it.
   const selector =
@@ -415,10 +471,10 @@ window.justif = {
 /**
  * WHEN the page is read, and the one reason to change it.
  *
- * By DEFAULT: now, synchronously, while this module executes. A module script
- * runs after parsing, when `readyState` is already "interactive", so this is
- * before DOMContentLoaded — and, with `blocking="render"` on the tag, inside
- * the window where the browser has not painted yet. That is what makes the
+ * When the initial styles are ready, the default boot reads the page
+ * synchronously while this module executes. A deferred module runs after
+ * parsing and before DOMContentLoaded. With `blocking="render"` on the tag,
+ * the browser has not painted yet. That is what makes the
  * first painted frame the final one (test-e2e/noshift.spec.ts), and it is worth
  * defending: measured, the enhancement lands ~5ms before first contentful paint
  * on a fast load and on a throttled one alike.

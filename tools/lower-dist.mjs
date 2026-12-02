@@ -106,6 +106,9 @@ const minifiedAuto = await esbuildTransform(autoSource, {
   target: VERIFY_TARGET,
   format: "esm",
   loader: "js",
+  // Browsers decode module scripts as UTF-8. Keep their punctuation and CJK
+  // characters literal so each one doesn't need a six-byte Unicode escape.
+  charset: "utf8",
   minify: true,
 });
 

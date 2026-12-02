@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Fixed the drop-in script missing paragraphs in Safari when their stylesheet
+  loaded after the script.
+
 ## 0.9.2 (2026-09-30)
 
 - Fixed lines dropping below a leading float when inline `::before` or

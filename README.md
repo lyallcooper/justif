@@ -192,7 +192,8 @@ The script exposes a `window.justif` object containing `justify`, `unjustify`,
 `window.justif`. It is provided for integrations that need to inspect, control,
 or safely tear down the drop-in script. Before assuming `controllers` is
 complete, await `window.justif.booted`: controllers for on-demand languages may
-be added later.
+be added later. If a stylesheet failed before Justif started, `booted` may
+wait until the window's `load` event.
 
 There is one controller per language and configuration, so a `--justif-*` change
 can add or remove entries; the array is updated in place. `booted` covers only
@@ -206,6 +207,9 @@ for (const controller of window.justif.controllers) {
   controller.destroy();
 }
 ```
+
+If a dynamically added stylesheet or a late `@import` in an inline `<style>`
+makes more paragraphs eligible after the scan, call `window.justif.reconfigure()`.
 
 #### Playing nicely with other scripts
 
