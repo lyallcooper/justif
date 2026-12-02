@@ -390,7 +390,9 @@
   #flicker-hint {
     position: absolute;
     left: 50%;
-    bottom: calc(100% + 1.5rem);
+    /* --hint-shift is set by JS when a short viewport would otherwise push
+       the toast above its top edge. */
+    bottom: calc(100% + 1.5rem - var(--hint-shift, 0px));
     z-index: 1;
     width: max-content;
     max-width: calc(100vw - 2rem);
@@ -417,6 +419,17 @@
     opacity: 1;
     transform: translate(-50%, 0);
     transition-delay: 0s;
+  }
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
   }
   #flicker-hint .touch-action { display: none; }
   @media (pointer: coarse) {
@@ -528,7 +541,8 @@
   .compare-controls #reset {
     justify-self: end;
   }
-  .controls label {
+  .controls label,
+  .controls .info-control {
     display: inline-flex;
     gap: 0.4rem;
     align-items: center;
@@ -561,13 +575,18 @@
     /* Optical centering: 'i' has no descender, so the line box's descent
        space pushes the ink high in the circle; nudge it back down. */
     padding-top: 0.14em;
-    /* Filled dot: stays legible inside the dimmed disabled label (a child
-       cannot exceed its parent's opacity, so contrast does the work). */
     color: var(--paper);
     background: var(--ink);
     border: none;
     border-radius: 50%;
     cursor: pointer;
+    position: relative;
+  }
+  /* A 24px hit area around the small dot, without changing its size. */
+  .controls .info::after {
+    content: "";
+    position: absolute;
+    inset: min(0px, (100% - 24px) / 2);
   }
   [popover] {
     margin: 0; /* positioned by JS next to its (i) */
@@ -1125,7 +1144,8 @@
     font-weight: 500;
     border-bottom: 1px solid var(--ink);
   }
-  #metrics tbody tr:last-child td { border-bottom: 1px solid var(--ink); }
+  #metrics tbody th { font-weight: inherit; }
+  #metrics tbody tr:last-child > * { border-bottom: 1px solid var(--ink); }
   #metrics td.better { font-weight: 700; }
 
   /* ── Bottom dock: controls & metrics, collapsed by default ─── */
@@ -1198,6 +1218,21 @@
      height is measured by JS and reserved below the sample so the final
      lines can still be scrolled above the drawer. */
   body.dock-open { --dock-space: calc(var(--dock-height, 0px) + 1rem); }
+
+  /* Forced colours drop author backgrounds, which would leave the pressed
+     toggle indistinguishable and the uneven-space highlights invisible. */
+  @media (forced-colors: active) {
+    .view-toggle button[aria-pressed="true"],
+    .controls .theme-toggle button[aria-pressed="true"] {
+      forced-color-adjust: none;
+      background: Highlight;
+      color: HighlightText;
+    }
+    .gapmark::after {
+      forced-color-adjust: none;
+      background: CanvasText;
+    }
+  }
 </style>
 </head>
 <body>
@@ -1207,6 +1242,7 @@
   <p class="gh-link"><a href="https://github.com/lyallcooper/justif">learn more on github</a></p>
 </header>
 
+<main>
 <noscript>
   <p class="noscript-message" role="alert">
     Hello! This is a demo page for a JavaScript library, so it necessarily
@@ -1227,22 +1263,25 @@
 </div>
 
 <p class="ornament" aria-hidden="true">❧</p>
+</main>
 
-<div id="dock">
-<span id="flicker-hint" role="status" aria-hidden="true"><span class="pointer-action">Click</span><span class="touch-action">Tap</span> &amp; hold anywhere to reveal the browser rendering</span>
+<aside id="dock" aria-labelledby="dock-toggle">
+<!-- The toast is visual only; #flicker-status announces the same message. -->
+<span id="flicker-hint" aria-hidden="true"><span class="pointer-action">Click</span><span class="touch-action">Tap</span> &amp; hold anywhere to reveal the browser rendering</span>
+<span id="flicker-status" class="visually-hidden" role="status"></span>
 <div id="dock-bar">
   <div class="view-toggle" role="group" aria-label="Comparison view">
     <button id="view-side" type="button" aria-pressed="true">side-by-side</button>
     <button id="view-flicker" type="button" aria-pressed="false"
       aria-label="Flicker view. Hold to reveal the browser rendering">flicker</button>
   </div>
-  <button id="dock-toggle" type="button" aria-expanded="false">controls &amp; metrics ▴</button>
+  <button id="dock-toggle" type="button" aria-expanded="false" aria-controls="dock-body">controls &amp; metrics <span id="dock-arrow" aria-hidden="true">▴</span></button>
 </div>
 <div id="dock-body" hidden>
 
 <div class="controls">
-  <b>text</b>
-  <div class="control-items text-controls">
+  <b id="group-text">text</b>
+  <div class="control-items text-controls" role="group" aria-labelledby="group-text">
     <label class="select-control">
       <span class="control-name">sample</span>
       <select id="sample">
@@ -1263,7 +1302,7 @@
         </optgroup>
         <optgroup label="Other scripts">
           <option value="rtl">Hebrew &amp; Arabic (RTL)</option>
-          <option value="soseki">吾輩は猫である (Japanese)</option>
+          <option value="soseki" lang="ja">吾輩は猫である (Japanese)</option>
         </optgroup>
       </select>
     </label>
@@ -1300,9 +1339,10 @@
       </select>
     </label>
     <label class="measure-control">
-      <span class="control-name">width</span>
+      <span class="control-name" id="measure-name">width</span>
       <span class="measure-row">
-        <input id="measure" type="range" min="10" max="36" step="0.5" value="26" />
+        <input id="measure" type="range" min="10" max="36" step="0.5" value="26"
+          aria-labelledby="measure-name" />
         <span id="measure-out"></span>
         <button id="width-info" class="info" type="button" popovertarget="width-note"
           aria-label="Why is the width limited?" hidden>i</button>
@@ -1310,20 +1350,23 @@
     </label>
     <div id="width-note" popover></div>
   </div>
-  <b>features</b>
-  <div class="control-items feature-controls">
+  <b id="group-features">features</b>
+  <div class="control-items feature-controls" role="group" aria-labelledby="group-features">
     <label><input id="hyphenate" type="checkbox" checked /> hyphenation</label>
     <label><input id="protrusion" type="checkbox" checked /> optical protrusion</label>
-    <label><input id="expansion" type="checkbox" checked /> expansion
+    <span class="info-control">
+      <label><input id="expansion" type="checkbox" checked /> expansion</label>
       <button id="expansion-info" class="info" type="button" popovertarget="expansion-note"
-        aria-label="Why is expansion disabled?" hidden>i</button></label>
+        aria-label="Why is expansion disabled?" hidden>i</button>
+    </span>
     <div id="expansion-note" popover></div>
     <label><input id="tracking" type="checkbox" checked /> tracking</label>
     <label><input id="lastlinefit" type="checkbox" /> match last-line spacing</label>
     <label class="measure-control">
-      <span class="control-name">min. last-line width</span>
+      <span class="control-name" id="lastline-name">min. last-line width</span>
       <span class="measure-row">
-        <input id="lastline" type="range" min="0" max="1" step="0.01" value="0.33" />
+        <input id="lastline" type="range" min="0" max="1" step="0.01" value="0.33"
+          aria-labelledby="lastline-name" />
         <span id="lastline-out"></span>
       </span>
     </label>
@@ -1335,8 +1378,8 @@
         <option value="all-line-edges">all line edges</option>
       </select></label>
   </div>
-  <b>compare</b>
-  <div class="control-items compare-controls">
+  <b id="group-compare">compare</b>
+  <div class="control-items compare-controls" role="group" aria-labelledby="group-compare">
     <label><input id="pretty" type="checkbox" /> text-wrap: pretty</label>
     <label><input id="blur" type="checkbox" /> <span>blur (squint test)</span></label>
     <label><input id="rulers" type="checkbox" /> margin rulers</label>
@@ -1344,8 +1387,8 @@
       <span>uneven spaces</span></label>
     <button id="reset" type="button">reset</button>
   </div>
-  <b>display</b>
-  <div class="control-items display-controls">
+  <b id="group-display">display</b>
+  <div class="control-items display-controls" role="group" aria-labelledby="group-display">
     <span class="theme-control">
       <span>appearance</span>
       <span class="theme-toggle" role="group" aria-label="Appearance">
@@ -1358,22 +1401,22 @@
 </div>
 
 <div id="metrics" hidden>
-  <table>
+  <table aria-labelledby="metrics-lines">
     <thead>
-      <tr><th>lines</th><th>browser</th><th>justif</th></tr>
+      <tr><th id="metrics-lines">lines</th><th>browser</th><th>justif</th></tr>
     </thead>
     <tbody></tbody>
   </table>
-  <table>
+  <table aria-labelledby="metrics-spacing">
     <thead>
-      <tr><th>spacing</th><th>browser</th><th>justif</th></tr>
+      <tr><th id="metrics-spacing">spacing</th><th>browser</th><th>justif</th></tr>
     </thead>
     <tbody></tbody>
   </table>
 </div>
 
 </div>
-</div>
+</aside>
 
 <script type="module">
   import { justify } from "../dist/index.js";
@@ -1904,7 +1947,7 @@ await controller.ready;</code></pre>
       <p>“Perhaps it doesn’t understand English,” thought Alice; “I daresay
       it’s a French mouse, come over with William the Conqueror.” (For, with
       all her knowledge of history, Alice had no very clear notion how long
-      ago anything had happened.) So she began again: “Où est ma chatte?”
+      ago anything had happened.) So she began again: “<span lang="fr">Où est ma chatte?</span>”
       which was the first sentence in her French lesson-book. The Mouse gave
       a sudden leap out of the water, and seemed to quiver all over with
       fright. “Oh, I beg your pardon!” cried Alice hastily, afraid that she
@@ -2239,7 +2282,7 @@ await controller.ready;</code></pre>
       <p>“Perhaps it doesn’t understand English,” thought Alice; “I daresay
       it’s a French mouse, come over with William the Conqueror.” (For, with
       all her knowledge of history, Alice had no very clear notion how long
-      ago anything had happened.) So she began again: “Où est ma chatte?”
+      ago anything had happened.) So she began again: “<span lang="fr">Où est ma chatte?</span>”
       which was the first sentence in her French lesson-book. The Mouse gave
       a sudden leap out of the water, and seemed to quiver all over with
       fright. “Oh, I beg your pardon!” cried Alice hastily, afraid that she
@@ -3720,8 +3763,11 @@ await controller.ready;</code></pre>
           [aClass, bClass] = aDistance < bDistance ? ["better", "worse"] : ["worse", "better"];
         }
       }
-      tr.innerHTML =
-        `<td>${label}</td><td class="${aClass}">${a}</td><td class="${bClass}">${b}</td>`;
+      // Bold marks the better value visually; the hidden word says it to
+      // screen readers.
+      const cell = (value, cls) =>
+        `<td class="${cls}">${value}${cls === "better" ? '<span class="visually-hidden"> (better)</span>' : ""}</td>`;
+      tr.innerHTML = `<th scope="row">${label}</th>${cell(a, aClass)}${cell(b, bClass)}`;
       return tr;
     };
     const [lineBody, spacingBody] = document.querySelectorAll("#metrics tbody");
@@ -3939,6 +3985,7 @@ await controller.ready;</code></pre>
       article.classList.toggle("narrow-float-cards", measure < 16);
     }
     $("measure-out").textContent = $("measure").value + "em";
+    $("measure").setAttribute("aria-valuetext", $("measure").value + " em");
     applyDropCapScale();
   }
 
@@ -4083,6 +4130,7 @@ await controller.ready;</code></pre>
   function syncLastLineOut() {
     const v = Number($("lastline").value);
     $("lastline-out").textContent = v > 0 ? String(v) : "off";
+    $("lastline").setAttribute("aria-valuetext", v > 0 ? String(v) : "off");
   }
   // The text re-justifies LIVE while the slider drags. Applies are
   // serialized: one in flight at a time, drag events during it just mark
@@ -4176,16 +4224,34 @@ await controller.ready;</code></pre>
   }
   let flickerHintShown = false;
   let flickerHintTimer = 0;
+  const FLICKER_HINT_EDGE = 8; // px kept between the toast and the viewport top
   function hideFlickerHint() {
     clearTimeout(flickerHintTimer);
     $("flicker-hint").removeAttribute("data-visible");
-    $("flicker-hint").setAttribute("aria-hidden", "true");
+    $("flicker-status").textContent = "";
+  }
+  // The toast sits above the dock; on a short viewport with the drawer open
+  // that would be off screen, so lower it just enough to stay visible.
+  function placeFlickerHint() {
+    const hint = $("flicker-hint");
+    hint.style.removeProperty("--hint-shift");
+    const top = $("dock").getBoundingClientRect().top + hint.offsetTop;
+    if (top < FLICKER_HINT_EDGE) {
+      hint.style.setProperty("--hint-shift", FLICKER_HINT_EDGE - top + "px");
+    }
   }
   function showFlickerHintOnce() {
     if (flickerHintShown) return;
     flickerHintShown = true;
-    $("flicker-hint").setAttribute("data-visible", "");
-    $("flicker-hint").setAttribute("aria-hidden", "false");
+    const hint = $("flicker-hint");
+    placeFlickerHint();
+    hint.setAttribute("data-visible", "");
+    // Announce only the wording that is shown for this input type.
+    const hidden = matchMedia("(pointer: coarse)").matches ? "pointer-action" : "touch-action";
+    $("flicker-status").textContent = [...hint.childNodes]
+      .filter((node) => !node.classList?.contains(hidden))
+      .map((node) => node.textContent)
+      .join("");
     flickerHintTimer = window.setTimeout(hideFlickerHint, 5000);
   }
   function setView(v) {
@@ -4460,7 +4526,7 @@ await controller.ready;</code></pre>
   {
     const mk = (label) => {
       const tr = document.createElement("tr");
-      tr.innerHTML = `<td>${label}</td><td>–</td><td>–</td>`;
+      tr.innerHTML = `<th scope="row">${label}</th><td>–</td><td>–</td>`;
       return tr;
     };
     const [lineBody, spacingBody] = document.querySelectorAll("#metrics tbody");
@@ -4474,14 +4540,15 @@ await controller.ready;</code></pre>
   // end of the sample text.
   const dock = $("dock");
   function syncDockSpace() {
+    // Keyboard focus scrolled into view must land above the fixed dock.
+    const height = dock.getBoundingClientRect().height;
+    document.documentElement.style.scrollPaddingBottom = `${height}px`;
+    if ($("flicker-hint").hasAttribute("data-visible")) placeFlickerHint();
     if ($("dock-body").hidden) {
       document.body.style.removeProperty("--dock-height");
       return;
     }
-    document.body.style.setProperty(
-      "--dock-height",
-      `${dock.getBoundingClientRect().height}px`,
-    );
+    document.body.style.setProperty("--dock-height", `${height}px`);
   }
   new ResizeObserver(syncDockSpace).observe(dock);
 
@@ -4500,7 +4567,7 @@ await controller.ready;</code></pre>
       syncDockSpace();
     }
     $("dock-toggle").setAttribute("aria-expanded", String(expanded));
-    $("dock-toggle").textContent = `controls & metrics ${expanded ? "▾" : "▴"}`;
+    $("dock-arrow").textContent = expanded ? "▾" : "▴";
     // Analysis is skipped while the dock is closed — refresh on reveal.
     if (expanded) scheduleUpdate();
   });

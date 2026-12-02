@@ -632,8 +632,8 @@ test("metrics read the drop cap as neither a word space nor a line", async ({ pa
   await page.check("#deviation");
 
   const rows = page.locator("#metrics table").nth(1).locator("tbody tr");
-  const loosest = rows.nth(3).locator("td").nth(2);
-  await expect(rows.nth(3).locator("td").nth(0)).toHaveText("loosest space");
+  const loosest = rows.nth(3).locator("td").nth(1);
+  await expect(rows.nth(3).locator("th")).toHaveText("loosest space");
   // The float is 0.8em of a 6.75em initial wide — the better part of the
   // measure. Counted as a space it dwarfs every real one (it reported around
   // +2300%, in both columns at once), so any plausible word space is proof
@@ -687,9 +687,9 @@ test("metrics read the drop cap as neither a word space nor a line", async ({ pa
       .querySelector("tbody tr")!.querySelectorAll("td");
     return {
       native: { measured: bodyLines(document.getElementById("native")!),
-        reported: Number(reported[1]!.textContent) },
+        reported: parseFloat(reported[0]!.textContent ?? "") },
       enhanced: { measured: bodyLines(document.getElementById("enhanced")!),
-        reported: Number(reported[2]!.textContent) },
+        reported: parseFloat(reported[1]!.textContent ?? "") },
     };
   });
   expect(counts.native.reported).toBe(counts.native.measured);
@@ -702,8 +702,8 @@ test("metrics leave equally natural spacing unranked", async ({ page }) => {
   await page.selectOption("#sample", "soseki");
 
   const meanRow = page.locator("#metrics table").nth(1).locator("tbody tr").first();
-  const browserMean = meanRow.locator("td").nth(1);
-  const justifMean = meanRow.locator("td").nth(2);
+  const browserMean = meanRow.locator("td").nth(0);
+  const justifMean = meanRow.locator("td").nth(1);
   await expect(browserMean).toHaveText("100%", { timeout: 15_000 });
   await expect(justifMean).toHaveText("100%");
   await expect(browserMean).not.toHaveClass(/better|worse/);
@@ -1374,4 +1374,184 @@ test("width limits follow the browser's font size", async ({ page }) => {
   await page.setViewportSize({ width: 480, height: 800 });
   await freshVisit(page);
   await expect(page.locator("body")).toHaveClass(/flicker-mode/);
+});
+
+test("landmarks, groups and controls have clean accessible names", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await freshVisit(page);
+
+  await expect(page.getByRole("main")).toHaveCount(1);
+  await expect(page.getByRole("main").locator("#enhanced")).toHaveCount(1);
+  const toggle = page.locator("#dock-toggle");
+  await expect(toggle).toHaveAccessibleName("controls & metrics");
+  await expect(toggle).toHaveAttribute("aria-controls", "dock-body");
+  await expect(page.getByRole("complementary", { name: "controls & metrics" }))
+    .toHaveCount(1);
+
+  await toggle.click();
+  await expect(toggle).toHaveAccessibleName("controls & metrics");
+  for (const name of ["text", "features", "compare", "display"]) {
+    await expect(page.getByRole("group", { name, exact: true })).toHaveCount(1);
+  }
+  await expect(page.getByRole("group", { name: "features" }).locator("#expansion"))
+    .toHaveCount(1);
+
+  const width = page.getByRole("slider", { name: "width", exact: true });
+  await width.fill("13");
+  await expect(width).toHaveAttribute("aria-valuetext", "13 em");
+  const lastLine = page.getByRole("slider", { name: "min. last-line width", exact: true });
+  await expect(lastLine).toHaveAttribute("aria-valuetext", "0.33");
+  await lastLine.fill("0");
+  await expect(lastLine).toHaveAttribute("aria-valuetext", "off");
+
+  const spacing = page.getByRole("table", { name: "spacing" });
+  await expect(page.getByRole("table", { name: "lines" })).toHaveCount(1);
+  await expect(spacing.getByRole("rowheader", { name: "loosest space" })).toHaveCount(1);
+  // Bold alone marks the better value; each one also says so in words.
+  await expect.poll(() => page.locator("#metrics td.better").count(), { timeout: 15_000 })
+    .toBeGreaterThan(0);
+  const unspoken = await page.locator("#metrics td.better").evaluateAll((cells) =>
+    cells.filter((cell) => !/\(better\)$/.test(cell.textContent ?? "")).length);
+  expect(unspoken).toBe(0);
+
+  await expect(page.locator('#sample option[value="soseki"]')).toHaveAttribute("lang", "ja");
+  await page.selectOption("#sample", "aliceExcerpt");
+  await expect(page.locator('#enhanced [lang="fr"]')).toHaveText("Où est ma chatte?");
+});
+
+test("an unavailable expansion keeps its info button at full strength", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await freshVisit(page);
+  await page.click("#dock-toggle");
+  await page.selectOption("#font", "'Courier Prime'");
+  await expect(page.locator("#expansion")).toBeDisabled();
+  const info = page.locator("#expansion-info");
+  await expect(info).toBeVisible();
+
+  const opacity = await info.evaluate((el) => {
+    let product = 1;
+    for (let node: Element | null = el; node; node = node.parentElement) {
+      product *= Number(getComputedStyle(node).opacity);
+    }
+    return product;
+  });
+  expect(opacity).toBe(1);
+  // The button is not part of the checkbox's label, so clicking it never
+  // reaches the checkbox.
+  expect(await info.evaluate((el) => el.closest("label"))).toBeNull();
+});
+
+test("info buttons offer a 24px target", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await freshVisit(page);
+  await page.click("#dock-toggle");
+  await page.selectOption("#font", "'Courier Prime'");
+  for (const id of ["width-info", "expansion-info"]) {
+    if (id === "width-info") {
+      // The width note appears once the slider reaches its limit.
+      await page.setViewportSize({ width: 390, height: 800 });
+    }
+    const button = page.locator("#" + id);
+    await expect(button).toBeVisible();
+    const missed = await button.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const cx = r.left + r.width / 2;
+      const cy = r.top + r.height / 2;
+      return [[-11.5, 0], [11.5, 0], [0, -11.5], [0, 11.5]].filter(([dx, dy]) =>
+        document.elementFromPoint(cx + dx!, cy + dy!) !== el).length;
+    });
+    expect(missed, id).toBe(0);
+  }
+});
+
+test("forced colours keep pressed toggles and uneven spaces visible", async ({ page }) => {
+  await page.emulateMedia({ forcedColors: "active" });
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await freshVisit(page);
+  test.skip(
+    !(await page.evaluate(() => matchMedia("(forced-colors: active)").matches)),
+    "this engine cannot emulate forced colours",
+  );
+  await page.click("#dock-toggle");
+  await page.check("#deviation");
+  await expect(page.locator("#enhanced .gapmark").first()).toBeAttached({ timeout: 15_000 });
+
+  // Each fill as painted over the page: a forced Canvas background (or a
+  // transparent one) reads the same as no fill at all.
+  const fills = await page.evaluate(() => {
+    const probe = document.createElement("div");
+    probe.style.background = "Canvas";
+    document.body.append(probe);
+    const canvas = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    const opaque = (color: string) =>
+      color.replace(/^rgba?\(([^,]+,[^,]+,[^,)]+).*$/, "rgb($1)");
+    const painted = (el: Element, pseudo?: string) => {
+      const color = getComputedStyle(el, pseudo).backgroundColor;
+      return opaque(/^rgba\(.*, 0\)$|^transparent$/.test(color) ? canvas : color);
+    };
+    return {
+      canvas: opaque(canvas),
+      pressedView: painted(document.getElementById("view-side")!),
+      pressedTheme: painted(document.getElementById("theme-system")!),
+      gap: painted(document.querySelector("#enhanced .gapmark")!, "::after"),
+    };
+  });
+  expect(fills.pressedView).not.toBe(fills.canvas);
+  expect(fills.pressedTheme).not.toBe(fills.canvas);
+  expect(fills.gap).not.toBe(fills.canvas);
+});
+
+test("the flicker hint is announced and stays on a short screen", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 256 });
+  await page.goto("/demo/");
+  const hint = page.locator("#flicker-hint");
+  const status = page.locator("#flicker-status");
+  await expect(hint).toHaveAttribute("aria-hidden", "true");
+  await expect(hint).not.toHaveAttribute("role", /.*/);
+  await expect(status).toHaveAttribute("role", "status");
+
+  // Narrow windows open in the flicker view, which shows the hint at once.
+  await expect(page.locator("body")).toHaveClass(/flicker-mode/);
+  await expect(hint).toBeVisible();
+  await expect(status).toHaveText("Click & hold anywhere to reveal the browser rendering");
+  await page.click("#dock-toggle");
+  await expect(page.locator("#dock-body")).toBeVisible();
+  const box = await hint.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return { top: r.top, bottom: r.bottom, height: innerHeight };
+  });
+  expect(box.top).toBeGreaterThanOrEqual(0);
+  expect(box.bottom).toBeLessThanOrEqual(box.height);
+
+  await expect(hint).toBeHidden({ timeout: 7000 });
+  await expect(status).toHaveText("");
+});
+
+test("keyboard focus is not hidden behind the open dock", async ({ page, browserName }) => {
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await freshVisit(page);
+  await page.click("#dock-toggle");
+  await page.selectOption("#sample", "specimen");
+  await expect(page.locator("#enhanced a")).toBeAttached();
+  // Park the link just behind the dock, with focus on the native column's
+  // copy of it, so the next Tab lands on a link the dock covers.
+  await page.evaluate(() => {
+    const link = document.querySelector<HTMLElement>("#enhanced a")!;
+    const dockTop = document.getElementById("dock")!.getBoundingClientRect().top;
+    window.scrollBy(0, link.getBoundingClientRect().top - dockTop - 10);
+    document.querySelector<HTMLElement>("#native a")!.focus({ preventScroll: true });
+  });
+  // WebKit on macOS moves focus to links only with Option held.
+  await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab");
+  const placement = await page.evaluate(() => {
+    const focused = document.activeElement!;
+    return {
+      inEnhanced: focused.closest("#enhanced") !== null,
+      bottom: focused.getBoundingClientRect().bottom,
+      dockTop: document.getElementById("dock")!.getBoundingClientRect().top,
+    };
+  });
+  expect(placement.inEnhanced).toBe(true);
+  expect(placement.bottom).toBeLessThanOrEqual(placement.dockTop);
 });
