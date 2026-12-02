@@ -65,6 +65,17 @@ describe("bundled hyph-utf8 languages", () => {
     expect(hyphenateFr("typographie")).toEqual(["ty", "po", "gra", "phie"]);
   });
 
+  it("applies capitalised exception entries (nb's proper names)", () => {
+    // The nb exception list spells names capitalised ("Helmut", "Arm-strong");
+    // hyphenators receive lowercase, so the entries must still take effect.
+    expect(hyphenateNb("helmut")).toEqual(["helmut"]);
+    expect(hyphenateNb("nielsen")).toEqual(["nielsen"]);
+    expect(hyphenateNb("steinar")).toEqual(["steinar"]);
+    expect(hyphenateNb("stendhal")).toEqual(["stendhal"]);
+    expect(hyphenateNb("armstrong")).toEqual(["arm", "strong"]);
+    expect(hyphenateNn("armstrongs")).toEqual(["arm", "strongs"]);
+  });
+
   it("nb and nn share one pattern-data module", () => {
     expect(hyphenateNn).toBe(hyphenateNb);
   });

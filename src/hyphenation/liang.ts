@@ -20,7 +20,11 @@ export interface PatternData {
    * otherwise interchangeable, and `tools/gen-hyphenation.mjs` produces it.
    */
   packed?: string;
-  /** Space-separated exception words with hyphens at the break points. */
+  /**
+   * Space-separated exception words with hyphens at the break points.
+   * Entries are lowercased on load to match the lowercase words the
+   * hyphenator is given, so "Arm-strong" applies to "armstrong".
+   */
   exceptions?: string;
   /** Minimum letters before the first / after the last break. */
   leftmin?: number;
@@ -90,8 +94,11 @@ export function createHyphenator(data: PatternData): (word: string) => string[] 
     }
     exceptionMap = new Map();
     if (data.exceptions !== undefined) {
-      for (const exception of data.exceptions.split(/\s+/)) {
-        if (exception.length === 0) continue;
+      for (const entry of data.exceptions.split(/\s+/)) {
+        if (entry.length === 0) continue;
+        // Words arrive lowercased, so a capitalised entry ("Arm-strong") must
+        // be keyed, and split, in lowercase too, as TeX does via \lccode.
+        const exception = entry.toLowerCase();
         exceptionMap.set(exception.replace(/-/g, ""), exception.split("-"));
       }
     }

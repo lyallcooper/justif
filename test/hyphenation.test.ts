@@ -62,6 +62,18 @@ describe("Liang engine", () => {
     expect(hyphenate("table")).toEqual(["ta", "ble"]);
     expect(hyphenate("project")).toEqual(["project"]);
   });
+
+  it("matches capitalised exceptions against the lowercased words it receives", () => {
+    const hyphenate = createHyphenator({
+      patterns: "a1b l1m",
+      exceptions: "Ta-ble Helmut",
+      leftmin: 1,
+      rightmin: 1,
+    });
+    // Fragments come back lowercased so they rejoin to the input word.
+    expect(hyphenate("table")).toEqual(["ta", "ble"]);
+    expect(hyphenate("helmut")).toEqual(["helmut"]);
+  });
 });
 
 describe("en-US patterns (TeX's classic results)", () => {
