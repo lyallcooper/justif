@@ -20,7 +20,7 @@
  * `applyCorrections`) because a batch of paragraphs must cost one forced
  * layout between them, not one each. Deciding WHICH paragraphs to put through
  * this, what to do when one cannot be measured, and how to handle a paragraph
- * whose own width moved under the patch is ./corrections.js.
+ * whose own width moved under the patch is ./correction-pass.js.
  */
 
 import { describeError } from "../core/errors.js";
