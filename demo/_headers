@@ -1,2 +1,19 @@
-/fonts/*
+# tools/build-demo.mjs replaces the inline-script-hashes source with the hashes of
+# the page's inline scripts. Inline styles stay allowed because justif sets
+# style attributes on the paragraphs it lays out.
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Frame-Options: DENY
+  Permissions-Policy: accelerometer=(), autoplay=(), camera=(), display-capture=(), encrypted-media=(), fullscreen=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), midi=(), payment=(), picture-in-picture=(), publickey-credentials-get=(), screen-wake-lock=(), usb=(), xr-spatial-tracking=()
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'inline-script-hashes'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+
+# The entry points keep fixed names and import content-hashed chunks, so
+# everything here revalidates: a cached entry point must never name a chunk
+# that a newer deploy has replaced.
+/dist/*
+  Cache-Control: public, max-age=0, must-revalidate
+
+# Font file names carry their version.
+/fonts/*.woff2
   Cache-Control: public, max-age=31536000, immutable

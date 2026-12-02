@@ -96,6 +96,45 @@ test("appearance control supports system, light, and dark modes", async ({ page 
   expect(await background()).toBe("rgb(18, 18, 16)");
 });
 
+test("the browser's theme colour matches the page in every appearance", async ({ page }) => {
+  // The colour a browser would tint its chrome with, next to the page's own.
+  const colours = () => page.evaluate(() => {
+    const active = [...document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')]
+      .filter((meta) => matchMedia(meta.media || "all").matches);
+    const probe = document.createElement("i");
+    document.body.append(probe);
+    const resolved = active.map((meta) => {
+      probe.style.color = meta.content;
+      return getComputedStyle(probe).color;
+    });
+    probe.remove();
+    return { theme: resolved, page: getComputedStyle(document.documentElement).backgroundColor };
+  });
+  const expectMatch = () => expect.poll(async () => {
+    const { theme, page: background } = await colours();
+    return theme.length === 1 && theme[0] === background ? "match" : JSON.stringify({ theme, background });
+  }).toBe("match");
+
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto("/demo/");
+  await expectMatch();
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expectMatch();
+
+  await page.click("#dock-toggle");
+  await page.click("#theme-light");
+  await expectMatch();
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.click("#theme-dark");
+  await expectMatch();
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expectMatch();
+  await page.click("#dock-toggle");
+  await page.click("#theme-system");
+  await expectMatch();
+});
+
 test("drawer controls form compact responsive rows", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/demo/");

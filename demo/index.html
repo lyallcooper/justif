@@ -4,6 +4,15 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>justif — text justification for perfectionists</title>
+<meta name="description" content="Text justification for perfectionists" />
+<link rel="canonical" href="https://justif.lyall.co/" />
+<meta name="theme-color" content="#fff" media="(prefers-color-scheme: light)" data-scheme="light" />
+<meta name="theme-color" content="#121210" media="(prefers-color-scheme: dark)" data-scheme="dark" />
+<meta property="og:type" content="website" />
+<meta property="og:url" content="https://justif.lyall.co/" />
+<meta property="og:title" content="justif — text justification for perfectionists" />
+<meta property="og:description" content="Text justification for perfectionists" />
+<meta name="twitter:card" content="summary" />
 <link rel="icon" href="./favicon.svg?v=2" type="image/svg+xml" />
 <script>
   // Restore appearance before CSS is parsed so explicit light/dark choices
@@ -4355,6 +4364,11 @@ await controller.ready;</code></pre>
     const theme = ["light", "dark"].includes(value) ? value : "system";
     currentTheme = theme;
     document.documentElement.dataset.theme = theme;
+    // Browser chrome follows the chosen palette, not only the system one.
+    for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
+      const scheme = meta.dataset.scheme;
+      meta.media = theme === "system" ? `(prefers-color-scheme: ${scheme})` : theme === scheme ? "all" : "not all";
+    }
     for (const option of ["system", "light", "dark"]) {
       $("theme-" + option).setAttribute("aria-pressed", String(theme === option));
     }
