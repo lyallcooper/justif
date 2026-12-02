@@ -178,3 +178,31 @@ test("scripts whose line breaks need dictionary or syllable segmentation stay na
     expect(result[name]!.reason, name).toContain("a script without break support");
   }
 });
+
+test("an inline element hosting a shadow root keeps the paragraph native", async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const host = document.getElementById("host")!;
+    const p = document.createElement("p");
+    p.style.cssText = "width:300px";
+    p.innerHTML =
+      "Some prose before an inline <span id='shadow-host'>light text</span> whose " +
+      "rendering comes from its shadow tree, and enough words after it to wrap.";
+    host.replaceChildren(p);
+    const shadow = p.querySelector("#shadow-host")!.attachShadow({ mode: "open" });
+    shadow.innerHTML = "rendered <b>shadow</b> content";
+    const before = p.innerText;
+    let reason: string | null = null;
+    const controller = window.__justif.justify(p, {
+      onSkip: (_el: HTMLElement, why: string) => (reason = why),
+    });
+    await controller.ready;
+    return {
+      enhanced: p.hasAttribute("data-justif"),
+      reason: reason as string | null,
+      textKept: p.innerText === before,
+    };
+  });
+  expect(result.enhanced).toBe(false);
+  expect(result.reason).toContain("shadow root");
+  expect(result.textKept).toBe(true);
+});

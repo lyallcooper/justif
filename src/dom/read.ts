@@ -748,6 +748,9 @@ function inlineBailReason(
   ) {
     return `non-inline-flow <${name}> (display/float/position)`;
   }
+  // What renders is the shadow tree, not the light children the walk would
+  // read, and a clone does not carry the shadow root along.
+  if (el.shadowRoot !== null) return `inline <${name}> hosts a shadow root`;
   // Margins add layout width OUTSIDE the border box, where neither the box
   // widths nor the rendered clones carry them. Bail; native rendering
   // handles them fine.
