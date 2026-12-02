@@ -136,13 +136,17 @@ describe("createHyphenator (public engine for other languages)", () => {
   it("honors exceptions and hyphenmins", () => {
     const h = createHyphenator({
       patterns: "s1t",
-      exceptions: "host-el",
+      exceptions: "host-el a-sun-der",
       leftmin: 2,
       rightmin: 3,
     });
-    expect(h("hostel")).toEqual(["host", "el"]);
-    // rightmin 3 forbids the s|t break in a 5-letter word ending "tel"? no:
-    // "as" + "tel" — leftmin 2 allows it; a 4-letter word is too short.
+    // The exception replaces the patterns' hos|tel, and its own break would
+    // leave two letters after it, so with rightmin 3 the word stays whole
+    // (TeX applies the hyphenmins to exception breaks too).
+    expect(h("hostel")).toEqual(["hostel"]);
+    // Breaks outside the hyphenmins merge their fragments; the rest survive.
+    expect(h("asunder")).toEqual(["asun", "der"]);
+    // Shorter than leftmin + rightmin: never broken.
     expect(h("stst")).toEqual(["stst"]);
   });
 });

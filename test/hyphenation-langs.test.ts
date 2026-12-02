@@ -76,6 +76,14 @@ describe("bundled hyph-utf8 languages", () => {
     expect(hyphenateNn("armstrongs")).toEqual(["arm", "strongs"]);
   });
 
+  it("holds exception breaks to the hyphenmins (sk rightmin 3)", () => {
+    // The sk list has me-tó-da, me-tó-dy and ne-do-stat-ka-mi; their last
+    // breaks would leave two letters, which rightmin 3 forbids.
+    expect(hyphenateSk("metóda")).toEqual(["me", "tóda"]);
+    expect(hyphenateSk("metódy")).toEqual(["me", "tódy"]);
+    expect(hyphenateSk("nedostatkami")).toEqual(["ne", "do", "stat", "kami"]);
+  });
+
   it("nb and nn share one pattern-data module", () => {
     expect(hyphenateNn).toBe(hyphenateNb);
   });

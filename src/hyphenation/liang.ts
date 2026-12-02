@@ -49,7 +49,8 @@ export function createHyphenator(data: PatternData): (word: string) => string[] 
   const leftmin = data.leftmin ?? 2;
   const rightmin = data.rightmin ?? 3;
   let root: TrieNode | null = null;
-  let exceptionMap: Map<string, string[]> | null = null;
+  /** Each exception word mapped to its break offsets, ascending. */
+  let exceptionMap: Map<string, number[]> | null = null;
 
   function add(pattern: string): void {
     const codes: number[] = [];
@@ -99,7 +100,15 @@ export function createHyphenator(data: PatternData): (word: string) => string[] 
         // Words arrive lowercased, so a capitalised entry ("Arm-strong") must
         // be keyed, and split, in lowercase too, as TeX does via \lccode.
         const exception = entry.toLowerCase();
-        exceptionMap.set(exception.replace(/-/g, ""), exception.split("-"));
+        const breaks: number[] = [];
+        let offset = 0;
+        for (const fragment of exception.split("-")) {
+          offset += fragment.length;
+          if (offset > 0 && breaks[breaks.length - 1] !== offset) breaks.push(offset);
+        }
+        // The last offset is the word's end, not a break.
+        breaks.pop();
+        exceptionMap.set(exception.replace(/-/g, ""), breaks);
       }
     }
   }
@@ -111,8 +120,6 @@ export function createHyphenator(data: PatternData): (word: string) => string[] 
   return function hyphenate(word: string): string[] {
     if (word.length < leftmin + rightmin) return [word];
     if (root === null) compile();
-    const exception = exceptionMap!.get(word);
-    if (exception !== undefined) return exception.slice();
 
     // Walk ".word." without materializing the sentinel string: index j
     // addresses the sentinels at j===0 and j===n-1, and word[j-1] between.
@@ -120,16 +127,23 @@ export function createHyphenator(data: PatternData): (word: string) => string[] 
     // points[g] is the accumulated digit for the gap before dotted index g.
     if (points.length < n + 1) points = new Uint8Array(2 * (n + 1));
     else points.fill(0, 0, n + 1);
-    for (let i = 0; i < n; i++) {
-      let node: TrieNode | null | undefined = root;
-      for (let j = i; j < n; j++) {
-        const code = j === 0 || j === n - 1 ? DOT : word.charCodeAt(j - 1);
-        node = node!.children?.get(code);
-        if (node === undefined) break;
-        const pts = node.points;
-        if (pts !== null) {
-          for (let k = 0; k < pts.length; k++) {
-            if (pts[k]! > points[i + k]!) points[i + k] = pts[k]!;
+    const exception = exceptionMap!.get(word);
+    if (exception !== undefined) {
+      // An exception replaces the patterns outright, but its breaks still go
+      // through the hyphenmin gate below, as in TeX.
+      for (const c of exception) points[c + 1] = 1;
+    } else {
+      for (let i = 0; i < n; i++) {
+        let node: TrieNode | null | undefined = root;
+        for (let j = i; j < n; j++) {
+          const code = j === 0 || j === n - 1 ? DOT : word.charCodeAt(j - 1);
+          node = node!.children?.get(code);
+          if (node === undefined) break;
+          const pts = node.points;
+          if (pts !== null) {
+            for (let k = 0; k < pts.length; k++) {
+              if (pts[k]! > points[i + k]!) points[i + k] = pts[k]!;
+            }
           }
         }
       }
