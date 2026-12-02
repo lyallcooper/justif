@@ -1,12 +1,19 @@
 /** Deterministic line-breaker benchmarks. Run with `npm run bench`. */
 import { bench, describe } from "vitest";
-import { breakParagraph } from "../src/core/breaker.js";
-import { buildItems } from "../src/core/items.js";
-import { defaultBreakOptions, defaultBuildOptions } from "../src/core/types.js";
-import { hyphenateEnUS } from "../src/hyphenation/en-us.js";
-import { resolveOptions } from "../src/options.js";
-import { frogKing } from "../test/fixtures/frogKing.js";
-import { mockMeasure, mockRun } from "../test/helpers/mock.js";
+import { bundled } from "./bundled.js";
+
+// Bundled as shipped rather than imported from the sources: see bundled.ts.
+const {
+  breakParagraph,
+  buildItems,
+  defaultBreakOptions,
+  defaultBuildOptions,
+  frogKing,
+  hyphenateEnUS,
+  mockMeasure,
+  mockRun,
+  resolveOptions,
+} = bundled;
 
 const WIDTH = 640;
 const buildOptions = { ...defaultBuildOptions, hyphenate: hyphenateEnUS };
