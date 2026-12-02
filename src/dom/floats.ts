@@ -31,6 +31,7 @@ import { type ParaState, restoreManagedOutput } from "./paragraph-state.js";
 import {
   type ElementFloatIntrusion,
   displacedFloatLines,
+  elementFloatInlineSizeOf,
   floatInlineSizeOf,
   floatIntrusionOf,
   physicalFloatSide,
@@ -81,6 +82,20 @@ export function createFloatTracking(host: FloatHost) {
   const observedFloat = new Map<HTMLElement, Element>();
   const floatParagraph = new WeakMap<Element, HTMLElement>();
 
+  /** Take an element float's live inline size into the model, keeping the
+   * overlap count on record. Returns whether it moved. */
+  const refreshInlineSize = (
+    state: ParaState,
+    intrusion: ElementFloatIntrusion,
+    rendered: Element,
+  ): boolean => {
+    const inlineSize = elementFloatInlineSizeOf(rendered);
+    if (inlineSize === null || Math.abs(inlineSize - intrusion.inlineSize) <= 0.05) return false;
+    state.scan.floatIntrusion = { ...intrusion, inlineSize };
+    state.lastPatch = "";
+    return true;
+  };
+
   /**
    * The one second look at an element float's geometry, shared by every path
    * that re-reads it (post-patch verification, remeasures, the float's own
@@ -109,12 +124,20 @@ export function createFloatTracking(host: FloatHost) {
     source: Element | undefined,
     verify: boolean,
   ): "unchanged" | "changed" | "unmeasurable" | "unfloated" | "stale" => {
-    if (host.queues.pendingWidths.has(p)) return "stale";
-    const widthNow = contentWidthOf(p);
+    const rendered = source ?? state.renderedFloat ?? intrusion.source;
+    const widthNow = host.queues.pendingWidths.has(p) ? null : contentWidthOf(p);
     if (typeof widthNow !== "number" || Math.abs(widthNow - state.width) > 0.05) {
+      // Only the overlap count needs the layout the model chose. The inline
+      // size is the float's own box, which a percentage-sized float has
+      // already resized against the paragraph's new measure, so it is taken
+      // now. The float observer is attached before the paragraphs' width
+      // observer, so its delivery runs first in the same frame: the re-break
+      // the width change is owed then sets its lines beside the float as it
+      // is, instead of beside the previous width's float, which pushes them
+      // under it for a painted frame until verification catches the change.
+      refreshInlineSize(state, intrusion, rendered);
       return "stale";
     }
-    const rendered = source ?? state.renderedFloat ?? intrusion.source;
     // Asked before measuring, because the two failures need opposite answers
     // and the box cannot tell them apart: an element the author has stopped
     // floating collapses to nothing exactly like one that is not being
@@ -178,6 +201,20 @@ export function createFloatTracking(host: FloatHost) {
           queued = true;
           continue;
         }
+      }
+      // The same for an element float whose own width moved after the patch
+      // was broken (one sized against the paragraph, re-broken at a new width
+      // before anything re-read it): lines set beside its old width overflow
+      // its new one, and the displacement test below would read that as a fit
+      // the engine cannot honour, when it is a break against the wrong float.
+      if (
+        intrusion.kind === "element" &&
+        source !== null &&
+        refreshInlineSize(state, intrusion, source)
+      ) {
+        host.queues.pendingFloatRelayout.add(p);
+        queued = true;
+        continue;
       }
       if (
         source !== null &&

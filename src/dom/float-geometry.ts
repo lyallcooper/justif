@@ -666,6 +666,31 @@ function unsafeFloatSubtree(source: Element): string | null {
   return null;
 }
 
+/** Margin-box inline size of a floated element, from its computed style. */
+function marginBoxInlineSize(style: CSSStyleDeclaration): number | null {
+  const borderInline = borderBoxSize(style, "inline");
+  if (borderInline === null) return null;
+  return borderInline + pxValue(style.marginLeft) + pxValue(style.marginRight);
+}
+
+/**
+ * The inline size a leading floated element takes from the lines beside it
+ * right now, or null when it cannot be read.
+ *
+ * Unlike the overlap count, this is never stale evidence: it comes from the
+ * float's own computed box, not from where the paragraph's current segments
+ * happen to sit, and a float sized in percentages (or with percentage
+ * margins) resolves them against the paragraph's live content box. So it can
+ * be read while the paragraph still holds segments broken for another width,
+ * which is exactly when such a float has just changed size.
+ */
+export function elementFloatInlineSizeOf(source: Element): number | null {
+  const style = source.ownerDocument.defaultView?.getComputedStyle(source);
+  if (style === undefined) return null;
+  const size = marginBoxInlineSize(style);
+  return size !== null && size > 0 ? size : null;
+}
+
 function elementFloatGeometry(
   p: HTMLElement,
   source: Element,
@@ -674,11 +699,9 @@ function elementFloatGeometry(
   floatSide: "left" | "right",
   verify: boolean,
 ): FloatGeometry | null {
-  const borderInline = borderBoxSize(style, "inline");
+  const inlineSize = marginBoxInlineSize(style);
   const borderBlock = borderBoxSize(style, "block");
-  if (borderInline === null || borderBlock === null) return null;
-  const inlineSize =
-    borderInline + pxValue(style.marginLeft) + pxValue(style.marginRight);
+  if (inlineSize === null || borderBlock === null) return null;
   const blockSize =
     borderBlock + pxValue(style.marginTop) + pxValue(style.marginBottom);
   if (inlineSize <= 0 || blockSize <= 0) return null;
