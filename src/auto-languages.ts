@@ -14,29 +14,13 @@
  */
 
 import { hyphenateEnUS } from "./hyphenation/en-us.js";
+// Which tags go to which module is data in src/hyphenation/manifest.ts,
+// including why British English covers the regions it does; this is the
+// generated extract of it that the drop-in bundles.
+import { MODULE_BY_REGION, MODULE_BY_SUBTAG } from "./hyphenation/tags.generated.js";
 
 /** A word splitter, in the shape `justify()`'s `hyphenate` option takes. */
 export type Hyphenate = (word: string) => string[];
-
-/** Languages with a bundled pattern module (dist/hyphenate/<id>.js). */
-const BUNDLED = new Set([
-  "ca", "da", "de", "el", "es", "fi", "fr", "hr", "hu", "it",
-  "nb", "nl", "nn", "pl", "pt", "ru", "sk", "sl", "sv", "tr", "uk",
-]);
-
-/**
- * Regions whose English follows British rather than American spelling and
- * word division, and so gets the en-GB patterns: the United Kingdom (and the
- * common non-standard `UK`), Ireland, and the Commonwealth countries with an
- * English publishing tradition of their own that follows British practice,
- * plus CLDR's International (001) and European (150) English. Canada is
- * absent on purpose: its spelling is mixed and its word division American.
- * Any region not listed, or none, keeps the American default.
- */
-const BRITISH_REGIONS = new Set([
-  "gb", "uk", "ie", "au", "nz", "in", "za", "sg", "hk", "mt", "pk", "ng", "ke",
-  "001", "150",
-]);
 
 /**
  * A tag's region subtag, if it has one: the first subtag after the language
@@ -54,8 +38,10 @@ function regionOf(subtags: readonly string[]): string | undefined {
 }
 
 /**
- * BCP 47 tag → bundled module id. "en-us" means the inlined en-US
- * hyphenator; null means hyphenation off (unbundled or unknown language).
+ * BCP 47 tag → bundled module id: the module for the tag's region if its
+ * language has regional modules and the region is listed, else the one for
+ * its language. "en-us" means the inlined en-US hyphenator; null means
+ * hyphenation off (unbundled or unknown language).
  *
  * `lang` is the nearest `lang` attribute's value, or null where no element
  * carries one. The two are different answers: unlabeled content defaults to
@@ -68,12 +54,13 @@ export function moduleFor(lang: string | null): string | null {
   const subtags = lang.trim().toLowerCase().split(/[-_]/);
   const primary = subtags[0]!;
   if (primary === "") return null;
-  if (primary === "en") {
+  const byRegion = MODULE_BY_REGION.get(primary);
+  if (byRegion !== undefined) {
     const region = regionOf(subtags);
-    return region !== undefined && BRITISH_REGIONS.has(region) ? "en-gb" : "en-us";
+    const regional = region === undefined ? undefined : byRegion.get(region);
+    if (regional !== undefined) return regional;
   }
-  if (primary === "no") return "nb"; // plain "no" → Bokmål patterns
-  return BUNDLED.has(primary) ? primary : null;
+  return MODULE_BY_SUBTAG.get(primary) ?? null;
 }
 
 /** How a group gets its hyphenator — and whether it has to wait for one. */

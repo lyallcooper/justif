@@ -84,6 +84,10 @@ export function validatePackResult(packResult, packageJson) {
     throw new Error(problem);
   }
 
+  for (const problem of unexportedModuleProblems(files, packageJson)) {
+    throw new Error(problem);
+  }
+
   // Bundlers drop an import of any file not listed here, so a stale entry
   // silently empties `import "justif/auto"` in an application bundle.
   if (Array.isArray(packageJson.sideEffects)) {
@@ -138,6 +142,37 @@ export function legacyTypeResolutionProblems(packageJson) {
       problems.push(
         `${field} resolves ${subpath} to ${legacy ?? "nothing"}, not ${types}`,
       );
+    }
+  }
+  return problems;
+}
+
+/**
+ * Pattern modules built into dist/hyphenate/ that `exports` does not publish.
+ * Each language is built from its own manifest entry but exported through a
+ * separate entry in package.json, so a missed export leaves a module that
+ * only node10 type resolution (through the `hyphenate/*` typesVersions
+ * wildcard) can find and no runtime can import.
+ *
+ * @param {ReadonlySet<string>} files packed paths, normalised
+ * @param {Pick<PackageJson, "exports">} packageJson
+ */
+export function unexportedModuleProblems(files, packageJson) {
+  const exports = packageJson.exports ?? {};
+  /** @type {string[]} */
+  const problems = [];
+  for (const file of files) {
+    const match = /^dist\/hyphenate\/([^/]+?)(\.d\.ts|\.js)$/.exec(file);
+    if (match === null) continue;
+    const [, name, extension] = match;
+    const target = exports[`./hyphenate/${name}`];
+    const condition = extension === ".js" ? "default" : "types";
+    const published =
+      target && typeof target === "object" && condition in target
+        ? /** @type {Record<string, unknown>} */ (target)[condition]
+        : undefined;
+    if (typeof published !== "string" || normalizePackagePath(published) !== file) {
+      problems.push(`${file} is packed but exports ./hyphenate/${name} does not publish it as "${condition}"`);
     }
   }
   return problems;

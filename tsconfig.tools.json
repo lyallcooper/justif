@@ -11,6 +11,9 @@
     // callbacks to Playwright's page.evaluate(), which run them in the page.
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "types": ["node"],
+    // The scripts run under Node, which loads src/hyphenation/manifest.ts
+    // only by its real name.
+    "allowImportingTsExtensions": true,
     "allowJs": true,
     "checkJs": true,
     "strict": true,

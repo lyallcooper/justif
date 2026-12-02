@@ -10,6 +10,7 @@ import {
   collectPublishedTargets,
   legacyTypeResolutionProblems,
   resolveTypesVersions,
+  unexportedModuleProblems,
   validatePackResult,
 } from "../tools/check-package.mjs";
 import { comparePublishedIntegrity } from "../tools/publish-release.mjs";
@@ -224,6 +225,33 @@ describe("npm artifact validation", () => {
     ).toEqual([
       "typesVersions resolves ./hyphenate/de to nothing, not dist/hyphenate/de.d.ts",
     ]);
+  });
+
+  it("rejects a packed pattern module that exports does not publish", () => {
+    const withModule = {
+      ...packageJson,
+      exports: {
+        ...packageJson.exports,
+        "./hyphenate/de": {
+          types: "./dist/hyphenate/de.d.ts",
+          default: "./dist/hyphenate/de.js",
+        },
+      },
+    };
+    const files = new Set(["dist/hyphenate/de.js", "dist/hyphenate/de.d.ts", "dist/hyphenate/liang.js.map"]);
+    expect(unexportedModuleProblems(files, withModule)).toEqual([]);
+    expect(
+      unexportedModuleProblems(new Set([...files, "dist/hyphenate/fr.js", "dist/hyphenate/fr.d.ts"]), withModule),
+    ).toEqual([
+      'dist/hyphenate/fr.js is packed but exports ./hyphenate/fr does not publish it as "default"',
+      'dist/hyphenate/fr.d.ts is packed but exports ./hyphenate/fr does not publish it as "types"',
+    ]);
+    expect(() =>
+      validatePackResult(
+        { ...packResult, files: [...packResult.files, { path: "dist/hyphenate/fr.js" }] },
+        packageJson,
+      ),
+    ).toThrow("dist/hyphenate/fr.js is packed");
   });
 
   it("rejects a sideEffects entry the artifact does not contain", () => {

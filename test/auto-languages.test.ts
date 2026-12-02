@@ -55,6 +55,13 @@ describe("moduleFor", () => {
     ["cs", null],
     ["ja-JP", null],
     ["und", null],
+    // The routing tables are Maps, so names on Object.prototype are not languages.
+    ["constructor", null],
+    ["toString", null],
+    ["en-constructor", "en-us"],
+    // Only English has regional modules; a British region elsewhere changes nothing.
+    ["de-GB", "de"],
+    ["no-GB", "nb"],
   ])("%j → %j", (lang, id) => {
     expect(moduleFor(lang)).toBe(id);
   });

@@ -1,56 +1,53 @@
 /**
- * Generates src/hyphenation/<lang>.ts modules from CTAN's hyph-utf8
- * pattern collection (fetched from the hyphenation/tex-hyphen repo).
+ * Generates src/hyphenation/<id>.ts for every hyph-utf8 entry in
+ * src/hyphenation/manifest.ts, from CTAN's hyph-utf8 pattern collection
+ * (fetched from the hyphenation/tex-hyphen repo), then runs
+ * tools/sync-languages.mjs so that package.json and the drop-in's tag table
+ * follow the manifest too.
  *
- * Each generated module carries the source file's own license header —
+ * Each generated module carries the source file's own license header:
  * pattern data is NOT relicensed under this package's MIT; it ships under
- * its original terms (all bundled languages use permissive licenses).
- * Languages whose header declares a copyleft-only license are refused.
+ * its original terms (all bundled languages use permissive licenses). A
+ * manifest entry whose header declares no licence on the permissive list
+ * below is an error, and its module is not written.
  *
- * Usage: node tools/gen-hyphenation.mjs
+ * Usage: npm run gen:hyphenation (node tools/gen-hyphenation.mjs)
  */
 import { mkdir, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { LANGUAGES } from "../src/hyphenation/manifest.ts";
+import { exportName, syncLanguages } from "./sync-languages.mjs";
 
 const BASE =
   "https://raw.githubusercontent.com/hyphenation/tex-hyphen/master/hyph-utf8/tex/generic/hyph-utf8/patterns/tex/";
 
+const OUT = join(dirname(dirname(fileURLToPath(import.meta.url))), "src", "hyphenation");
+
 /**
- * Web-relevant languages, each generated only if its licence passes the
- * gate below. Czech and Romanian stay listed so the gate keeps reporting on
- * them, but neither ships: hyph-cs.tex is GPL-only and hyph-ro.tex states
- * no licence, so both are refused (`SKIP`) on every run. en-us is not
- * generated here: src/hyphenation/en-us.ts carries Knuth's frozen hyphen.tex
- * (not part of hyph-utf8), packed the same way as these.
+ * A language to generate: the manifest's hyph-utf8 entries, flattened.
  *
- * `locale` is set only for a language that lowercases differently from
- * Unicode's default (Turkish has dotless and dotted i); its module passes it
- * to createHyphenator, which folds words with that language's rules.
+ * @typedef {{ id: string, name: string, file: string, locale?: string }} Candidate
  */
-const LANGS = [
-  { id: "ca", file: "hyph-ca", name: "Catalan" },
-  { id: "cs", file: "hyph-cs", name: "Czech" }, // refused: GPL only
-  { id: "da", file: "hyph-da", name: "Danish" },
-  { id: "de", file: "hyph-de-1996", name: "German (reformed orthography)" },
-  { id: "el", file: "hyph-el-monoton", name: "Greek (monotonic)" },
-  { id: "en-gb", file: "hyph-en-gb", name: "British English" },
-  { id: "es", file: "hyph-es", name: "Spanish" },
-  { id: "fi", file: "hyph-fi", name: "Finnish" },
-  { id: "fr", file: "hyph-fr", name: "French" },
-  { id: "hr", file: "hyph-hr", name: "Croatian" },
-  { id: "hu", file: "hyph-hu", name: "Hungarian" },
-  { id: "it", file: "hyph-it", name: "Italian" },
-  { id: "nb", file: "hyph-nb", name: "Norwegian Bokmål" },
-  { id: "nl", file: "hyph-nl", name: "Dutch" },
-  { id: "nn", file: "hyph-nn", name: "Norwegian Nynorsk" },
-  { id: "pl", file: "hyph-pl", name: "Polish" },
-  { id: "pt", file: "hyph-pt", name: "Portuguese" },
-  { id: "ro", file: "hyph-ro", name: "Romanian" }, // refused: no licence stated
-  { id: "ru", file: "hyph-ru", name: "Russian" },
-  { id: "sk", file: "hyph-sk", name: "Slovak" },
-  { id: "sl", file: "hyph-sl", name: "Slovenian" },
-  { id: "sv", file: "hyph-sv", name: "Swedish" },
-  { id: "tr", file: "hyph-tr", name: "Turkish", locale: "tr" },
-  { id: "uk", file: "hyph-uk", name: "Ukrainian" },
+
+/** @type {Candidate[]} */
+const LANGS = LANGUAGES.flatMap(({ id, name, source }) =>
+  source.kind === "hyph-utf8"
+    ? [{ id, name, file: source.file, ...(source.locale === undefined ? {} : { locale: source.locale }) }]
+    : [],
+);
+
+/**
+ * Web-relevant languages that the licence gate refuses, and so are not in the
+ * manifest: hyph-cs.tex is GPL-only and hyph-ro.tex states no licence. They
+ * are fetched and checked on every run but never written, so that a run
+ * reports it if either is ever relicensed.
+ *
+ * @type {Candidate[]}
+ */
+const REFUSED = [
+  { id: "cs", file: "hyph-cs", name: "Czech" },
+  { id: "ro", file: "hyph-ro", name: "Romanian" },
 ];
 
 /** Licenses we can redistribute inside an MIT package (with the original
@@ -135,21 +132,42 @@ const packPatterns = (patterns) => {
 };
 
 /**
- * The export-name suffix for a language id: "en-gb" becomes "EnGB".
+ * The licence a pattern file's header grants, and whether it is one we may
+ * redistribute. The licence: block runs until the next top-level header key.
+ * Files can be multi-licensed ("available under any of these licences"):
+ * we may redistribute under ANY listed grant, so test all of them, plus the
+ * free-text all-permissive grants some files use.
  *
- * @param {string} id
+ * @param {string} header
  */
-const camel = (id) =>
-  id
-    .split("-")
-    .map((part) => part.charAt(0).toUpperCase() + (part === "gb" || part === "us" ? part.slice(1).toUpperCase() : part.slice(1)))
-    .join("");
+const licenceOf = (header) => {
+  const licBlock =
+    /licen[cs]e:\s*\n((?:[ \t-].*\n?)*)/i.exec(header)?.[1] ?? "";
+  const names = [...licBlock.matchAll(/name:\s*([^\n]+)/g)].map((m) => (m[1] ?? "").trim());
+  const licence = names.join(" / ") || licBlock.trim().split("\n")[0] || "unstated";
+  const permissive =
+    names.some((n) => PERMISSIVE.test(n)) ||
+    /freely distributed|permitted in any medium|public domain|unlimited copying/i.test(licBlock);
+  return { licence, permissive };
+};
 
-await mkdir("src/hyphenation", { recursive: true });
-const generated = [];
+for (const lang of REFUSED) {
+  const { licence, permissive } = licenceOf(headerOf(await fetchText(lang.file)));
+  console.log(
+    permissive
+      ? `${lang.id}: ${lang.file}.tex now grants "${licence}", which passes the licence gate; review it and add ${lang.id} to the manifest to ship it`
+      : `SKIP ${lang.id}: licence "${licence}" not on the permissive list`,
+  );
+}
+
+await mkdir(OUT, { recursive: true });
+/** @type {string[]} */
+const refused = [];
+let written = 0;
 /** Languages that delegate to a shared patterns file (nb/nn -> hyph-no)
- * become re-exports of the first module generated from that file. */
-/** @type {Map<string, (typeof LANGS)[number]>} */
+ * become re-exports of the first module generated from that file, so the
+ * manifest must list the one that holds the data first (it is in id order). */
+/** @type {Map<string, Candidate>} */
 const bySource = new Map();
 for (const lang of LANGS) {
   let tex = await fetchText(lang.file);
@@ -169,10 +187,10 @@ for (const lang of LANGS) {
  * re-exports it under the ${lang.id} name. See ${shared.id}.ts for the
  * pattern data and its license.
  */
-export { hyphenate${camel(shared.id)} as hyphenate${camel(lang.id)} } from "./${shared.id}.js";
+export { ${exportName(shared.id)} as ${exportName(lang.id)} } from "./${shared.id}.js";
 `;
-    await writeFile(`src/hyphenation/${lang.id}.ts`, src);
-    generated.push({ ...lang, sharedWith: shared.id });
+    await writeFile(join(OUT, `${lang.id}.ts`), src);
+    written++;
     console.log(`${lang.id}: re-export of ${shared.id} (${sourceKey}.tex)`);
     continue;
   }
@@ -182,19 +200,9 @@ export { hyphenate${camel(shared.id)} as hyphenate${camel(lang.id)} } from "./${
     header += "\n\n(patterns shared via " + inputFile + ".tex:)\n\n" + headerOf(tex);
   }
 
-  // The licence: block runs until the next top-level header key. Files can
-  // be multi-licensed ("available under any of these licences") — we may
-  // redistribute under ANY listed grant, so test all of them, plus the
-  // free-text all-permissive grants some files use.
-  const licBlock =
-    /licen[cs]e:\s*\n((?:[ \t-].*\n?)*)/i.exec(header)?.[1] ?? "";
-  const names = [...licBlock.matchAll(/name:\s*([^\n]+)/g)].map((m) => (m[1] ?? "").trim());
-  const licence = names.join(" / ") || licBlock.trim().split("\n")[0] || "unstated";
-  const allPermissive =
-    names.some((n) => PERMISSIVE.test(n)) ||
-    /freely distributed|permitted in any medium|public domain|unlimited copying/i.test(licBlock);
-  if (!allPermissive) {
-    console.log(`SKIP ${lang.id}: licence "${licence}" not on the permissive list`);
+  const { licence, permissive } = licenceOf(header);
+  if (!permissive) {
+    refused.push(`${lang.id}: licence "${licence}" is not on the permissive list; remove it from the manifest`);
     continue;
   }
   const minsBlock = /typesetting:\s*\n\s*left:\s*(\d+)\s*\n\s*right:\s*(\d+)/.exec(header);
@@ -233,18 +241,22 @@ const exceptions = ${JSON.stringify(exceptions.join(" "))};
 
 /** \`hyphenate\` function for ${lang.name} (leftmin ${leftmin}, rightmin ${rightmin}),
  * for the \`hyphenate\` option of justify(). Compiles lazily on first use. */
-export const hyphenate${camel(lang.id)}: (word: string) => string[] = createHyphenator({
+export const ${exportName(lang.id)}: (word: string) => string[] = createHyphenator({
   packed,
   exceptions,
   leftmin: ${leftmin},
   rightmin: ${rightmin},
 ${lang.locale === undefined ? "" : `  locale: ${JSON.stringify(lang.locale)},\n`}});
 `;
-  await writeFile(`src/hyphenation/${lang.id}.ts`, src);
+  await writeFile(join(OUT, `${lang.id}.ts`), src);
   bySource.set(sourceKey, lang);
-  generated.push({ ...lang, leftmin, rightmin, patterns: patterns.length, exceptions: exceptions.length, licence, kb: Math.round(src.length / 1024) });
+  written++;
   console.log(
     `${lang.id}: ${patterns.length} patterns, ${exceptions.length} exceptions, mins ${leftmin}/${rightmin}, ${licence}, ${Math.round(src.length / 1024)} KB`,
   );
 }
-console.log(`\n${generated.length}/${LANGS.length} generated`);
+console.log(`\n${written}/${LANGS.length} generated`);
+
+const problems = [...refused, ...syncLanguages({ write: true })];
+for (const problem of problems) console.error(problem);
+if (problems.length > 0) process.exitCode = 1;

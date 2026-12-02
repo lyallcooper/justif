@@ -32,10 +32,6 @@
       "types": "./dist/core.d.ts",
       "default": "./dist/core.js"
     },
-    "./hyphenate/en-us": {
-      "types": "./dist/hyphenate/en-us.d.ts",
-      "default": "./dist/hyphenate/en-us.js"
-    },
     "./hyphenate/liang": {
       "types": "./dist/hyphenate/liang.d.ts",
       "default": "./dist/hyphenate/liang.js"
@@ -59,6 +55,10 @@
     "./hyphenate/en-gb": {
       "types": "./dist/hyphenate/en-gb.d.ts",
       "default": "./dist/hyphenate/en-gb.js"
+    },
+    "./hyphenate/en-us": {
+      "types": "./dist/hyphenate/en-us.d.ts",
+      "default": "./dist/hyphenate/en-us.js"
     },
     "./hyphenate/es": {
       "types": "./dist/hyphenate/es.d.ts",
@@ -155,6 +155,8 @@
     "fonts": "uv run tools/fonts/build.py",
     "check:fonts": "uv run tools/fonts/build.py --check",
     "compare:tex": "node tools/tex-compare.mjs",
+    "gen:hyphenation": "node tools/gen-hyphenation.mjs",
+    "sync:languages": "node tools/sync-languages.mjs",
     "check:package": "node tools/check-package.mjs --dry-run",
     "check:release-readme": "node tools/sync-version.mjs --check",
     "release": "node tools/release.mjs",
