@@ -321,7 +321,6 @@ body {
 }
 .masthead .gh-link a {
   color: var(--ink);
-  text-decoration: underline;
   text-underline-offset: 0.18em;
 }
 .noscript-message {
@@ -336,7 +335,6 @@ body {
   display: flex;
   justify-content: center;
   align-items: center;
-  margin: 0;
 }
 .view-toggle button {
   font: inherit;
@@ -543,7 +541,6 @@ body.flicker-mode.show-browser .panes {
   background: var(--ink);
   border: none;
   border-radius: 50%;
-  cursor: pointer;
   position: relative;
 }
 /* A 24px hit area around the small dot, without changing its size. */
@@ -610,7 +607,6 @@ body.flicker-mode.show-browser .panes {
   display: flex;
   align-items: flex-start;
   gap: 3rem;
-  flex-wrap: nowrap;
   /* Break out of the body's side padding to the full window; columns
      wider than the window scroll sideways. Not 100vw, which includes a
      classic scrollbar and so overflowed the page by its width. Centering
@@ -894,7 +890,7 @@ body.oldstyle-figures .article {
   font-variant-numeric: proportional-nums oldstyle-nums;
 }
 /* Nothing inside the columns is colored: the sample hyperlink inherits. */
-.article a { color: inherit; text-decoration: underline; }
+.article a { color: inherit; }
 .article code {
   --code-chip: color-mix(in srgb, var(--ink) var(--chip-mix), var(--paper));
   font-family: "Courier Prime", ui-monospace, Menlo, Consolas, "DejaVu Sans Mono", monospace;
@@ -971,7 +967,6 @@ body.mono-body .article code {
 
 .gapmark {
   position: absolute;
-  background: transparent;
 }
 .gapmark::after {
   content: "";
@@ -1014,10 +1009,7 @@ body.mono-body .article code {
   .compare-controls {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .compare-controls #reset {
-    grid-column: 1 / -1;
-    justify-self: end;
-  }
+  .compare-controls #reset { grid-column: 1 / -1; }
 }
 
 /* Phone-width windows: scale the em grid down with the type and stack
@@ -1033,8 +1025,6 @@ body.mono-body .article code {
     font-size: 0.78rem;
     padding: 0.15rem 0.35rem;
   }
-  #dock-bar { gap: 0.55rem; }
-  #dock-toggle { font-size: 0.8rem; }
   #flicker-hint { font-size: 0.78rem; }
   .panes { padding: 0 0.875rem 0.5rem; }
   #metrics { font-size: 0.85rem; }
@@ -1060,14 +1050,12 @@ body.mono-body .article code {
     min-width: 0;
     max-width: none;
   }
-  #dock-body { padding: 0.45rem 0.75rem 0.8rem; }
 }
 #metrics th, #metrics td {
   padding: 0.18rem 0 0.18rem 0.9rem;
   text-align: right;
 }
-#metrics th:first-child, #metrics td:first-child { text-align: left; padding-left: 0; }
-#metrics th:last-child, #metrics td:last-child { padding-right: 0; }
+#metrics th:first-child { text-align: left; padding-left: 0; }
 #metrics thead th {
   font-weight: 500;
   border-bottom: 1px solid var(--ink);
@@ -1112,7 +1100,6 @@ body.mono-body .article code {
   -webkit-user-select: none;
 }
 #dock-toggle {
-  display: block;
   padding: 0.45rem 0;
   font: inherit;
   font-size: 0.9rem;

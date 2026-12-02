@@ -24,18 +24,6 @@ export function restoreSavedParams() {
       // map old boolean saves onto the equivalent fraction (a non-numeric
       // value would silently snap the range input to its midpoint).
       if (typeof saved.lastline === "boolean") saved.lastline = saved.lastline ? 0.33 : 0;
-      // A short-lived development build folded these two controls into one
-      // select. Unfold its saved values so local demo settings survive.
-      if (typeof saved.protrusion === "string") {
-        const unified = saved.protrusion;
-        saved.protrusion = unified !== "none";
-        saved.hangpunct =
-          unified === "hang-punctuation-line-end-only"
-            ? "line-end-only"
-            : unified === "hang-punctuation-all"
-              ? "all-line-edges"
-              : "none";
-      }
       // Normalize values saved by the released, pre-redesign demo.
       if (saved.hangpunct === "off") saved.hangpunct = "none";
       if (saved.hangpunct === "line-ends") saved.hangpunct = "line-end-only";
