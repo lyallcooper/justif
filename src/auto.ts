@@ -78,7 +78,9 @@ declare global {
       controllers: ReturnType<typeof justify>[];
       /** Settles once every group's fonts have settled and its layout
        * converged. The text is justified earlier — as soon as every
-       * group has committed against the fonts rendering at that moment. */
+       * group has committed against the fonts rendering at that moment.
+       * Never rejects: a boot that fails is reported on the console and
+       * resolves this over whatever it had started. */
       booted: Promise<void>;
       /**
        * Re-read the `--justif-*` configuration and bring controllers into line
@@ -200,6 +202,15 @@ async function boot(): Promise<void> {
     document
       .querySelector("script[data-justif-selector]")
       ?.getAttribute("data-justif-selector") ?? DEFAULT_SELECTOR;
+  try {
+    document.querySelector(selector);
+  } catch {
+    console.error(
+      `justif: data-justif-selector "${selector}" is not a valid CSS selector, so nothing was enhanced`,
+    );
+    resolveBooted();
+    return;
+  }
   // <script data-justif-debug …>: log one line per paragraph justif
   // declines, with the failing check. Declines are invisible by design —
   // the paragraph keeps its native rendering — which is correct behavior
@@ -448,7 +459,6 @@ async function boot(): Promise<void> {
     reconcile();
     return Promise.allSettled(controllers.map((c) => c.ready)).then(() => undefined);
   };
-  return booted;
 }
 
 /** Same paragraphs in the same order. The order is the loader's own scan order,
@@ -510,7 +520,16 @@ window.justif = {
  */
 let booting: Promise<void> | null = null;
 const start = (): void => {
-  booting ??= boot();
+  // A failed boot RESOLVES `booted` and reports on the console rather than
+  // rejecting it. The documented use of `booted` is a gate in front of a
+  // teardown loop over `controllers`, which stays correct over whatever was
+  // started before the failure; a rejection would instead throw out of that
+  // code. And most pages never await `booted` at all, so a rejection would
+  // surface there only as an unhandled-rejection report on top of this one.
+  booting ??= boot().catch((error: unknown) => {
+    console.error("justif: the drop-in script failed to start", error);
+    resolveBooted();
+  });
 };
 const startAfterDispatch = (): void => {
   setTimeout(start, 0);

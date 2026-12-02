@@ -133,7 +133,7 @@ function parseFraction(raw: string): number | undefined {
  */
 function parseCssString(raw: string): string | undefined {
   const quote = raw[0];
-  if (raw.length < 2 || (quote !== '"' && quote !== "'") || raw.at(-1) !== quote) {
+  if (raw.length < 2 || (quote !== '"' && quote !== "'") || raw[raw.length - 1] !== quote) {
     return undefined;
   }
   const body = raw.slice(1, -1);
