@@ -48,6 +48,13 @@ export interface DrainQueues {
    * stage, so no retry loop is possible).
    */
   readonly nearViewport: Set<Element>;
+  /**
+   * Set while the drain flushes the corrections of paragraphs it has just
+   * re-broken: a correction flush that re-breaks or gives back one of them
+   * adds it here instead of announcing it, and the drain announces each once
+   * when the flush is done. Null otherwise.
+   */
+  relayouts: Set<HTMLElement> | null;
   /** Forget every queued width and correction for `p`. */
   drop(p: HTMLElement): void;
 }
@@ -64,6 +71,7 @@ export function createDrainQueues(): DrainQueues {
     pendingCorrections,
     hiddenCorrections,
     nearViewport,
+    relayouts: null,
     drop(p) {
       pendingWidths.delete(p);
       pendingFloatRelayout.delete(p);
@@ -159,13 +167,9 @@ export function createDrain(queues: DrainQueues, host: DrainHost) {
               } else {
                 nearViewport.delete(e.target);
                 // Removed-from-DOM paragraphs would otherwise pin their
-                // detached segment DOM in the queues until destroy().
-                if (!e.target.isConnected) {
-                  const t = e.target as HTMLElement;
-                  hiddenCorrections.delete(t);
-                  pendingCorrections.delete(t);
-                  pendingWidths.delete(t);
-                }
+                // detached segment DOM in the queues until destroy(), and a
+                // queued re-layout would re-break one that is off the page.
+                if (!e.target.isConnected) queues.drop(e.target as HTMLElement);
               }
             }
             if (promoted) scheduleSlice();
@@ -282,6 +286,12 @@ export function createDrain(queues: DrainQueues, host: DrainHost) {
       }
     }
     let wrote = false;
+    const hasFloat = (el: HTMLElement): boolean =>
+      (host.ownedState(el)?.scan.floatIntrusion ?? null) !== null;
+    /** Float paragraphs re-broken in this slice. Their corrections are
+     * flushed below, in the same slice, and that flush can re-break one
+     * again, so each is announced once, after it. */
+    const announceAfterFlush = new Set<HTMLElement>();
     while (pendingCursor < pendingOrder.length) {
       if (wrote && performance.now() - start > SLICE_BUDGET_MS) break;
       const el = pendingOrder[pendingCursor++]!;
@@ -302,6 +312,10 @@ export function createDrain(queues: DrainQueues, host: DrainHost) {
       if (outcome.changed) {
         if (outcome.pending !== null) pendingCorrections.set(el, outcome.pending);
         wrote = true;
+        if (outcome.pending !== null && hasFloat(el)) {
+          announceAfterFlush.add(el);
+          continue;
+        }
         host.emitRelayout(el);
         // onRelayout may call destroy(); stop before touching anything else.
         if (host.destroyed()) return;
@@ -319,16 +333,27 @@ export function createDrain(queues: DrainQueues, host: DrainHost) {
     // one per article — so the extra forced layout stays bounded); everything
     // else keeps the batched read slices.
     if (wrote) {
-      const floats = [...pendingCorrections.keys()].filter(
-        (el) => (host.ownedState(el)?.scan.floatIntrusion ?? null) !== null,
-      );
+      const floats = [...pendingCorrections.keys()].filter(hasFloat);
+      const reannounced = new Set<HTMLElement>();
       if (floats.length > 0) {
         const batch: PatchEntry[] = floats.map((el) => {
           const pending = pendingCorrections.get(el)!;
           pendingCorrections.delete(el);
           return { p: el, pending };
         });
-        host.flushPatches(batch);
+        queues.relayouts = reannounced;
+        try {
+          host.flushPatches(batch);
+        } finally {
+          queues.relayouts = null;
+        }
+        if (host.destroyed()) return;
+      }
+      for (const el of new Set([...announceAfterFlush, ...reannounced])) {
+        // Given back to the engine during the flush by the float check, which
+        // announces that itself.
+        if (!reannounced.has(el) && host.ownedState(el)?.enhanced !== true) continue;
+        host.emitRelayout(el);
         if (host.destroyed()) return;
       }
     }

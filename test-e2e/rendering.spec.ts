@@ -144,6 +144,159 @@ test("the <style> fallback is reinstalled after it is removed", async ({ page })
 });
 
 // ---------------------------------------------------------------------------
+// Resize drain
+// ---------------------------------------------------------------------------
+
+/** A paragraph opening with a floated element, appended to #host. */
+const FLOAT_PARAGRAPH_CSS = `
+  #drain-float { width: 356px; margin: 0; font: 17.6px/24px Georgia, serif; text-align: justify; }
+  #drain-float > .marker {
+    float: left; box-sizing: border-box; width: 25%; height: var(--float-height, 76px);
+    margin-right: 8px; background: #ddd;
+  }
+  #drain-float .pct { display: inline-block; width: 12%; height: 10px; background: #f99; }
+`;
+const FLOAT_PARAGRAPH_PROSE =
+  "Among the numerous advantages promised by a well constructed Union, none " +
+  "deserves to be more accurately developed than its tendency to break and " +
+  "control the violence of faction. The careful setting of every line makes " +
+  "the relationship visible.";
+
+test("a paragraph removed while its float re-layout is queued is not re-laid out", async ({
+  page,
+}) => {
+  const r = await page.evaluate(
+    async ([css, prose]) => {
+      // Viewport reports are delivered by hand, and animation frames run only
+      // when flushed, so the removal lands between queueing and draining.
+      const observers: Array<{
+        options: IntersectionObserverInit | undefined;
+        callback: IntersectionObserverCallback;
+      }> = [];
+      const RealIO = window.IntersectionObserver;
+      window.IntersectionObserver = class {
+        constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+          observers.push({ options, callback });
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+        takeRecords() {
+          return [];
+        }
+      } as unknown as typeof IntersectionObserver;
+
+      const style = document.createElement("style");
+      style.textContent = css;
+      document.head.append(style);
+      const p = document.createElement("p");
+      p.id = "drain-float";
+      p.innerHTML = `<span class="marker"></span>${prose}`;
+      document.getElementById("host")!.replaceChildren(p);
+      const relayouts: boolean[] = [];
+      const c = window.__justif.justify([p], {
+        onRelayout: (el: HTMLElement) => relayouts.push(el.isConnected),
+      });
+      window.IntersectionObserver = RealIO;
+      await c.ready;
+      await new Promise((r) => setTimeout(r, 300));
+      const enhanced = p.hasAttribute("data-justif");
+
+      const frames: FrameRequestCallback[] = [];
+      const realRaf = window.requestAnimationFrame;
+      window.requestAnimationFrame = (cb) => {
+        frames.push(cb);
+        return frames.length;
+      };
+      try {
+        relayouts.length = 0;
+        // Only the float changes: its resize observer queues a float re-layout.
+        p.style.setProperty("--float-height", "124px");
+        const deadline = performance.now() + 2000;
+        while (frames.length === 0 && performance.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 20));
+        }
+        const queued = frames.length > 0;
+        p.remove();
+        const view = observers.find((o) => o.options?.rootMargin !== undefined)!;
+        view.callback(
+          [{ target: p, isIntersecting: false } as unknown as IntersectionObserverEntry],
+          view as unknown as IntersectionObserver,
+        );
+        for (let i = 0; i < 10 && frames.length > 0; i++) {
+          for (const cb of frames.splice(0)) cb(performance.now());
+        }
+        return { enhanced, queued, relayouts: [...relayouts] };
+      } finally {
+        window.requestAnimationFrame = realRaf;
+        c.destroy();
+      }
+    },
+    [FLOAT_PARAGRAPH_CSS, FLOAT_PARAGRAPH_PROSE] as const,
+  );
+  expect(r.enhanced).toBe(true);
+  expect(r.queued, "test precondition: the float resize queued a drain slice").toBe(true);
+  expect(r.relayouts).toEqual([]);
+});
+
+test("onRelayout fires once per paragraph when a float flush re-breaks it", async ({ page }) => {
+  const r = await page.evaluate(
+    async ([css, prose]) => {
+      const style = document.createElement("style");
+      // A fixed-width float, so only the object below changes with the width.
+      style.textContent = `${css} #drain-float > .marker { width: 89px; }`;
+      document.head.append(style);
+      const p = document.createElement("p");
+      p.id = "drain-float";
+      // The percentage-width object changes size with the paragraph, so the
+      // correction read after each re-break finds it resized and re-breaks
+      // again inside the same flush.
+      const words = prose.split(" ");
+      words.splice(30, 0, '<span class="pct"></span>');
+      p.innerHTML = `<span class="marker"></span>${words.join(" ")}`;
+      document.getElementById("host")!.replaceChildren(p);
+      /** Calls made in one synchronous turn share a turn number. */
+      let turn = 0;
+      let turnOpen = false;
+      const turns: number[] = [];
+      let skipped = "";
+      const c = window.__justif.justify([p], {
+        onRelayout: () => {
+          if (!turnOpen) {
+            turnOpen = true;
+            queueMicrotask(() => {
+              turn++;
+              turnOpen = false;
+            });
+          }
+          turns.push(turn);
+        },
+        onSkip: (_p: HTMLElement, why: string) => {
+          skipped = why;
+        },
+      });
+      await c.ready;
+      await new Promise((r) => setTimeout(r, 300));
+      turns.length = 0;
+      for (const width of [340, 320, 350]) {
+        p.style.width = `${width}px`;
+        await new Promise((r) => setTimeout(r, 200));
+      }
+      const enhanced = p.hasAttribute("data-justif");
+      c.destroy();
+      const perTurn = new Map<number, number>();
+      for (const t of turns) perTurn.set(t, (perTurn.get(t) ?? 0) + 1);
+      return { enhanced, skipped, calls: turns.length, worst: Math.max(0, ...perTurn.values()) };
+    },
+    [FLOAT_PARAGRAPH_CSS, FLOAT_PARAGRAPH_PROSE] as const,
+  );
+  expect(r.skipped).toBe("");
+  expect(r.enhanced).toBe(true);
+  expect(r.calls).toBeGreaterThanOrEqual(3);
+  expect(r.worst).toBe(1);
+});
+
+// ---------------------------------------------------------------------------
 // Clipboard
 // ---------------------------------------------------------------------------
 
