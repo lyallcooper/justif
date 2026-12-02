@@ -390,7 +390,6 @@ test("repatches a sibling resized by an intrinsic-size guard", async ({ page }) 
       "The sibling begins with a stable measure, but the first paragraph's guard changes that " +
       "measure and therefore requires the entire batch to be checked again.";
     host.append(source, sibling);
-    const siblingMarkup = sibling.innerHTML;
 
     const controller = window.__justif.justify([source, sibling], {
       protrusion: false,
