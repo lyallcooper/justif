@@ -535,7 +535,7 @@ function protrusionTable(
  * nothing, which is the right answer for a two-glyph rendering anyway.
  */
 function renderedChar(ch: string, run: RunMetrics): string {
-  return caseTransformedText(ch, run.textTransform);
+  return caseTransformedText(ch, run.textTransform, run.textTransformLang);
 }
 
 /**

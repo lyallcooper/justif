@@ -662,7 +662,8 @@ function inlineInsets(
  * anything inside it. The mapping is never justif's to compute: a DOM probe
  * carrying the property renders exactly what the run will, so source text in
  * gives transformed width out — length-changing mappings (`ß`→`SS`) and
- * locale-sensitive casing (Turkish dotless i) come out right without the item
+ * locale-sensitive casing (Turkish dotless i; the probe also carries the
+ * run's `lang`, which is what selects it) come out right without the item
  * model ever holding anything but source text.
  *
  * `capitalize` is the one value whose rendering depends on POSITION rather
@@ -948,8 +949,8 @@ export function readParagraph(p: HTMLElement, batch?: ScanBatch): ParagraphScan 
 
   const specs: FontSpec[] = [];
   const keyToIndex = new Map<string, number>();
-  const indexSpec = (style: CSSStyleDeclaration): number => {
-    const spec = fontSpecOf(style);
+  const indexSpec = (style: CSSStyleDeclaration, el?: Element): number => {
+    const spec = fontSpecOf(style, el);
     // Deduped on MORE than the width-cache key: `hyphens` is deliberately
     // outside FontSpec.key (it cannot change a measurement, so runs that
     // differ only there must share cached widths) but it IS read per run, to
@@ -964,7 +965,7 @@ export function readParagraph(p: HTMLElement, batch?: ScanBatch): ParagraphScan 
     return specs.length - 1;
   };
 
-  const baseSpec = indexSpec(cs);
+  const baseSpec = indexSpec(cs, p);
   for (const pseudo of ["::before", "::after"]) {
     const generated = readGeneratedText(view.getComputedStyle(p, pseudo), cs, indexSpec);
     if (generated !== null) return `generated content on the paragraph ${pseudo}`;
@@ -1158,7 +1159,7 @@ export function readParagraph(p: HTMLElement, batch?: ScanBatch): ParagraphScan 
         walk(
           el,
           [...chain, el],
-          indexSpec(elStyle),
+          indexSpec(elStyle, el),
           childKey,
           firstLetterInnerStyle(elStyle, cs),
         );

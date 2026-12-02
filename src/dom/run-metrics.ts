@@ -274,6 +274,7 @@ export function buildRunMetrics(
         spec.textTransform === "uppercase" || spec.textTransform === "lowercase"
           ? spec.textTransform
           : undefined,
+      textTransformLang: spec.lang ?? undefined,
       protrusion: perFont,
       protrusionFirst: perFontFirst,
       protrusionCredit: perFontCredit,

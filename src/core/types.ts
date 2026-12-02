@@ -63,6 +63,9 @@ export interface RunMetrics {
    * where a word starts, which a per-character lookup cannot answer.
    */
   textTransform?: "uppercase" | "lowercase";
+  /** The content language `textTransform` maps case by (see
+   * `caseTransformedText`); absent for the default mapping. */
+  textTransformLang?: string;
   /**
    * Hand-tuned protrusion table matched to this run's font (microtype's
    * per-font configs). Overrides BuildOptions.protrusion for this run;
@@ -550,16 +553,34 @@ export function lineWidthAt(widths: LineWidths, line: number): number {
  * measurer's length checks, so the two sides can never disagree about which
  * glyph a source character became.
  *
- * Deliberately locale-naive where the rendering engine is not (a probe under
- * lang="tr" uppercases `i` to `İ`; this maps it to `I`): it answers which
- * protrusion-table entry to look under and whether a mapping changes length,
- * never what the engine draws — widths always come from a probe carrying the
- * real property — and a miss on a locale-special glyph merely forgoes its
- * protrusion. Values other than the two supported mappings pass text through
- * unchanged.
+ * `lang` is the run's content language, which engines case-map by: under
+ * "tr" `i` uppercases to `İ`, under "el" uppercase drops the tonos, and
+ * under "lt" lowercase can add a dot, which changes the length. Without it,
+ * or when the JavaScript engine rejects it as a locale, the default mapping
+ * applies, as it does in the browser for a language with no rules of its
+ * own. It answers which protrusion-table entry to look under and whether a
+ * mapping changes length, never what the engine draws: widths always come
+ * from a probe carrying the real property and language. Values other than
+ * the two supported mappings pass text through unchanged.
  */
-export function caseTransformedText(text: string, transform: string | undefined): string {
-  if (transform === "uppercase") return text.toUpperCase();
-  if (transform === "lowercase") return text.toLowerCase();
-  return text;
+export function caseTransformedText(
+  text: string,
+  transform: string | undefined,
+  lang?: string | null,
+): string {
+  if (transform !== "uppercase" && transform !== "lowercase") return text;
+  if (lang) {
+    // Chromium case-maps lang="tr_TR" as Turkish (WebKit does not), but Intl
+    // rejects the underscore outright; following Chromium costs at most a
+    // protrusion lookup in WebKit, since widths come from the probe.
+    const locale = lang.replace(/_/g, "-");
+    try {
+      return transform === "uppercase"
+        ? text.toLocaleUpperCase(locale)
+        : text.toLocaleLowerCase(locale);
+    } catch {
+      // Not a well-formed language tag (RangeError): the default mapping.
+    }
+  }
+  return transform === "uppercase" ? text.toUpperCase() : text.toLowerCase();
 }

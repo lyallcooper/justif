@@ -58,10 +58,21 @@ export interface FontSpec {
    * Nothing here ever maps the text itself. The probe is fed SOURCE text and
    * returns the width of its rendered form, so a mapping that changes length
    * (`ß`→`SS`, `ﬁ`→`FI`) never reaches the item model, whose offsets stay
-   * source offsets — and locale-sensitive casing (Turkish dotless i, Greek
-   * final sigma) comes out right without reading the run's `lang`.
+   * source offsets. Locale-sensitive casing (Turkish dotted İ, Greek
+   * uppercase without accents) comes out right because the probe also
+   * carries the run's `lang`.
    */
   textTransform: string;
+  /**
+   * The run's content language (its nearest `lang` attribute) when it has a
+   * `text-transform`, else null. Part of the cache key and set on the probe:
+   * engines case-map by the content language, and a probe left to inherit
+   * the body's would measure `ά` uppercased to `Ά` in a Greek run that
+   * renders `Α`. Without a transform the language changes nothing measured
+   * here, so it stays null and such runs share their widths across
+   * languages.
+   */
+  lang: string | null;
   /**
    * Computed `font-kerning` ("auto" default). Part of the cache key: turning
    * kerning off changes the advance of every kerned pair. Applied as canvas
@@ -115,7 +126,9 @@ function spacingPx(value: string): number | null {
   return /^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?(?:px)?$/i.test(value) ? parseFloat(value) : null;
 }
 
-export function fontSpecOf(style: CSSStyleDeclaration): FontSpec {
+/** `style` as a FontSpec; `el`, the element it was computed for, supplies
+ * the content language a `text-transform` maps case by. */
+export function fontSpecOf(style: CSSStyleDeclaration, el?: Element): FontSpec {
   const letterSpacing = spacingPx(style.letterSpacing);
   const wordSpacing = spacingPx(style.wordSpacing);
   const computed = (property: string, fallback = "normal"): string =>
@@ -153,12 +166,16 @@ export function fontSpecOf(style: CSSStyleDeclaration): FontSpec {
     numeric: computed("font-variant-numeric"),
     variantPosition: computed("font-variant-position"),
     textTransform: computed("text-transform", "none"),
+    lang: null,
     kerning: computed("font-kerning", "auto"),
     textRendering: computed("text-rendering", "auto").toLowerCase(),
     direction: style.direction === "rtl" ? "rtl" : "ltr",
     key: "",
     needsDomMeasurement: false,
   };
+  if (spec.textTransform !== "none" && el !== undefined) {
+    spec.lang = el.closest("[lang]")?.getAttribute("lang") ?? null;
+  }
   spec.key = [
     spec.style,
     spec.weight,
@@ -179,6 +196,8 @@ export function fontSpecOf(style: CSSStyleDeclaration): FontSpec {
     spec.numeric,
     spec.variantPosition,
     spec.textTransform,
+    // `lang=""` (declared unknown) is not the same as no attribute at all.
+    spec.lang === null ? "" : `lang=${spec.lang}`,
     spec.kerning,
     spec.textRendering,
   ].join("|");
@@ -333,6 +352,8 @@ export function applyFontSpec(el: HTMLElement, spec: FontSpec): void {
   // Not a font property: it decides which glyphs get shaped at all, so the
   // probe renders the run's actual text rather than its source.
   el.style.setProperty("text-transform", spec.textTransform);
+  // The language that transform maps case by (see FontSpec.lang).
+  if (spec.lang !== null) el.lang = spec.lang;
   el.style.setProperty("font-variant-alternates", spec.variantAlternates);
   el.style.setProperty("font-variant-caps", spec.variantCaps);
   el.style.setProperty("font-variant-east-asian", spec.variantEastAsian);
@@ -666,7 +687,7 @@ const bearingCache = new Map<string, Map<string, { l: number; r: number }>>();
  * still index the glyph run.
  */
 export function transformedText(text: string, spec: FontSpec): string {
-  return caseTransformedText(text, spec.textTransform);
+  return caseTransformedText(text, spec.textTransform, spec.lang);
 }
 
 /**
