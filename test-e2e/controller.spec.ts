@@ -536,3 +536,83 @@ test("the selectionchange listener lives only as long as a controller does", asy
   await page.evaluate(() => window.__justif.controller!.destroy());
   expect(await listeners()).toBe(0);
 });
+
+/**
+ * Open a page whose paragraphs carry style attributes in their markup, served
+ * with or without a policy that forbids inline styles. Under the policy those
+ * attributes are kept as text but never applied.
+ */
+async function openMarkupStylePage(page: Page, strict: boolean): Promise<void> {
+  await page.route("**/test-e2e/markup-style.html", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      headers: strict
+        ? { "Content-Security-Policy": "style-src 'self'; script-src 'self' 'unsafe-inline'" }
+        : {},
+      body:
+        `<!doctype html><html lang="en"><body><div id="host">` +
+        ["released", "reread", "edited"]
+          .map(
+            (id) =>
+              `<p id="${id}" style="color:  rgb(200, 0, 0) ;font-style:normal">${PROSE}</p>`,
+          )
+          .join("") +
+        `</div><script type="module">` +
+        `import { justify, unjustify } from "../dist/index.js";` +
+        `const host = document.getElementById("host");` +
+        `host.style.width = "440px"; host.style.font = "17px/1.45 Georgia, serif";` +
+        `host.style.textAlign = "justify";` +
+        `window.__justif = { justify, unjustify }; window.__ready = true;` +
+        `</script></body></html>`,
+    }),
+  );
+  await page.goto("/test-e2e/markup-style.html");
+  await page.waitForFunction(() => window.__ready === true);
+}
+
+for (const strict of [true, false]) {
+  test(`a paragraph's markup style attribute comes back byte for byte (${
+    strict ? "strict style-src" : "no policy"
+  })`, async ({ page }) => {
+    await openMarkupStylePage(page, strict);
+    const r = await page.evaluate(async () => {
+      const byId = (id: string) => document.getElementById(id)!;
+      const [released, reread, edited] = [byId("released"), byId("reread"), byId("edited")];
+      const read = (p: HTMLElement) => ({
+        attr: p.getAttribute("style"),
+        color: getComputedStyle(p).color,
+      });
+      const markup = read(released);
+      const c = window.__justif.justify([released, reread, edited], { hyphenate: undefined });
+      await c.ready;
+      const enhanced = [released, reread, edited].every((p) => p.hasAttribute("data-justif"));
+      window.__justif.unjustify([released]);
+      // A style change the re-read has to answer, carrying the saved text
+      // across the state it replaces.
+      document.getElementById("host")!.style.fontSize = "18px";
+      const reread1 = c.rescan([reread]).includes(reread);
+      // An author edit while enhanced, through the CSSOM a strict policy allows.
+      edited.style.color = "rgb(0, 0, 200)";
+      c.destroy();
+      return {
+        markup,
+        enhanced,
+        reread: reread1,
+        released: read(released),
+        rereadAfter: read(reread),
+        edited: read(edited),
+      };
+    });
+    expect(r.enhanced, "test precondition: every paragraph enhanced").toBe(true);
+    expect(r.reread, "test precondition: the style change re-read the paragraph").toBe(true);
+    expect(r.markup.attr).toBe("color:  rgb(200, 0, 0) ;font-style:normal");
+    expect(r.markup.color).toBe(strict ? "rgb(0, 0, 0)" : "rgb(200, 0, 0)");
+    // Untouched paragraphs get their own text back, and the policy still
+    // decides whether it applies.
+    expect(r.released).toEqual(r.markup);
+    expect(r.rereadAfter).toEqual(r.markup);
+    // An edited one keeps the author's edit rather than reverting it.
+    expect(r.edited.color).toBe("rgb(0, 0, 200)");
+    expect(r.edited.attr).toContain("rgb(0, 0, 200)");
+  });
+}

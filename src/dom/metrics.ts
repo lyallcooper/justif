@@ -32,7 +32,7 @@ import {
   queueDomTexts,
   requiresDomMeasurement,
 } from "./measure.js";
-import { type ParaPart, type ParaState, states } from "./paragraph-state.js";
+import { declarationSet, type ParaPart, type ParaState, states } from "./paragraph-state.js";
 import { type HardBreak, type ParagraphScan } from "./read.js";
 import type { AdoptionRecord } from "./reread.js";
 import type { ProtrusionSettings } from "./protrusion-tables.js";
@@ -191,6 +191,7 @@ export function createMetricsPass(record: AdoptionRecord, host: MetricsHost) {
         originalStyleAttr: record.carriedStyleAttr.has(p)
           ? (record.carriedStyleAttr.get(p) ?? null)
           : p.getAttribute("style"),
+        originalDeclarations: declarationSet(p.style),
         scan,
         runsMetrics: [],
         specByKey,

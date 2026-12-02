@@ -248,7 +248,7 @@ function restoreParagraphAttributes(copy: Element, live: HTMLElement): void {
     else copy.style.setProperty(mask.property, mask.author, mask.authorPriority);
   }
   // Unchanged since enhancement: the author's attribute text, byte for byte.
-  if (!authorRewroteStyleAttribute(copy, state.originalStyleAttr)) {
+  if (!authorRewroteStyleAttribute(copy, state)) {
     restoreStyleAttribute(copy, state.originalStyleAttr);
   }
 }

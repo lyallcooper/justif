@@ -48,6 +48,15 @@ export interface ParaState {
   owner: symbol;
   original: DocumentFragment;
   originalStyleAttr: string | null;
+  /**
+   * The inline declarations in force when `originalStyleAttr` was saved, as a
+   * `declarationSet`. Usually just that text parsed, but not under a
+   * Content-Security-Policy whose `style-src` lacks `'unsafe-inline'`: a style
+   * attribute written in the markup is kept as text but never applied, so
+   * none of its declarations are in force, and a parse of the text would call
+   * every such paragraph edited.
+   */
+  originalDeclarations: string;
   scan: ParagraphScan;
   runsMetrics: RunMetrics[];
   specByKey: Map<string, FontSpec>;
@@ -191,18 +200,17 @@ export function maskAuthorStyles(
 /**
  * Has the author written to this paragraph's style attribute since justif saved a
  * copy of it? Asked once justif's own declarations are off, and compared as
- * SERIALIZATIONS: the saved copy is the author's original text, which need not
- * equal its own round trip, so comparing it to the live attribute directly would
- * call every paragraph edited.
+ * DECLARATIONS rather than text: the saved copy is the author's original text,
+ * which need not equal its own round trip, so comparing it to the live attribute
+ * directly would call every paragraph edited.
  *
- * The copy is parsed through `cssText`, which reads a declaration block exactly
- * as the attribute does but, unlike `setAttribute`, is not refused (and
- * reported) under a Content-Security-Policy that forbids inline styles.
+ * The comparison is with the declarations that were in force when the copy was
+ * saved, not with a parse of the copy: under a Content-Security-Policy that
+ * forbids inline styles, an attribute from the markup applies nothing, and
+ * neither does the element once justif's declarations are off again.
  */
-export function authorRewroteStyleAttribute(p: HTMLElement, saved: string | null): boolean {
-  const probe = p.ownerDocument.createElement("span");
-  if (saved !== null) probe.style.cssText = saved;
-  return declarationSet(probe.style) !== declarationSet(p.style);
+export function authorRewroteStyleAttribute(el: HTMLElement, state: ParaState): boolean {
+  return declarationSet(el.style) !== state.originalDeclarations;
 }
 
 /**
@@ -265,7 +273,7 @@ export function unmaskAuthorStyle(p: HTMLElement, state: ParaState, property?: s
  */
 export function releaseAuthorStyle(p: HTMLElement, state: ParaState): boolean {
   unmaskAuthorStyle(p, state);
-  if (authorRewroteStyleAttribute(p, state.originalStyleAttr)) return false;
+  if (authorRewroteStyleAttribute(p, state)) return false;
   restoreStyleAttribute(p, state.originalStyleAttr);
   return true;
 }
