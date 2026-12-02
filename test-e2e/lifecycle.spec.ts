@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { openFixture, waitForQuiescence } from "./helpers/fixture.js";
+import { enhance, openFixture, waitForQuiescence } from "./helpers/fixture.js";
 
 /**
  * A paragraph's life with a controller: who owns it, what survives a
@@ -474,4 +474,171 @@ test("applyLayoutOptions() leaves the options outside its subset as constructed"
   );
   await waitForQuiescence(page);
   expect(await lineTexts(page)).toEqual(constructed);
+});
+
+test("applyLayoutOptions re-lays out in place, keeping what it does not own", async ({
+  page,
+}) => {
+  // Same configuration as the rectangular-endings test: a roomier stretch pool
+  // keeps a flush ending reachable at the fixture's own measure.
+  await page.evaluate(async () => {
+    const w = window as unknown as { __relayouts: number };
+    w.__relayouts = 0;
+    const j = window.__justif;
+    j.controller?.destroy();
+    j.controller = j.justify(document.querySelectorAll("#host p"), {
+      hyphenate: j.hyphenateEnUS,
+      protrusion: false,
+      hangingPunctuation: "none",
+      expansion: false,
+      tracking: false,
+      spacing: { stretch: 1, shrink: 1 / 3 },
+      lastLineMinWidth: 1,
+      onRelayout: () => w.__relayouts++,
+    });
+    await j.controller.ready;
+  });
+  await waitForQuiescence(page);
+
+  const readState = () =>
+    page.evaluate(() => {
+      const p = document.getElementById("p1")!;
+      const g = window.__justifLines(p);
+      const last = g.lines[g.lines.length - 1]!;
+      return {
+        endingGap: +(g.contentRight - last.right).toFixed(2),
+        enhanced: p.hasAttribute("data-justif"),
+        managed: window.__justif.controller!.managed.length,
+        relayouts: (window as unknown as { __relayouts: number }).__relayouts,
+      };
+    });
+
+  const before = await readState();
+  // Complete replacement: `spacing` and `lastLineMinWidth` are omitted, so both
+  // must fall back to the library defaults rather than persisting.
+  await page.evaluate(() => {
+    window.__justif.controller!.applyLayoutOptions({
+      protrusion: false,
+      hangingPunctuation: "none",
+      expansion: false,
+      tracking: false,
+    });
+  });
+  await waitForQuiescence(page);
+  const after = await readState();
+  const result = { before, after, relayoutsBefore: before.relayouts, relayoutsAfter: after.relayouts };
+
+  // Rectangular endings before; the default 0.33 floor lets it be ragged after.
+  expect(result.before.endingGap).toBeLessThan(1);
+  expect(result.after.endingGap).toBeGreaterThan(1);
+  // Still the same live enhancement — not torn down and rebuilt.
+  expect(result.before.enhanced).toBe(true);
+  expect(result.after.enhanced).toBe(true);
+  expect(result.after.managed).toBe(result.before.managed);
+  // `onRelayout` is outside LayoutOptions, so it survived — and it reports the
+  // reconfiguration itself, like any other re-layout.
+  expect(result.relayoutsAfter).toBeGreaterThan(result.relayoutsBefore);
+});
+
+/**
+ * Everything the breaker itself is configured by has to reach it, not just
+ * the settings the run metrics are rebuilt from. Only `lastLineMinWidth`
+ * moves here — the spacing pool is identical either side — so a rendering
+ * that does not change is a reconfiguration the line breaking never saw.
+ */
+test("applyLayoutOptions reaches the line breaker, not only the metrics", async ({ page }) => {
+  const config = {
+    protrusion: false,
+    hangingPunctuation: "none",
+    expansion: false,
+    tracking: false,
+    spacing: { stretch: 1, shrink: 1 / 3 },
+  };
+  await page.evaluate(async (config) => {
+    const j = window.__justif;
+    j.controller?.destroy();
+    j.controller = j.justify(document.querySelectorAll("#host p"), {
+      ...config,
+      hyphenate: j.hyphenateEnUS,
+      lastLineMinWidth: 0,
+    });
+    await j.controller.ready;
+  }, config);
+  await waitForQuiescence(page);
+
+  const endingGap = () =>
+    page.evaluate(() => {
+      const g = window.__justifLines(document.getElementById("p1")!);
+      return +(g.contentRight - g.lines[g.lines.length - 1]!.right).toFixed(2);
+    });
+
+  const before = await endingGap();
+  await page.evaluate((config) => {
+    window.__justif.controller!.applyLayoutOptions({ ...config, lastLineMinWidth: 1 });
+  }, config);
+  await waitForQuiescence(page);
+  const after = await endingGap();
+
+  // Ragged at 0, rectangular at 1.
+  expect(before).toBeGreaterThan(1);
+  expect(after).toBeLessThan(1);
+});
+
+test("applyLayoutOptions keeps the hyphenator it was constructed with", async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const host = document.getElementById("host")!;
+    const p = document.createElement("p");
+    // A measure too narrow for the long word: hyphenation is not merely
+    // preferred here, it is the only way to set the paragraph.
+    p.style.cssText = "width: 120px; text-align: justify; font: 17px Georgia, serif";
+    p.textContent =
+      "Alpha beta antidisestablishmentarianism gamma delta epsilon zeta eta theta.";
+    host.append(p);
+    const skips: string[] = [];
+    const controller = window.__justif.justify(p, {
+      hyphenate: window.__justif.hyphenateEnUS,
+      expansion: false,
+      tracking: false,
+      onSkip: (_el: HTMLElement, reason: string) => skips.push(reason),
+    });
+    await controller.ready;
+    const before = p.querySelectorAll(".justif-hyphen").length;
+    controller.applyLayoutOptions({ protrusion: false, hangingPunctuation: "none" });
+    const after = p.querySelectorAll(".justif-hyphen").length;
+    controller.destroy();
+    p.remove();
+    return { before, after, skips };
+  });
+
+  expect(result.skips).toEqual([]);
+  expect(result.before).toBeGreaterThan(0);
+  // Still hyphenating after the reconfiguration: `hyphenate` is outside
+  // LayoutOptions, so replacing the layout config cannot drop it.
+  expect(result.after).toBeGreaterThan(0);
+});
+
+test("destroy() restores the original DOM byte-identically", async ({ page }) => {
+  const before = await page.evaluate(() => document.getElementById("host")!.innerHTML);
+  await enhance(page, { hyphenate: true });
+  const enhanced = await page.evaluate(() => document.getElementById("host")!.innerHTML);
+  expect(enhanced).not.toBe(before);
+  await page.evaluate(() => window.__justif.controller!.destroy());
+  const after = await page.evaluate(() => document.getElementById("host")!.innerHTML);
+  expect(after).toBe(before);
+});
+
+test("justify() is idempotent and foreign controllers don't hijack state", async ({ page }) => {
+  await enhance(page, { hyphenate: true });
+  const first = await page.locator(".justif-seg").count();
+  const html = await page.evaluate(() => document.getElementById("host")!.innerHTML);
+  await page.evaluate(async () => {
+    const j = window.__justif;
+    const c = j.justify(document.querySelectorAll("#host p"), { lastLineMinWidth: 0.33 });
+    await c.ready;
+    c.destroy();
+  });
+  const second = await page.locator(".justif-seg").count();
+  expect(second).toBe(first);
+  const htmlAfter = await page.evaluate(() => document.getElementById("host")!.innerHTML);
+  expect(htmlAfter).toBe(html);
 });

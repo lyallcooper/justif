@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { openFixture } from "./helpers/fixture.js";
+import { enhance, openFixture } from "./helpers/fixture.js";
 
 /**
  * Which paragraphs justif takes on, and which it leaves to the browser.
@@ -566,4 +566,119 @@ test("zoom inside a paragraph, or a float in a scaled one, stays native", async 
   expect(result["inline-zoom"]!.reason).toBe("zoom on inline <span>");
   expect(result["scaled-float"]!.enhanced).toBe(false);
   expect(result["scaled-float"]!.reason).toBe("float in a scaled or zoomed paragraph");
+});
+
+test("onSkip reports one reason per declined paragraph", async ({ page }) => {
+  const reasons = await page.evaluate(async () => {
+    const cases: Array<[string, () => HTMLElement]> = [
+      [
+        "margin",
+        () => {
+          const p = document.createElement("p");
+          p.innerHTML = 'Text with a <code style="margin: 0 4px">chip</code> that has margins.';
+          return p;
+        },
+      ],
+      [
+        "transform",
+        () => {
+          // `capitalize` is the one text-transform still out of scope: what it
+          // renders depends on where a word starts, and words are measured in
+          // isolation. uppercase/lowercase are measured, not skipped.
+          const p = document.createElement("p");
+          p.style.textTransform = "capitalize";
+          p.textContent = "Transformed paragraph text renders different glyphs.";
+          return p;
+        },
+      ],
+      [
+        "stretch",
+        () => {
+          const p = document.createElement("p");
+          p.style.fontStretch = "75%";
+          p.textContent = "A condensed paragraph is outside the expansion model.";
+          return p;
+        },
+      ],
+      [
+        "br",
+        () => {
+          const p = document.createElement("p");
+          p.innerHTML = "Line one<br>line two.";
+          return p;
+        },
+      ],
+      [
+        "fine",
+        () => {
+          const p = document.createElement("p");
+          p.textContent = "A perfectly ordinary paragraph of justified prose.";
+          return p;
+        },
+      ],
+    ];
+    const host = document.getElementById("host")!;
+    const byId = new Map<string, HTMLElement>();
+    for (const [id, make] of cases) {
+      const el = make();
+      el.style.width = "300px";
+      host.append(el);
+      byId.set(id, el);
+    }
+    const skips: Record<string, string> = {};
+    const ctl = window.__justif.justify([...byId.values()], {
+      onSkip: (el: HTMLElement, reason: string) => {
+        for (const [id, candidate] of byId) if (candidate === el) skips[id] = reason;
+      },
+    } as object);
+    await ctl.ready;
+    const enhancedFine = byId.get("fine")!.hasAttribute("data-justif");
+    const enhancedBr = byId.get("br")!.hasAttribute("data-justif");
+    ctl.destroy();
+    for (const el of byId.values()) el.remove();
+    return { skips, enhancedFine, enhancedBr };
+  });
+  expect(reasons.enhancedFine).toBe(true);
+  expect(reasons.enhancedBr).toBe(true);
+  expect(reasons.skips["fine"]).toBeUndefined();
+  expect(reasons.skips["br"]).toBeUndefined();
+  expect(reasons.skips["margin"]).toContain("margin");
+  expect(reasons.skips["transform"]).toContain("text-transform");
+  expect(reasons.skips["stretch"]).toContain("font-stretch");
+});
+
+test("Unicode line and paragraph separators leave paragraphs native", async ({
+  page,
+}) => {
+  const sources = [
+    "A line separator\u2028must remain under native browser layout.",
+    "A paragraph separator\u2029must remain under native browser layout.",
+  ];
+  await page.evaluate((texts) => {
+    const host = document.createElement("div");
+    host.id = "forced-separator-host";
+    host.style.width = "340px";
+    for (const text of texts) {
+      const p = document.createElement("p");
+      p.style.cssText = "font:20px/1.5 Georgia,serif;text-align:justify;margin:0";
+      p.textContent = text;
+      host.append(p);
+    }
+    document.body.append(host);
+  }, sources);
+
+  await enhance(page, {}, "#forced-separator-host p");
+
+  const result = await page
+    .locator("#forced-separator-host p")
+    .evaluateAll((paragraphs) =>
+      paragraphs.map((p) => ({
+        enhanced: p.hasAttribute("data-justif"),
+        text: p.textContent,
+        segments: p.querySelectorAll(".justif-seg").length,
+      })),
+    );
+  expect(result).toEqual(
+    sources.map((text) => ({ enhanced: false, text, segments: 0 })),
+  );
 });
