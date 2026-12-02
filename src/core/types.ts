@@ -139,45 +139,6 @@ export interface RunText {
    * or (for a piece that produces none) an earlier one. */
   endEdge?: InlineEdge;
   /**
-   * Suppresses character protrusion at both sides of EVERY box this piece
-   * produces, inserted hyphens included.
-   * @deprecated Mark the painted element's real open and close with
-   * `startEdge: { advancePx: 0, protrusionPx: 0 }` and the matching
-   * `endEdge` instead. Only the boxes at those boundaries then forgo
-   * character protrusion, which is what the decoration is in the way of.
-   */
-  paintedBox?: boolean;
-  /** @deprecated The line-start half of `paintedBox`; use `startEdge`. */
-  paintedStart?: boolean;
-  /** @deprecated The line-end half of `paintedBox`; use `endEdge`. */
-  paintedEnd?: boolean;
-  /**
-   * Fixed line-start protrusion of a painted inline box, normally the
-   * distance from its border edge through its inline-start padding to the
-   * text. Its presence, even as 0, makes the start boundary fixed.
-   * @deprecated Use `startEdge.protrusionPx`. Together with `padStartPx`
-   * (padding and border of every element opening at this box) it reads as
-   * `startEdge: { advancePx: padStartPx, protrusionPx: max(this, padStartPx) }`.
-   */
-  boxStartProtrusionPx?: number;
-  /**
-   * Line-end counterpart of `boxStartProtrusionPx`.
-   * @deprecated Use `endEdge.protrusionPx`, as for `boxStartProtrusionPx`.
-   */
-  boxEndProtrusionPx?: number;
-  /**
-   * Inline padding+border px preceding this piece's first box.
-   * @deprecated Use `startEdge: { advancePx }`, without `protrusionPx` for
-   * an unpainted inset.
-   */
-  padStartPx?: number;
-  /**
-   * Inline padding+border px following this piece's last box.
-   * @deprecated Use `endEdge: { advancePx }`, without `protrusionPx` for an
-   * unpainted inset.
-   */
-  padEndPx?: number;
-  /**
    * Set when this piece lives inside a `white-space: nowrap` inline
    * element: no break opportunity may be created between two boxes that
    * share a key (spaces stay justification-flexible, they just cannot

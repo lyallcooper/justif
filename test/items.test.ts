@@ -877,11 +877,16 @@ describe("inline box extras (padding/border)", () => {
 
   const protrusionOpts: Partial<BuildOptions> = { protrusion: latinProtrusion };
 
-  it("folds padStart/padEnd into the element's first/last box widths", () => {
+  it("folds an element's edge advances into its first and last box widths", () => {
     const para = buildItems(
       [
         { text: "see ", run: 0 },
-        { text: "chip words", run: 1, padStartPx: 3, padEndPx: 5 },
+        {
+          text: "chip words",
+          run: 1,
+          startEdge: { advancePx: 3 },
+          endEdge: { advancePx: 5 },
+        },
         { text: " after", run: 0 },
       ],
       [mockRun(), mockRun()],
@@ -899,11 +904,11 @@ describe("inline box extras (padding/border)", () => {
     expect(boxes[3]!.width).toBeCloseTo(mockMeasure.width("after", mockRun()));
   });
 
-  it("carries pending padStart across a whitespace-only first piece", () => {
+  it("carries a pending opening edge across a whitespace-only first piece", () => {
     const para = buildItems(
       [
-        { text: " ", run: 1, padStartPx: 4 },
-        { text: "word", run: 2, padEndPx: 6 },
+        { text: " ", run: 1, startEdge: { advancePx: 4 } },
+        { text: "word", run: 2, endEdge: { advancePx: 6 } },
       ],
       [mockRun(), mockRun(), mockRun()],
       defaultBuildOptions,
@@ -927,7 +932,7 @@ describe("inline box extras (padding/border)", () => {
     expect(bareBox.rp).toBeGreaterThan(0);
 
     const padded = buildItems(
-      [{ text: '"quote."', run: 0, padStartPx: 2, padEndPx: 2 }],
+      [{ text: '"quote."', run: 0, startEdge: { advancePx: 2 }, endEdge: { advancePx: 2 } }],
       [mockRun()],
       { ...defaultBuildOptions, ...protrusionOpts },
       mockMeasure,
@@ -941,7 +946,7 @@ describe("inline box extras (padding/border)", () => {
   it("computes expansion and tracking flex from the glyph width, not the padded width", () => {
     const w = mockMeasure.width("chip", mockRun());
     const para = buildItems(
-      [{ text: "chip", run: 0, padStartPx: 10, padEndPx: 10 }],
+      [{ text: "chip", run: 0, startEdge: { advancePx: 10 }, endEdge: { advancePx: 10 } }],
       [mockRun()],
       {
         ...defaultBuildOptions,
@@ -956,9 +961,16 @@ describe("inline box extras (padding/border)", () => {
     expect(box.trackStretch).toBeCloseTo(w * 0.03);
   });
 
-  it("suppresses glyph and inserted-hyphen protrusion inside a painted inline box", () => {
+  it("keeps an inserted hyphen's protrusion inside a painted inline", () => {
     const para = buildItems(
-      [{ text: '"beautiful,"', run: 0, paintedBox: true }],
+      [
+        {
+          text: '"beautiful,"',
+          run: 0,
+          startEdge: { protrusionPx: 0 },
+          endEdge: { protrusionPx: 0 },
+        },
+      ],
       [mockRun()],
       {
         ...defaultBuildOptions,
@@ -972,9 +984,10 @@ describe("inline box extras (padding/border)", () => {
     expect(boxes[0]!.lp).toBe(0);
     expect(boxes[0]!.lpFirst).toBe(0);
     expect(boxes[boxes.length - 1]!.rp).toBe(0);
-    expect(hyphen?.type).toBe(ItemType.Penalty);
+    // A line that breaks at the hyphen ends in an internal slice, with no
+    // decoration at its edge, so the hyphen hangs as it would in plain text.
     if (hyphen?.type !== ItemType.Penalty) throw new Error("expected hyphen penalty");
-    expect(hyphen.rp).toBe(0);
+    expect(hyphen.rp).toBeGreaterThan(0);
   });
 
   it("suppresses character protrusion only on a side actually painted", () => {
@@ -983,7 +996,7 @@ describe("inline box extras (padding/border)", () => {
       protrusion: { '"': { l: 300 }, ",": { r: 500 } },
     };
     const start = buildItems(
-      [{ text: '"edge,', run: 0, paintedStart: true }],
+      [{ text: '"edge,', run: 0, startEdge: { protrusionPx: 0 } }],
       [mockRun()],
       opts,
       mockMeasure,
@@ -992,7 +1005,7 @@ describe("inline box extras (padding/border)", () => {
     expect(start.rp).toBeGreaterThan(0);
 
     const end = buildItems(
-      [{ text: '"edge,', run: 0, paintedEnd: true }],
+      [{ text: '"edge,', run: 0, endEdge: { protrusionPx: 0 } }],
       [mockRun()],
       opts,
       mockMeasure,
@@ -1010,8 +1023,8 @@ describe("inline box extras (padding/border)", () => {
           // Zero-valued markers identify the painter's REAL open/close.
           // Boxes between them can end an internal line slice and should
           // still use their glyph protrusion.
-          boxStartProtrusionPx: 0,
-          boxEndProtrusionPx: 0,
+          startEdge: { protrusionPx: 0 },
+          endEdge: { protrusionPx: 0 },
         },
       ],
       [mockRun()],
@@ -1030,11 +1043,8 @@ describe("inline box extras (padding/border)", () => {
       {
         text: '"halo."',
         run: 0,
-        paintedBox: true,
-        padStartPx: 6,
-        padEndPx: 8,
-        boxStartProtrusionPx: 6,
-        boxEndProtrusionPx: 8,
+        startEdge: { advancePx: 6, protrusionPx: 6 },
+        endEdge: { advancePx: 8, protrusionPx: 8 },
       },
     ];
     const para = buildItems(
@@ -1061,19 +1071,17 @@ describe("inline box extras (padding/border)", () => {
     expect(disabledBox.rp).toBe(0);
   });
 
-  it("includes padded ancestors outside a painted descendant on both edges", () => {
+  it("adds up the opening edges of nested inlines that begin at one box", () => {
     const para = buildItems(
       [
+        // An unpainted ancestor's 4px padding, opening on its own
+        // whitespace, then a painted child whose 6px inset hangs.
+        { text: " ", run: 0, startEdge: { advancePx: 4 } },
         {
           text: "halo",
           run: 0,
-          paintedBox: true,
-          // Painted child = 6px; an unpainted ancestor contributes 4px
-          // on the same raw run after the child's reader pass.
-          padStartPx: 10,
-          padEndPx: 10,
-          boxStartProtrusionPx: 6,
-          boxEndProtrusionPx: 6,
+          startEdge: { advancePx: 6, protrusionPx: 6 },
+          endEdge: { advancePx: 6, protrusionPx: 6 },
         },
       ],
       [mockRun()],
@@ -1081,8 +1089,9 @@ describe("inline box extras (padding/border)", () => {
       mockMeasure,
     );
     const box = para.items.find((it) => it.type === ItemType.Box)!;
-    expect(box.lp).toBe(10);
-    expect(box.rp).toBe(10);
+    expect(box.padPx).toBe(16);
+    expect(box.lp).toBe(6);
+    expect(box.rp).toBe(6);
     expect(box.paintedEnd).toBe(true);
   });
 
@@ -1092,11 +1101,9 @@ describe("inline box extras (padding/border)", () => {
         {
           text: "halo",
           run: 0,
-          paintedBox: true,
-          padEndPx: 6,
-          boxEndProtrusionPx: 6,
+          endEdge: { advancePx: 6, protrusionPx: 6 },
         },
-        { text: " ", run: 1, padEndPx: 4 },
+        { text: " ", run: 1, endEdge: { advancePx: 4 } },
       ],
       [mockRun(), mockRun()],
       { ...defaultBuildOptions, protrusion: latinProtrusion },
@@ -1382,7 +1389,9 @@ describe("atomic object boxes", () => {
   });
 
   it("folds an enclosing inline's padding into the object's box", () => {
-    const para = buildWith([{ ...object(0), padStartPx: 6, padEndPx: 4 }]);
+    const para = buildWith([
+      { ...object(0), startEdge: { advancePx: 6 }, endEdge: { advancePx: 4 } },
+    ]);
     const box = para.items.find((it) => it.type === ItemType.Box) as Extract<
       Item,
       { type: typeof ItemType.Box }

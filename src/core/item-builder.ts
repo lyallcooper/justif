@@ -17,7 +17,6 @@ import {
 } from "./break-rules.js";
 import { CJK_CHAR, CJK_GLUE_SHRINK, CJK_GLUE_STRETCH, cjkBreakAllowed, graphemes } from "./cjk.js";
 import { clipExclusion, type Exclusion, excludeFlow } from "./flow-exclusion.js";
-import type { EdgePiece } from "./inline-edge.js";
 import { withSums } from "./paragraph-items.js";
 import {
   leadingProtrusion,
@@ -45,6 +44,7 @@ import {
   type ParagraphItems,
   type Penalty,
   type RunMetrics,
+  type RunText,
 } from "./types.js";
 
 /** One box-to-be of a CJK token: a CJK grapheme cluster, or a run of
@@ -70,7 +70,7 @@ export class ItemBuilder {
    * or is an atomic object). */
   private hasFlowBox = false;
 
-  // Inline boundaries (EdgePiece.startEdge/endEdge) and no-break scopes
+  // Inline boundaries (RunText.startEdge/endEdge) and no-break scopes
   // (atomicKey). An opening edge waits in pendingPad until the element's first
   // box exists (its own first piece may be whitespace-only); a closing edge
   // patches lastBox, wherever the last box-bearing piece was. At a fixed
@@ -85,9 +85,6 @@ export class ItemBuilder {
   private lastBoxRun = -1;
   private lastBoxKey: number | undefined = undefined;
   private pieceKey: number | undefined = undefined;
-  /** Character protrusion every box of the current piece forgoes. */
-  private pieceBareStart = false;
-  private pieceBareEnd = false;
   /** The last box emitted was an atomic object, so the junction in front of
    * whatever comes next is one the engine would break at (see
    * ATOMIC_BREAK_PENALTY). Cleared by any glue, which carries its own. */
@@ -111,12 +108,10 @@ export class ItemBuilder {
    * Tokenizes one piece and emits its items, applying the inline boundaries
    * it opens and closes around them.
    */
-  addPiece(piece: EdgePiece): void {
+  addPiece(piece: RunText): void {
     const { text, run } = piece;
     const opts = this.opts;
     this.pieceKey = piece.atomicKey;
-    this.pieceBareStart = piece.suppressProtrusion?.start === true;
-    this.pieceBareEnd = piece.suppressProtrusion?.end === true;
     const start = piece.startEdge;
     if (start !== undefined) {
       this.pendingPad += start.advancePx ?? 0;
@@ -238,16 +233,14 @@ export class ItemBuilder {
   }
 
   private hyphenRp(run: RunMetrics): number {
-    return this.pieceBareEnd
-      ? 0
-      : protrusionHang(
-          protrusionTable(this.opts, run, false),
-          this.measure,
-          "-",
-          run,
-          run.hyphenWidth,
-          "r",
-        );
+    return protrusionHang(
+      protrusionTable(this.opts, run, false),
+      this.measure,
+      "-",
+      run,
+      run.hyphenWidth,
+      "r",
+    );
   }
 
   private makeBox(
@@ -263,14 +256,12 @@ export class ItemBuilder {
     let rp = 0;
     let lpFirst = 0;
     if (opts.protrusion !== false && flowText.length > 0) {
-      if (!this.pieceBareStart) {
-        lp = leadingProtrusion(opts, measure, flowText, run, false);
-        lpFirst =
-          (run.protrusionFirst ?? opts.protrusionFirst) === undefined
-            ? lp
-            : leadingProtrusion(opts, measure, flowText, run, true);
-      }
-      if (!this.pieceBareEnd) rp = trailingProtrusion(opts, measure, flowText, run);
+      lp = leadingProtrusion(opts, measure, flowText, run, false);
+      lpFirst =
+        (run.protrusionFirst ?? opts.protrusionFirst) === undefined
+          ? lp
+          : leadingProtrusion(opts, measure, flowText, run, true);
+      rp = trailingProtrusion(opts, measure, flowText, run);
     }
     let expStretch = 0;
     let expShrink = 0;
@@ -748,14 +739,14 @@ export class ItemBuilder {
 }
 
 /**
- * `buildItems` for pieces whose boundaries are already in the one form, as
- * the DOM pass produces them. Its input type admits no deprecated field, so
- * skipping their translation cannot drop one. It lives here rather than
- * beside `buildItems` so that the DOM entries, which only ever call this,
- * leave the translation out of their bundles.
+ * Flattens a paragraph's styled runs into the Knuth-Plass item stream.
+ * Whitespace is collapsed; words become boxes measured whole (kerning-safe),
+ * spaces become glue from the run's space spec, and break opportunities
+ * (soft hyphens, hyphenator output, dashes) become penalties.
+ * Ends with the TeX parfillskip idiom so the last line sets naturally.
  */
-export function buildItemsFromPieces(
-  pieces: readonly EdgePiece[],
+export function buildItems(
+  pieces: readonly RunText[],
   runs: readonly RunMetrics[],
   opts: BuildOptions,
   measure: Measure,

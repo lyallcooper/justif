@@ -86,11 +86,9 @@ describe("painted-token overfull fallback", () => {
         {
           text: "getBoundingClientRect()",
           run: 0,
-          paintedBox: true,
-          padStartPx: 5,
-          padEndPx: 5,
-          // Presence (including zero) identifies the actual painted close.
-          boxEndProtrusionPx: 0,
+          startEdge: { advancePx: 5 },
+          // A protrusion's presence identifies the actual painted close.
+          endEdge: { advancePx: 5, protrusionPx: 5 },
         },
       ],
       [mockRun()],
