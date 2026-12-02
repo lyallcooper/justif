@@ -241,3 +241,118 @@ test("a face that loads between two controllers' handlers still invalidates", as
   expect(await page.evaluate(() => document.fonts.check('17px "BetweenB"'))).toBe(true);
   expect(await measured(page), "the fallback's width was reused for the loaded face").toBe(1);
 });
+
+// ---------------------------------------------------------------------------
+// Document listeners
+// ---------------------------------------------------------------------------
+
+test("the selectionchange listener lives only as long as a controller does", async ({
+  page,
+}) => {
+  // Every selectionchange listener on a document, and how often each has run,
+  // recorded from before the library loads.
+  await page.addInitScript(() => {
+    const listening = new Map<EventListenerOrEventListenerObject, EventListener>();
+    const state = window as unknown as { __selectionListeners: number; __selectionCalls: number };
+    state.__selectionListeners = 0;
+    state.__selectionCalls = 0;
+    const add = EventTarget.prototype.addEventListener;
+    const remove = EventTarget.prototype.removeEventListener;
+    EventTarget.prototype.addEventListener = function (type, listener, options) {
+      if (type !== "selectionchange" || !(this instanceof Document) || listener === null) {
+        return add.call(this, type, listener, options);
+      }
+      if (!listening.has(listener)) {
+        listening.set(listener, (event) => {
+          state.__selectionCalls++;
+          if (typeof listener === "function") listener.call(this, event);
+          else listener.handleEvent(event);
+        });
+        state.__selectionListeners++;
+      }
+      return add.call(this, type, listening.get(listener)!, options);
+    };
+    EventTarget.prototype.removeEventListener = function (type, listener, options) {
+      const wrapped = listener === null ? undefined : listening.get(listener);
+      if (type !== "selectionchange" || wrapped === undefined) {
+        return remove.call(this, type, listener, options);
+      }
+      listening.delete(listener!);
+      state.__selectionListeners--;
+      return remove.call(this, type, wrapped, options);
+    };
+  });
+  await openFixture(page);
+  const listeners = () =>
+    page.evaluate(() => (window as unknown as { __selectionListeners: number }).__selectionListeners);
+  /** Move the selection and let the asynchronous selectionchange arrive. */
+  const selectionCallsAfterMoving = () =>
+    page.evaluate(async () => {
+      const state = window as unknown as { __selectionCalls: number };
+      state.__selectionCalls = 0;
+      const sel = getSelection()!;
+      sel.selectAllChildren(document.getElementById("p1")!);
+      await new Promise((r) => setTimeout(r, 50));
+      sel.removeAllRanges();
+      await new Promise((r) => setTimeout(r, 50));
+      return state.__selectionCalls;
+    });
+  expect(await listeners(), "listening before any controller started").toBe(0);
+
+  await page.evaluate(async () => {
+    const j = window.__justif as typeof window.__justif & {
+      pair?: ReturnType<typeof window.__justif.justify>[];
+    };
+    j.pair = [
+      j.justify(document.getElementById("p1")!, { hyphenate: undefined }),
+      j.justify(document.getElementById("p2")!, { hyphenate: undefined }),
+    ];
+    await Promise.all(j.pair.map((c) => c.ready));
+  });
+  expect(await listeners(), "one listener per document, not per controller").toBe(1);
+  await page.evaluate(() =>
+    (window.__justif as unknown as { pair: { destroy(): void }[] }).pair[0]!.destroy(),
+  );
+  expect(await listeners(), "released while another controller still writes").toBe(1);
+  await page.evaluate(() =>
+    (window.__justif as unknown as { pair: { destroy(): void }[] }).pair[1]!.destroy(),
+  );
+  expect(await listeners()).toBe(0);
+  expect(await selectionCallsAfterMoving(), "library code ran on selectionchange").toBe(0);
+
+  // A controller started afterwards listens again, and keeps a selection
+  // through a re-render.
+  await page.evaluate(async () => {
+    const j = window.__justif;
+    j.controller = j.justify(document.querySelectorAll("#host p"), { hyphenate: undefined });
+    await j.controller.ready;
+  });
+  expect(await listeners()).toBe(1);
+  expect(await selectionCallsAfterMoving()).toBeGreaterThan(0);
+  const read = () =>
+    page.evaluate(() => {
+      const sel = getSelection()!;
+      return {
+        text: sel.toString().replace(/⁠/g, "").replace(/\s+/g, " "),
+        inside: document.getElementById("p2")!.contains(sel.anchorNode),
+      };
+    });
+  await page.evaluate(async () => {
+    const segs = document.querySelectorAll("#p2 .justif-seg");
+    getSelection()!.setBaseAndExtent(segs[0]!.firstChild!, 2, segs[2]!.firstChild!, 5);
+    // The change event is asynchronous: let it drop whatever ends were cached
+    // before this selection, as a user's selection would.
+    await new Promise((r) => setTimeout(r, 50));
+  });
+  const before = await read();
+  expect(before.text.length).toBeGreaterThan(10);
+  const replaced = await page.evaluate(() => {
+    const anchor = getSelection()!.anchorNode!;
+    window.__justif.controller!.refresh();
+    return !anchor.isConnected;
+  });
+  expect(replaced, "test precondition: refresh replaced the text").toBe(true);
+  expect(await read()).toEqual({ ...before, inside: true });
+  await page.evaluate(() => window.__justif.controller!.destroy());
+  expect(await listeners()).toBe(0);
+});

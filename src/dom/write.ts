@@ -639,18 +639,48 @@ interface HeldSelection {
  * entry is dropped whenever the engine reports a selection change.
  */
 const selectionEnds = new WeakMap<Document, readonly [Node | null, Node | null]>();
-const watchedDocuments = new WeakSet<Document>();
+
+/**
+ * The `selectionchange` listener that keeps a document's cached ends honest,
+ * and how many live controllers are holding it there. A page that tears every
+ * controller down is left with no listener of justif's at all.
+ */
+const selectionWatches = new WeakMap<Document, { holders: number; listener: () => void }>();
+
+/**
+ * Keep `doc`'s selection ends cacheable for as long as the caller lives:
+ * returns the release, which removes the listener once nobody holds it.
+ * Without a hold, writes still preserve the selection; they just ask the
+ * engine every time.
+ */
+export function watchSelection(doc: Document): () => void {
+  let watch = selectionWatches.get(doc);
+  if (watch === undefined) {
+    // Nothing invalidated ends cached while no listener was installed.
+    selectionEnds.delete(doc);
+    watch = { holders: 0, listener: () => selectionEnds.delete(doc) };
+    selectionWatches.set(doc, watch);
+    doc.addEventListener("selectionchange", watch.listener);
+  }
+  const held = watch;
+  held.holders++;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    if (--held.holders > 0) return;
+    doc.removeEventListener("selectionchange", held.listener);
+    selectionWatches.delete(doc);
+    selectionEnds.delete(doc);
+  };
+}
 
 function selectionEndsIn(doc: Document): readonly [Node | null, Node | null] {
-  if (!watchedDocuments.has(doc)) {
-    watchedDocuments.add(doc);
-    doc.addEventListener("selectionchange", () => selectionEnds.delete(doc));
-  }
-  let ends = selectionEnds.get(doc);
+  let ends = selectionWatches.has(doc) ? selectionEnds.get(doc) : undefined;
   if (ends === undefined) {
     const sel = doc.getSelection();
     ends = [sel?.anchorNode ?? null, sel?.focusNode ?? null];
-    selectionEnds.set(doc, ends);
+    if (selectionWatches.has(doc)) selectionEnds.set(doc, ends);
   }
   return ends;
 }
@@ -694,7 +724,9 @@ function restoreSelection(p: HTMLElement, held: HeldSelection): void {
     sel.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset);
     // The change event comes later; the rest of this write phase needs the
     // new ends now.
-    selectionEnds.set(p.ownerDocument, [anchorNode, focusNode]);
+    if (selectionWatches.has(p.ownerDocument)) {
+      selectionEnds.set(p.ownerDocument, [anchorNode, focusNode]);
+    }
   } catch {
     // An outside end the page has since moved or removed: nothing to restore
     // it against.

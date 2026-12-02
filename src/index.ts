@@ -41,7 +41,7 @@ import {
   suppressAutosizingForScan,
 } from "./dom/reread.js";
 import { clearComposedProtrusionCache } from "./dom/protrusion-tables.js";
-import { writeParagraph } from "./dom/write.js";
+import { watchSelection, writeParagraph } from "./dom/write.js";
 import {
   type JustifyOptions,
   LAYOUT_OPTION_KEYS,
@@ -552,6 +552,12 @@ export function justify(
           },
         });
 
+  /** Holds on the selection tracking of each document this controller
+   * writes into, released at teardown. */
+  const releaseSelectionWatches = [...new Set(paragraphs.map((p) => p.ownerDocument))].map(
+    watchSelection,
+  );
+
   let observer: WidthObserver | null = null;
   /** Late font loads only matter if they change what canvas measures: a
    * loadingdone fired moments after a commit that already measured those
@@ -773,6 +779,7 @@ export function justify(
       for (const p of paragraphs) {
         if (ownedState(p) !== undefined) restore(p);
       }
+      for (const release of releaseSelectionWatches) release();
     },
   };
 }
