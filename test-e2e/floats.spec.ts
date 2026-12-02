@@ -78,8 +78,9 @@ const PROSE =
 interface ResizeRun {
   enhanced: boolean;
   skips: string[];
-  /** Faults in the settled layout after each width step. */
-  steps: Array<{ width: number; faults: string[] }>;
+  /** Faults in the settled layout after each width step, and how many
+   * re-layouts the step was announced with. */
+  steps: Array<{ width: number; faults: string[]; relayouts: number }>;
   /** Faults in a frame that was painted mid-resize. */
   painted: Array<{ width: number; faults: string[] }>;
 }
@@ -111,9 +112,11 @@ async function resizeThrough(
       document.getElementById("host")!.replaceChildren(p);
       const skips: string[] = [];
       const tolerance = 1.5;
+      let relayouts = 0;
       const c = window.__justif.justify([p], {
         ...options,
         onSkip: (_p: HTMLElement, why: string) => skips.push(why),
+        onRelayout: () => relayouts++,
       });
       await c.ready;
       await new Promise((r) => setTimeout(r, 200));
@@ -138,8 +141,13 @@ async function resizeThrough(
       requestAnimationFrame(frame);
       for (const next of widths) {
         due = next;
+        const before = relayouts;
         await new Promise((r) => setTimeout(r, 120));
-        steps.push({ width: next, faults: window.__floatFaults(p, tolerance) });
+        steps.push({
+          width: next,
+          faults: window.__floatFaults(p, tolerance),
+          relayouts: relayouts - before,
+        });
       }
       running = false;
       await new Promise((r) => setTimeout(r, 200));
@@ -205,6 +213,24 @@ for (const side of ["left", "right"]) {
     expect(run.skips).toEqual([]);
     expect(run.enhanced).toBe(true);
     for (const step of run.steps) expect.soft(step.faults, `at ${step.width}px`).toEqual([]);
+  });
+
+  test(`a paragraph beside a ${side} float with percentage margins re-breaks once per width, beside its new margins`, async ({
+    page,
+  }) => {
+    // Nothing observes the float's margins, so the paragraph's own width
+    // change is the only notice that they moved: a re-break that took the
+    // float's size on record would set every line beside the previous
+    // width's margin, paint that for a frame, then re-break again.
+    const vars = { "--side": side, "--float-width": "89px", "--float-margin": "3%" };
+    const run = await resizeThrough(page, vars, [...SWEEP, ...[...SWEEP].reverse()], PLAIN);
+    expect(run.skips).toEqual([]);
+    expect(run.enhanced).toBe(true);
+    for (const step of run.steps) {
+      expect.soft(step.faults, `at ${step.width}px`).toEqual([]);
+      expect.soft(step.relayouts, `re-layouts at ${step.width}px`).toBeLessThanOrEqual(1);
+    }
+    expect(run.painted).toEqual([]);
   });
 }
 

@@ -484,6 +484,7 @@ export function justify(
     emitRelayout: (p) => emitRelayout(p),
     flushPatches: (batch, relayouts) => flushPatches(batch, relayouts),
     suspendWidthObservation: (p) => observer?.suspend(p),
+    refreshFloatInlineSize: (p) => floats.refreshFloatInlineSize(p),
   });
 
   // Float intrusion geometry — its re-reads, the float's own resize

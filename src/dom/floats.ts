@@ -96,6 +96,15 @@ export function createFloatTracking(host: FloatHost) {
     return true;
   };
 
+  /** `refreshInlineSize` for a paragraph about to be re-broken at a new width,
+   * when it has an element float. */
+  const refreshFloatInlineSize = (p: HTMLElement): void => {
+    const state = host.ownedState(p);
+    const intrusion = state?.scan.floatIntrusion;
+    if (state === undefined || intrusion?.kind !== "element") return;
+    refreshInlineSize(state, intrusion, state.renderedFloat ?? intrusion.source);
+  };
+
   /**
    * The one second look at an element float's geometry, shared by every path
    * that re-reads it (post-patch verification, remeasures, the float's own
@@ -412,6 +421,7 @@ export function createFloatTracking(host: FloatHost) {
   };
 
   return {
+    refreshFloatInlineSize,
     refreshElementFloat,
     verifyElementFloats,
     refreshIntrusions,

@@ -98,6 +98,10 @@ export interface DrainHost {
   /** Stop width observation of `p` for the rest of this frame, because it is
    * about to be re-broken inside the observer's own delivery. */
   suspendWidthObservation(p: HTMLElement): void;
+  /** Take the live inline size of `p`'s leading element float, if it has one,
+   * into its model. A thunk, like `flushPatches`: float tracking is built
+   * after this scheduler. */
+  refreshFloatInlineSize(p: HTMLElement): void;
 }
 
 /** What keeps a paragraph in view: the window, or a scrolling element. */
@@ -410,6 +414,12 @@ export function createDrain(queues: DrainQueues, host: DrainHost) {
       if (width !== undefined) {
         if (Math.abs(width - state.width) < 0.05 && !floatRelayout) continue;
         state.width = width;
+        // A float sized against the paragraph has already taken its new size,
+        // and one whose box does not change (a fixed width with percentage
+        // margins) gets no resize notification of its own to say so. Read it
+        // now, or this re-break sets its lines beside the previous width's
+        // float and the post-patch verification has to re-break it again.
+        host.refreshFloatInlineSize(el);
       }
       if (floatRelayout) state.lastPatch = "";
       const outcome = host.safePatch(el);
