@@ -182,7 +182,7 @@ test("font-size-adjust agrees across hyphens, expansion and protrusion", async (
     "protruded",
     false,
   );
-  // An adjusted run inside an unadjusted paragraph, and the reverse.
+  // An adjusted run inside an unadjusted paragraph.
   const mixed = PROSE.replace(
     "the youngest was so beautiful that the sun itself",
     '<em style="font-size-adjust:0.7">the youngest was so beautiful that the sun itself</em>',
@@ -191,8 +191,53 @@ test("font-size-adjust agrees across hyphens, expansion and protrusion", async (
     await spacingOf(page, "font:17px/1.45 Georgia, serif;margin:0", mixed),
     "adjusted run",
   );
+  // `from-font` computes to the primary face's own aspect.
   expectHonestSpacing(
     await spacingOf(page, "font:17px/1.45 Georgia, serif;font-size-adjust:from-font;margin:0"),
     "from-font",
   );
+});
+
+test("spacing a computed length cannot express is declined, not misread", async ({ page }) => {
+  // Percentages survive into the computed value (CSS Text 4), so they cannot
+  // be read as pixels, and engines have not always agreed on their basis.
+  const results = await page.evaluate(async (prose) => {
+    const host = document.getElementById("host")!;
+    const cases = [
+      ["word-spacing: 50%", "word-spacing:50%", ""],
+      ["letter-spacing: 5%", "letter-spacing:5%", ""],
+      ["letter-spacing: calc()", "letter-spacing:calc(2% + 0.5px)", ""],
+      ["a run's word-spacing: 50%", "", "word-spacing:50%"],
+      ["em lengths", "word-spacing:0.2em;letter-spacing:0.01em", "letter-spacing:0.02em"],
+    ] as const;
+    const out: Array<{ label: string; enhanced: boolean; reason: string | null }> = [];
+    for (const [label, css, runCss] of cases) {
+      const p = document.createElement("p");
+      p.setAttribute("style", `width:340px;font:17px/1.45 Georgia, serif;margin:0;${css}`);
+      p.innerHTML = prose.replace(
+        "the youngest was so beautiful",
+        `<em style="${runCss}">the youngest was so beautiful</em>`,
+      );
+      host.replaceChildren(p);
+      let reason: string | null = null;
+      const ctl = window.__justif.justify(p, {
+        onSkip: (_p: HTMLElement, why: string) => {
+          reason = why;
+        },
+      });
+      await ctl.ready;
+      out.push({ label, enhanced: p.hasAttribute("data-justif"), reason });
+      ctl.destroy();
+      p.remove();
+    }
+    return out;
+  }, PROSE);
+  for (const { label, enhanced, reason } of results) {
+    if (label === "em lengths") {
+      expect(enhanced, `${label}: still enhanced`).toBe(true);
+      continue;
+    }
+    expect(enhanced, `${label}: declined`).toBe(false);
+    expect(reason, `${label}: reason`).toMatch(/(word|letter)-spacing: .*%/);
+  }
 });

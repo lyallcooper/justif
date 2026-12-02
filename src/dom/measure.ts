@@ -13,6 +13,15 @@ export interface FontSpec {
   family: string;
   letterSpacingPx: number;
   wordSpacingPx: number;
+  /**
+   * The first letter- or word-spacing declaration whose computed value is not
+   * a plain length, as `property: value`; "" when both are. A percentage (or a
+   * calc() holding one) stays a percentage in the computed value, so there is
+   * no pixel figure to read, and the two spacing fields above hold 0 for it.
+   * Such a spec is unsupported (see `unsupportedSpecReason`), and the value is
+   * part of the key so that changing it is still a styling change.
+   */
+  unresolvedSpacing: string;
   /** The author's own font-stretch, e.g. "100%". */
   stretch: string;
   /**
@@ -91,9 +100,15 @@ export interface FontSpec {
   needsDomMeasurement: boolean;
 }
 
+/** A computed spacing value in px, or null when it is not a plain length. */
+function spacingPx(value: string): number | null {
+  if (value === "" || value === "normal") return 0;
+  return /^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?(?:px)?$/i.test(value) ? parseFloat(value) : null;
+}
+
 export function fontSpecOf(style: CSSStyleDeclaration): FontSpec {
-  const letterSpacing = style.letterSpacing === "normal" ? 0 : parseFloat(style.letterSpacing) || 0;
-  const wordSpacing = parseFloat(style.wordSpacing) || 0;
+  const letterSpacing = spacingPx(style.letterSpacing);
+  const wordSpacing = spacingPx(style.wordSpacing);
   const computed = (property: string, fallback = "normal"): string =>
     style.getPropertyValue(property).trim() || fallback;
   const spec: FontSpec = {
@@ -101,8 +116,14 @@ export function fontSpecOf(style: CSSStyleDeclaration): FontSpec {
     weight: style.fontWeight,
     sizePx: parseFloat(style.fontSize) || 16,
     family: style.fontFamily,
-    letterSpacingPx: letterSpacing,
-    wordSpacingPx: wordSpacing,
+    letterSpacingPx: letterSpacing ?? 0,
+    wordSpacingPx: wordSpacing ?? 0,
+    unresolvedSpacing:
+      letterSpacing === null
+        ? `letter-spacing: ${style.letterSpacing}`
+        : wordSpacing === null
+          ? `word-spacing: ${style.wordSpacing}`
+          : "",
     stretch: style.fontStretch || "100%",
     // Unsupported engines compute nothing, and render unadjusted too.
     sizeAdjust: computed("font-size-adjust", "none"),
@@ -135,6 +156,7 @@ export function fontSpecOf(style: CSSStyleDeclaration): FontSpec {
     spec.family,
     spec.letterSpacingPx,
     spec.wordSpacingPx,
+    spec.unresolvedSpacing,
     spec.stretch,
     spec.sizeAdjust,
     spec.variationSettings,
@@ -309,12 +331,25 @@ export function requiresDomMeasurement(spec: FontSpec): boolean {
 
 /** Paragraphs whose styling neither measurement path can reproduce bail. */
 export function supportsSpec(spec: FontSpec): boolean {
+  return unsupportedSpecReason(spec) === null;
+}
+
+/** Why `supportsSpec` rejects `spec`, as an `onSkip` reason; null when it
+ * does not. */
+export function unsupportedSpecReason(spec: FontSpec): string | null {
   // Canvas measures at default stretch with no variation settings: an
   // author-condensed/expanded or variation-pinned run is still outside the
   // expansion model: our per-line font-stretch would overwrite it.
-  if (spec.stretch !== "100%" && spec.stretch !== "normal") return false;
-  if (spec.variationSettings !== "normal") return false;
-  return true;
+  if (spec.stretch !== "100%" && spec.stretch !== "normal") {
+    return `author font-stretch: ${spec.stretch} on a run`;
+  }
+  if (spec.variationSettings !== "normal") return "font-variation-settings on a run";
+  // The writer emits spacing as px on every segment, so a value with no px
+  // figure cannot be reproduced; and a percentage's basis has differed
+  // between engines (the font size per CSS Text 4, the space's advance in
+  // older implementations).
+  if (spec.unresolvedSpacing !== "") return `${spec.unresolvedSpacing} on a run`;
+  return null;
 }
 
 const widthCache = new Map<string, Map<string, number>>();

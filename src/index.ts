@@ -12,7 +12,7 @@
 import { describeError } from "./core/errors.js";
 import { clearCalibrationCache } from "./dom/calibrate.js";
 import { clearOpticalCache } from "./dom/optical.js";
-import { clearMeasureCache, supportsSpec } from "./dom/measure.js";
+import { clearMeasureCache, supportsSpec, unsupportedSpecReason } from "./dom/measure.js";
 import { joinClipboardCleanup } from "./dom/clipboard.js";
 import { createCorrectionPass, type PatchEntry, type PatchOutcome } from "./dom/corrections.js";
 import { createDrain, createDrainQueues } from "./dom/drain.js";
@@ -215,12 +215,7 @@ export function justify(
       if (typeof scan !== "string") {
         if (scan.floatIntrusion?.kind === "element") floatDecisions.add(p);
         const bad = scan.specs.find((sp) => !supportsSpec(sp));
-        if (bad !== undefined) {
-          scan =
-            bad.stretch !== "100%" && bad.stretch !== "normal"
-              ? `author font-stretch: ${bad.stretch} on a run`
-              : "font-variation-settings on a run";
-        }
+        if (bad !== undefined) scan = unsupportedSpecReason(bad)!;
       }
     } catch (error) {
       scan = `threw while scanning: ${describeError(error)}`;
