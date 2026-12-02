@@ -3639,6 +3639,8 @@ await controller.ready;</code></pre>
 
   // Rivers: chains of vertically overlapping gaps on consecutive lines
   // (reported in the metrics; the visual overlay shows spacing deviation).
+  // Returns how many rivers run through three or more lines. Gaps that
+  // branch from or merge into one another are one river, not several.
   function markRivers(lines) {
     const connected = (a, b) => {
       const overlap = Math.min(a.right, b.right) - Math.max(a.left, b.left);
@@ -3662,11 +3664,36 @@ await controller.ready;</code></pre>
     for (const line of lines) {
       for (const gap of line.gaps) gap.through = gap.up + gap.down - 1;
     }
+
+    let rivers = 0;
+    const seen = new Set();
+    lines.forEach((line, start) => {
+      for (const first of line.gaps) {
+        if (seen.has(first)) continue;
+        seen.add(first);
+        let long = false;
+        const pending = [[first, start]];
+        while (pending.length > 0) {
+          const [gap, i] = pending.pop();
+          if (gap.through >= 3) long = true;
+          for (const j of [i - 1, i + 1]) {
+            for (const other of lines[j]?.gaps ?? []) {
+              if (seen.has(other) || !connected(gap, other)) continue;
+              seen.add(other);
+              pending.push([other, j]);
+            }
+          }
+        }
+        if (long) rivers++;
+      }
+    });
+    return rivers;
   }
 
   function analyze(article) {
     const paragraphs = [...article.querySelectorAll("p")].map(paragraphGeometry);
-    for (const para of paragraphs) markRivers(para.lines);
+    let rivers = 0;
+    for (const para of paragraphs) rivers += markRivers(para.lines);
 
     // Spacing stats over justified lines only (paragraph last lines are
     // ragged by design in both engines). Every gap is judged against ITS
@@ -3740,7 +3767,7 @@ await controller.ready;</code></pre>
         deviation,
         max: Math.max(...ratios),
       },
-      riverSpaces: allGaps.length === 0 ? null : allGaps.filter((g) => g.through >= 3).length,
+      rivers: allGaps.length === 0 ? null : rivers,
     };
   }
 
@@ -3806,8 +3833,8 @@ await controller.ready;</code></pre>
     "hyphenated breaks",
     "overfull lines",
     "short last lines",
-    // Word spaces that sit in a river of three or more lines.
-    "spaces in rivers",
+    // Channels of word spaces lining up through three or more lines.
+    "rivers",
   ];
   const SPACING_LABELS = [
     "mean space (100% = natural)",
@@ -3829,7 +3856,7 @@ await controller.ready;</code></pre>
       [LINE_LABELS[1], count(nat.hyphenatedBreaks), count(jus.hyphenatedBreaks), "lower"],
       [LINE_LABELS[2], nat.overfullLines, jus.overfullLines, "lower"],
       [LINE_LABELS[3], nat.shortLastLines, jus.shortLastLines, "lower"],
-      [LINE_LABELS[4], count(nat.riverSpaces), count(jus.riverSpaces), "lower"],
+      [LINE_LABELS[4], count(nat.rivers), count(jus.rivers), "lower"],
     ];
     const spacingRows = [
       [SPACING_LABELS[0], pct(nat.stats?.mean), pct(jus.stats?.mean), 1,

@@ -741,7 +741,7 @@ test("metrics that do not apply to unspaced text are left out and unranked", asy
   // characters, so the spacing, river and hyphenation rows have no value.
   const rows = page.locator("#metrics tbody tr").filter({
     has: page.getByRole("rowheader", {
-      name: /^(hyphenated breaks|spaces in rivers|mean space|avg deviation|spread|loosest)/,
+      name: /^(hyphenated breaks|rivers|mean space|avg deviation|spread|loosest)/,
     }),
   });
   await expect(rows).toHaveCount(6);
@@ -749,6 +749,40 @@ test("metrics that do not apply to unspaced text are left out and unranked", asy
     await expect(cell).toHaveText("–");
     await expect(cell).not.toHaveClass(/better|worse/);
   }
+});
+
+test("the rivers row counts rivers, not the spaces inside them", async ({ page }) => {
+  await freshVisit(page);
+  await page.click("#dock-toggle");
+  const row = page.locator("#metrics tbody tr").filter({
+    has: page.getByRole("rowheader", { name: "rivers", exact: true }),
+  });
+  const browserCell = row.locator("td").first();
+  await expect(browserCell).toHaveText(/^\d+/, { timeout: 15_000 });
+
+  // Monospace lines with fixed breaks put every word space in a known cell.
+  // Two channels run through four lines (eight spaces in all); the last
+  // two lines share a gap, which is too short to be a river.
+  await page.evaluate(() => {
+    const paragraph = document.createElement("p");
+    paragraph.style.cssText =
+      "font-family: monospace; white-space: pre; text-align: left; hyphens: none";
+    paragraph.textContent = [
+      "aaa bbb ccc",
+      "aaa bbb ccc",
+      "aaa bbb ccc",
+      "aaa bbb ccc",
+      "ddddddddddd",
+      "eeeee fffff",
+      "eeeee fffff",
+    ].join("\n");
+    document.getElementById("native")!.replaceChildren(paragraph);
+  });
+  // Toggling the overlay re-runs the analysis without re-rendering the text.
+  await page.locator("#deviation").check();
+
+  // The cell may also carry the hidden word that marks the better column.
+  await expect(browserCell).toHaveText(/^2(?!\d)/);
 });
 
 test("hyphenated breaks count lines ending in a hyphen, alike in both columns", async ({
