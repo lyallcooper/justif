@@ -141,6 +141,55 @@ export interface JustifyController {
 
 // Paragraph state and author-style masking: ./dom/paragraph-state.js.
 
+/**
+ * Every face in the document's font set, with the load status it had when the
+ * shared measurement caches were last dropped; null before the first drop.
+ */
+let fontsAtLastClear: Array<readonly [FontFace, FontFaceLoadStatus]> | null = null;
+
+function fontSetNow(): Array<readonly [FontFace, FontFaceLoadStatus]> {
+  const faces: Array<readonly [FontFace, FontFaceLoadStatus]> = [];
+  document.fonts.forEach((face) => faces.push([face, face.status]));
+  return faces;
+}
+
+/**
+ * Drop the measurement caches every controller shares, which describe the
+ * letterforms that were rendering when each entry was measured.
+ *
+ * `onlyIfFontsChanged` is for font-load handlers. Every controller runs its own
+ * on one load (the drop-in starts one per language), and each used to drop the
+ * caches, throwing away what the controllers before it had just re-measured
+ * against the very same faces. So a handler drops them only when some face has
+ * been added, removed, or changed status since the last drop: if none has,
+ * every entry was measured against the faces rendering now. Comparing faces,
+ * rather than recognizing the event or promise that delivered the load, is
+ * what covers each controller's own `fonts.load()` promise too, which no other
+ * controller shares; and a face that finishes loading between two handlers
+ * changes its status, so the later handler still drops what was measured
+ * before it arrived. Anything else (`refresh()`, a teardown) drops them
+ * unconditionally.
+ */
+function clearFontCaches(onlyIfFontsChanged = false): void {
+  const now = fontSetNow();
+  const last = fontsAtLastClear;
+  if (
+    onlyIfFontsChanged &&
+    last !== null &&
+    last.length === now.length &&
+    now.every(([face, status], i) => last[i]![0] === face && last[i]![1] === status)
+  ) {
+    return;
+  }
+  fontsAtLastClear = now;
+  clearMeasureCache();
+  clearCalibrationCache();
+  // Measured protrusion is derived from rasterized glyphs, so it goes stale
+  // for exactly the same reason widths do: a table measured before the
+  // webfont arrived describes the fallback's letterforms.
+  clearOpticalCache();
+  clearComposedProtrusionCache();
+}
 
 function noopController(): JustifyController {
   return {
@@ -336,17 +385,23 @@ export function justify(
 
 
   /**
-   * `fontsStale` (the default) drops the measurement caches and re-probes
-   * baselines — what a font change needs, because every cached advance may now
-   * describe the wrong letterforms.
+   * `fonts` says what may have happened to the faces. "stale" (the default)
+   * drops the measurement caches and re-probes baselines: what a font change
+   * needs, because every cached advance may now describe the wrong letterforms.
+   * "loaded" is a font-load handler's, and does the same except that the
+   * shared caches are kept if no face has changed since another controller
+   * dropped them (`clearFontCaches`).
    *
-   * A configuration change passes `false`: glyph advances are unaffected, so
-   * re-measuring the document would be pure waste, and nothing else needs
+   * A configuration change passes "unchanged": glyph advances are unaffected,
+   * so re-measuring the document would be pure waste, and nothing else needs
    * invalidating either. Calibration keys already include the expansion limits
    * (`calibrate.ts`), and composed protrusion tables are keyed on the settings
    * object's identity, which a re-resolution replaces.
    */
-  const remeasureAll = (floatGeometryFresh = false, fontsStale = true): void => {
+  const remeasureAll = (
+    floatGeometryFresh = false,
+    fonts: "stale" | "loaded" | "unchanged" = "stale",
+  ): void => {
     if (destroyed) return;
     // Atomic widths are scan inputs too. Refresh them before deriving any
     // items so a font swap or explicit refresh can never be mistaken for
@@ -358,14 +413,8 @@ export function justify(
       if (state !== undefined) refreshAtomicWidths(state.scan);
     }
     if (!floatGeometryFresh) floats.refreshIntrusions();
-    if (fontsStale) {
-      clearMeasureCache();
-      clearCalibrationCache();
-      // Measured protrusion is derived from rasterized glyphs, so it goes stale
-      // for exactly the same reason widths do — a table measured before the
-      // webfont arrived describes the fallback's letterforms.
-      clearOpticalCache();
-      clearComposedProtrusionCache();
+    if (fonts !== "unchanged") {
+      clearFontCaches(fonts === "loaded");
       reprobeBaselines(fontProbes);
     }
     // Taken after the float pass above, which can disown a paragraph.
@@ -542,7 +591,7 @@ export function justify(
     const floatChanged = metricsChanged
       ? floats.refreshNativeIntrusions()
       : floats.refreshIntrusions();
-    if (metricsChanged || atomicChanged || floatChanged) remeasureAll(true);
+    if (metricsChanged || atomicChanged || floatChanged) remeasureAll(true, "loaded");
   };
 
   const attachObservers = (): void => {
@@ -701,7 +750,7 @@ export function justify(
       // float, never these options, and re-reading it natively would restore
       // every float paragraph first (a fresh clone, a lost selection) for an
       // answer that cannot have changed. refresh() is the path that re-reads.
-      remeasureAll(true, false);
+      remeasureAll(true, "unchanged");
     },
     destroy() {
       destroyed = true;
@@ -712,12 +761,7 @@ export function justify(
       // same specs would silently reuse them against the loaded face.
       // Sacrifice the caches instead; live controllers merely re-measure
       // on their next layout.
-      if (!fontsConverged) {
-        clearMeasureCache();
-        clearCalibrationCache();
-        clearOpticalCache();
-        clearComposedProtrusionCache();
-      }
+      if (!fontsConverged) clearFontCaches();
       drain.reset();
       leaveClipboardCleanup?.();
       document.fonts.removeEventListener("loadingdone", onFontsLoaded);
