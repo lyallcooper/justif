@@ -315,6 +315,50 @@ test("window.justif.destroy() during a pattern load settles booted with nothing 
   expect(state).toEqual({ enhanced: 0, controllers: 0 });
 });
 
+for (const change of ["splits the group", "moves a paragraph to another language"] as const) {
+  test(`booted waits for a group started mid-load when a reconfiguration ${change}`, async ({
+    page,
+  }) => {
+    await page.route("**/dist/hyphenate/de.js", async (route) => {
+      await new Promise((r) => setTimeout(r, 300));
+      await route.continue();
+    });
+    await page.route("**/dist/hyphenate/fr.js", async (route) => {
+      await new Promise((r) => setTimeout(r, 900));
+      await route.continue();
+    });
+    await open(
+      page,
+      `<html lang="de">${COLUMN_STYLE}
+      <p id="a">${DE_PROSE}</p>
+      <p id="b">${DE_PROSE}</p>`,
+    );
+    // Injected after first paint, so no group has an interim controller and
+    // every final controller depends on its pattern module.
+    await page.waitForFunction(() => performance.getEntriesByType("paint").length > 0);
+    const state = await page.evaluate(async (relang) => {
+      const script = document.createElement("script");
+      script.type = "module";
+      script.src = "/dist/auto.js";
+      const loaded = new Promise((resolve) => script.addEventListener("load", resolve));
+      document.head.append(script);
+      await loaded;
+      const b = document.getElementById("b")!;
+      if (relang) b.lang = "fr";
+      else b.style.setProperty("--justif-tracking", "none");
+      const reconfigured = window.justif!.reconfigure().then(() =>
+        window.justif!.controllers.flatMap((c) => c.managed.map((p) => p.id)).sort(),
+      );
+      await window.justif!.booted;
+      return {
+        atBoot: window.justif!.controllers.flatMap((c) => c.managed.map((p) => p.id)).sort(),
+        atReconfigure: await reconfigured,
+      };
+    }, change !== "splits the group");
+    expect(state).toEqual({ atBoot: ["a", "b"], atReconfigure: ["a", "b"] });
+  });
+}
+
 test("an explicitly empty lang turns hyphenation off; no lang keeps English", async ({
   page,
 }) => {

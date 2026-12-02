@@ -100,6 +100,57 @@ test("withdrawing an outstanding stylesheet lets auto-boot finish before page lo
   }
 });
 
+test("a stylesheet that failed before the module ran does not hold the scan until load", async ({
+  page,
+}) => {
+  await page.route("**/article.html", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html>
+        <link rel="stylesheet" href="/missing.css">
+        <script type="module" async src="/dist/auto.js"></script>
+        <img src="/unrelated.png" alt="">
+        <p id="prose" style="text-align: justify">One line.</p>`,
+    }),
+  );
+  let failed!: () => void;
+  const stylesheetFailed = new Promise<void>((resolve) => {
+    failed = resolve;
+  });
+  await page.route("**/missing.css", async (route) => {
+    await route.fulfill({ status: 404, body: "" });
+    failed();
+  });
+  // The module runs only after the stylesheet has already failed.
+  await page.route("**/dist/auto.js", async (route) => {
+    await stylesheetFailed;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await route.continue();
+  });
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/unrelated.png", async (route) => {
+    await gate;
+    await route.abort();
+  });
+  try {
+    await page.goto("/article.html", { waitUntil: "commit" });
+    await page.waitForFunction(() => window.justif !== undefined, null, { polling: 10 });
+    const result = await page.evaluate(async () => {
+      await window.justif!.booted;
+      return {
+        managed: window.justif!.controllers.map((c) => c.managed.length),
+        beforeLoad: document.readyState !== "complete",
+      };
+    });
+    expect(result).toEqual({ managed: [1], beforeLoad: true });
+  } finally {
+    release();
+  }
+});
+
 function readTypography(page: Page) {
   return page.evaluate(() => {
     const p = document.querySelector("#prose")!;

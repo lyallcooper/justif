@@ -94,7 +94,8 @@ declare global {
        * `@property`, or a paragraph carrying the author's own `transition`
        * declaration, which is never replaced.
        *
-       * Resolves once the affected controllers have settled. `booted` keeps its
+       * Resolves once the affected controllers have settled, a group still
+       * waiting for its pattern module included. `booted` keeps its
        * original meaning and does not re-arm: on a page whose configuration
        * changes periodically it would never settle.
        */
@@ -203,7 +204,9 @@ function pendingStylesheets(): Promise<void> | undefined {
     });
     document.addEventListener("load", onSheet, true);
     document.addEventListener("error", onSheet, true);
-    // A link that failed before we subscribed may have no sheet and no further event.
+    // A link that failed before we subscribed gets no further event. Chromium and
+    // WebKit give it an empty sheet, so it never counted as pending above; an
+    // engine that leaves it sheetless is caught here instead.
     window.addEventListener("load", finish);
   });
 }
@@ -384,14 +387,26 @@ async function boot(): Promise<void> {
   };
 
   /**
+   * Pattern upgrades in flight, each settling once its group's final controller
+   * exists. Tracked as a set rather than collected at boot, because a
+   * reconciliation during the load can start groups of its own, and those are
+   * just as much a part of what `booted` and `reconfigure()` wait for.
+   */
+  const pending = new Set<Promise<unknown>>();
+  /** Settles once no upgrade is in flight, counting ones started meanwhile, and
+   * every controller then present is ready. allSettled throughout: one group's
+   * failure must not block the rest. */
+  const settle = async (): Promise<void> => {
+    while (pending.size > 0) await Promise.allSettled([...pending]);
+    await Promise.allSettled(controllers.map((c) => c.ready));
+  };
+
+  /**
    * Start one group. `allowInterim` is false after boot: an interim layout
    * exists to make FIRST paint justified, and later it would only add a visible
    * change instead of removing one.
    */
-  const startGroup = (
-    group: Group,
-    allowInterim: boolean,
-  ): { entry: Entry; settled: Promise<unknown> } => {
+  const startGroup = (group: Group, allowInterim: boolean): Entry => {
     const { id, options, els } = group;
     const { hyphenate, load } = hyphenationFor(id, debug);
     if (load === undefined) {
@@ -401,10 +416,7 @@ async function boot(): Promise<void> {
       // frame the page ever paints. Only languages needing a
       // pattern-module fetch go async.
       const controller = justify(els, { ...options, hyphenate, onSkip });
-      return {
-        entry: { ...group, controller, managed: new Set(controller.managed) },
-        settled: Promise.resolve(),
-      };
+      return { ...group, controller, managed: new Set(controller.managed) };
     }
     // Pattern modules arrive by dynamic import, which nothing — not
     // even a render-blocking script tag — can hold first paint for.
@@ -444,7 +456,12 @@ async function boot(): Promise<void> {
       entry.managed = new Set(entry.controller.managed);
       syncControllers();
     });
-    return { entry, settled };
+    pending.add(settled);
+    const done = (): void => {
+      pending.delete(settled);
+    };
+    settled.then(done, done);
+    return entry;
   };
 
   /**
@@ -500,7 +517,7 @@ async function boot(): Promise<void> {
     // controllers down and let the target grouping rebuild them.
     for (const entry of orphaned) entry.controller?.destroy();
     entries = [...kept, ...reused];
-    for (const group of unmatched.values()) entries.push(startGroup(group, false).entry);
+    for (const group of unmatched.values()) entries.push(startGroup(group, false));
     syncControllers();
     // Standard CSS too, not just the `--justif-*` surface: a class swap or theme
     // toggle usually moves both, and this makes reconfigure() the single manual
@@ -512,25 +529,15 @@ async function boot(): Promise<void> {
     noteReleases();
   };
 
-  /** One entry per group: settles once the group's FINAL controller
-   * exists (pattern module loaded and applied, or not needed). */
-  const settled: Promise<unknown>[] = [];
-  for (const group of collectGroups()) {
-    const started = startGroup(group, true);
-    entries.push(started.entry);
-    settled.push(started.settled);
-  }
+  for (const group of collectGroups()) entries.push(startGroup(group, true));
   syncControllers();
 
-  // `booted`: final controllers in place, fonts settled, layouts
-  // converged. allSettled — one group's failure must not block the rest.
-  void Promise.allSettled(settled)
-    .then(() => Promise.allSettled(controllers.map((c) => c.ready)))
-    .then(resolveBooted);
+  // `booted`: final controllers in place, fonts settled, layouts converged.
+  void settle().then(resolveBooted);
   reconfigureImpl = (): Promise<void> => {
     watcher?.cancelPendingReconcile();
     reconcile();
-    return Promise.allSettled(controllers.map((c) => c.ready)).then(() => undefined);
+    return settle();
   };
 }
 
