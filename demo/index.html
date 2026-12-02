@@ -4021,12 +4021,53 @@ await controller.ready;</code></pre>
   }
 
   let applyGeneration = 0;
-  // Serialized live-apply state for the last-line slider (see
-  // lastlineLiveApply): the slider value the last completed apply()
-  // rendered, so already-applied values are skipped.
+  // The last-line slider value the controller last laid out with (see
+  // lastlineLiveApply), so already-applied values are skipped.
   let lastlineApplied = null;
-  let lastlineApplying = false;
-  let lastlineDirty = false;
+
+  /** The controller's reconfigurable settings as the controls hold them. It
+   * is a complete set, as applyLayoutOptions() requires: a field left
+   * undefined takes the library default. */
+  function layoutOptions() {
+    return {
+      protrusion: TABLE_PROTRUSION ? {} : $("protrusion").checked,
+      hangingPunctuation: $("hangpunct").value,
+      expansion: $("expansion").checked ? undefined : false,
+      tracking: $("tracking").checked,
+      // Slider = the ending's minimum fraction of the measure (Bringhurst's
+      // "at least a third" at 0.33 = the library default; 1 = rectangles
+      // where affordable). ALWAYS passed explicitly: 0 must mean OFF, not
+      // "fall back to the 0.33 default" — tex-compare's parity pin relies
+      // on slider 0 being classic TeX.
+      lastLineMinWidth: Number($("lastline").value),
+      // eTeX \lastlinefit at full strength: the ending's word spaces adopt
+      // the paragraph's mean stretch. Subtle at these measures (hyphenation
+      // and expansion keep the body's mean near zero) — most visible with
+      // hyphenation off at narrow measures.
+      lastLineFit: $("lastlinefit").checked ? 1 : undefined,
+      // Library-default spacing; ?pull= is a headless hook for tools
+      // (tex-compare pins pull=0 for TeX space semantics — including
+      // boundaryShrink 1: TeX shrinks glue wherever it sits, while the
+      // library default holds spaces rigid at font-family boundaries).
+      spacing:
+        PULL_OVERRIDE === null
+          ? undefined
+          : { stretch: 0.5, shrink: 1 / 3, pull: Number(PULL_OVERRIDE), boundaryShrink: 1 },
+    };
+  }
+
+  /** Re-lay out the current controller under the controls' layout settings,
+   * keeping its scan. Sample, typeface and hyphenation changes need apply(). */
+  function applyLayout() {
+    syncHangPunct();
+    // No controller means a rebuild is under way; it reads the controls
+    // itself when it constructs the next one.
+    if (controller === null) return;
+    controller.applyLayoutOptions(layoutOptions());
+    lastlineApplied = $("lastline").value;
+    alignStack();
+    scheduleUpdate();
+  }
 
   async function apply() {
     const generation = ++applyGeneration;
@@ -4059,29 +4100,7 @@ await controller.ready;</code></pre>
     controller?.destroy();
     controller = justify(enhanced.querySelectorAll("p"), {
       hyphenate: $("hyphenate").checked ? hyphenateEnUS : undefined,
-      protrusion: TABLE_PROTRUSION ? {} : $("protrusion").checked,
-      hangingPunctuation: $("hangpunct").value,
-      expansion: $("expansion").checked ? undefined : false,
-      tracking: $("tracking").checked,
-      // Slider = the ending's minimum fraction of the measure (Bringhurst's
-      // "at least a third" at 0.33 = the library default; 1 = rectangles
-      // where affordable). ALWAYS passed explicitly: 0 must mean OFF, not
-      // "fall back to the 0.33 default" — tex-compare's parity pin relies
-      // on slider 0 being classic TeX.
-      lastLineMinWidth: Number($("lastline").value),
-      // eTeX \lastlinefit at full strength: the ending's word spaces adopt
-      // the paragraph's mean stretch. Subtle at these measures (hyphenation
-      // and expansion keep the body's mean near zero) — most visible with
-      // hyphenation off at narrow measures.
-      lastLineFit: $("lastlinefit").checked ? 1 : undefined,
-      // Library-default spacing; ?pull= is a headless hook for tools
-      // (tex-compare pins pull=0 for TeX space semantics — including
-      // boundaryShrink 1: TeX shrinks glue wherever it sits, while the
-      // library default holds spaces rigid at font-family boundaries).
-      spacing:
-        PULL_OVERRIDE === null
-          ? undefined
-          : { stretch: 0.5, shrink: 1 / 3, pull: Number(PULL_OVERRIDE), boundaryShrink: 1 },
+      ...layoutOptions(),
       // justif re-lays out asynchronously (ResizeObserver → rAF); keep the
       // metrics and overlays in sync with every patch.
       onRelayout: (p) => {
@@ -4123,8 +4142,13 @@ await controller.ready;</code></pre>
     promise.catch((error) => console.error(error));
   }
 
-  for (const id of ["font", "hyphenate", "protrusion", "hangpunct", "expansion", "tracking", "lastlinefit"]) {
+  // The hyphenator is fixed for a controller's lifetime, and a new typeface
+  // needs its fonts loaded and its body classes set, so both rebuild.
+  for (const id of ["font", "hyphenate"]) {
     $(id).addEventListener("change", () => reportFailure(apply()));
+  }
+  for (const id of ["protrusion", "hangpunct", "expansion", "tracking", "lastlinefit"]) {
+    $(id).addEventListener("change", applyLayout);
   }
   // Live readout for the last-line slider.
   function syncLastLineOut() {
@@ -4132,32 +4156,23 @@ await controller.ready;</code></pre>
     $("lastline-out").textContent = v > 0 ? String(v) : "off";
     $("lastline").setAttribute("aria-valuetext", v > 0 ? String(v) : "off");
   }
-  // The text re-justifies LIVE while the slider drags. Applies are
-  // serialized: one in flight at a time, drag events during it just mark
-  // it dirty (the loop then re-applies the LATEST value — intermediate
-  // positions coalesce away), and a value that already rendered is
-  // skipped, so the trailing "change" costs nothing. "change" routes here
-  // too because programmatic pins set value + change without any input
-  // event (tools/tex-compare.mjs).
-  async function lastlineLiveApply() {
-    if (lastlineApplying) {
-      lastlineDirty = true;
-      return;
-    }
-    lastlineApplying = true;
-    try {
-      do {
-        lastlineDirty = false;
-        if ($("lastline").value !== lastlineApplied) await apply();
-      } while (lastlineDirty);
-    } finally {
-      lastlineApplying = false;
-    }
+  // The text re-justifies LIVE while the slider drags, at most once a frame:
+  // drag events within a frame coalesce to the latest value, and a value
+  // that already rendered is skipped, so the trailing "change" costs
+  // nothing. "change" routes here too because programmatic pins set value +
+  // change without any input event (tools/tex-compare.mjs).
+  let lastlineFrame = 0;
+  function lastlineLiveApply() {
+    if (lastlineFrame !== 0) return;
+    lastlineFrame = requestAnimationFrame(() => {
+      lastlineFrame = 0;
+      if ($("lastline").value !== lastlineApplied) applyLayout();
+    });
   }
   for (const event of ["input", "change"]) {
     $("lastline").addEventListener(event, () => {
       syncLastLineOut();
-      reportFailure(lastlineLiveApply());
+      lastlineLiveApply();
     });
   }
   // Hanging punctuation is independent of optical protrusion: with protrusion

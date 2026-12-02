@@ -1555,3 +1555,62 @@ test("keyboard focus is not hidden behind the open dock", async ({ page, browser
   expect(placement.inEnhanced).toBe(true);
   expect(placement.bottom).toBeLessThanOrEqual(placement.dockTop);
 });
+
+/** The justified column's markup once it has stopped changing. */
+async function settledColumn(page: Page): Promise<string> {
+  let previous = "";
+  for (;;) {
+    const current = await page.evaluate(async () => {
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const column = document.getElementById("enhanced")!;
+      // Ignore the overlays the demo draws over the text.
+      return [...column.querySelectorAll("p")].map((p) => p.outerHTML).join("\n");
+    });
+    if (current === previous && current.includes("justif-seg")) return current;
+    previous = current;
+    await page.waitForTimeout(150);
+  }
+}
+
+test("layout controls re-lay out exactly as a fresh justify would", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await freshVisit(page);
+  await page.click("#dock-toggle");
+  await page.selectOption("#sample", "showcase");
+  await settledColumn(page);
+
+  const steps: Array<[string, () => Promise<void>]> = [
+    ["protrusion off", () => page.uncheck("#protrusion")],
+    ["protrusion on", () => page.check("#protrusion")],
+    ["hang none", async () => void await page.selectOption("#hangpunct", "none")],
+    ["hang first line", async () =>
+      void await page.selectOption("#hangpunct", "first-line-and-line-ends")],
+    ["hang all edges", async () => void await page.selectOption("#hangpunct", "all-line-edges")],
+    ["hang line ends", async () => void await page.selectOption("#hangpunct", "line-end-only")],
+    ["expansion off", () => page.uncheck("#expansion")],
+    ["expansion on", () => page.check("#expansion")],
+    ["tracking off", () => page.uncheck("#tracking")],
+    ["tracking on", () => page.check("#tracking")],
+    ["last-line fit on", () => page.check("#lastlinefit")],
+    ["last-line fit off", () => page.uncheck("#lastlinefit")],
+    ["last line off", () => page.locator("#lastline").fill("0")],
+    ["last line full", () => page.locator("#lastline").fill("1")],
+    ["last line default", () => page.locator("#lastline").fill("0.33")],
+  ];
+  for (const [name, step] of steps) {
+    await step();
+    const relaid = await settledColumn(page);
+    // Rebuild from scratch under the same settings: a typeface change
+    // destroys the controller and justifies the restored markup again.
+    await page.evaluate(() => {
+      for (const seg of document.querySelectorAll("#enhanced .justif-seg")) {
+        seg.setAttribute("data-stale", "");
+      }
+      document.getElementById("font")!.dispatchEvent(new Event("change"));
+    });
+    await page.waitForFunction(() => document.querySelector("#enhanced [data-stale]") === null);
+    const rebuilt = await settledColumn(page);
+    expect(relaid, name).toBe(rebuilt);
+  }
+});
