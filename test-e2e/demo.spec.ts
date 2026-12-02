@@ -13,6 +13,22 @@ async function freshVisit(page: Page): Promise<void> {
   );
 }
 
+/**
+ * Add a stylesheet once the document is parsed but before the demo's module
+ * script runs (readyState turns "interactive" ahead of deferred scripts), so
+ * the page starts up under it as it would under a user or platform setting.
+ */
+async function addStyleBeforeScripts(page: Page, css: string): Promise<void> {
+  await page.addInitScript((text) => {
+    document.addEventListener("readystatechange", () => {
+      if (document.readyState !== "interactive") return;
+      const style = document.createElement("style");
+      style.textContent = text;
+      document.head.append(style);
+    });
+  }, css);
+}
+
 test.describe("without JavaScript", () => {
   test.use({ javaScriptEnabled: false });
 
@@ -1117,4 +1133,245 @@ test("a code chip continuing across a line repaints its internal slice edge", as
 
   expect(paint.hasInternalSlice).toBe(true);
   expect(paint.sliceBackground).toBe(paint.codeBackground);
+});
+
+test("a touch scroll in flicker view never reveals the browser rendering", async ({
+  browser,
+  browserName,
+}) => {
+  const context = await browser.newContext({
+    hasTouch: true,
+    viewport: { width: 390, height: 844 },
+  });
+  const page = await context.newPage();
+  await freshVisit(page);
+  await expect(page.locator("body")).toHaveClass(/flicker-mode/);
+  await page.evaluate(() => {
+    const w = window as unknown as { revealed: number };
+    w.revealed = 0;
+    new MutationObserver(() => {
+      if (document.body.classList.contains("show-browser")) w.revealed++;
+    }).observe(document.body, { attributes: true, attributeFilter: ["class"] });
+  });
+  const revealed = () =>
+    page.evaluate(() => (window as unknown as { revealed: number }).revealed);
+
+  // The pointer stream a scroll produces: a touch that moves straight away and
+  // is then cancelled when the browser takes over the pan.
+  await page.evaluate(async () => {
+    const target = document.querySelector("#enhanced p")!;
+    const fire = (type: string, y: number) =>
+      target.dispatchEvent(new PointerEvent(type, {
+        bubbles: true, cancelable: true, pointerType: "touch", pointerId: 7,
+        isPrimary: true, button: type === "pointermove" ? -1 : 0, clientX: 200, clientY: y,
+      }));
+    const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    fire("pointerdown", 500);
+    for (let y = 490; y >= 440; y -= 10) {
+      await wait(8);
+      fire("pointermove", y);
+    }
+    await wait(30);
+    fire("pointercancel", 440);
+    await wait(200);
+  });
+  expect(await revealed()).toBe(0);
+
+  if (browserName === "chromium") {
+    // And a real one, through the browser's own gesture handling.
+    const cdp = await context.newCDPSession(page);
+    let y = 600;
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 200, y }] });
+    for (let i = 0; i < 10; i++) {
+      y -= 25;
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: 200, y }] });
+    }
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    expect(await revealed()).toBe(0);
+  }
+
+  // A deliberate press still reveals it, and releasing restores justif.
+  await page.evaluate(() => {
+    document.querySelector("#enhanced p")!.dispatchEvent(new PointerEvent("pointerdown", {
+      bubbles: true, cancelable: true, pointerType: "touch", pointerId: 8,
+      isPrimary: true, button: 0, clientX: 200, clientY: 400,
+    }));
+  });
+  await expect(page.locator("body")).toHaveClass(/show-browser/, { timeout: 1000 });
+  await page.evaluate(() => {
+    window.dispatchEvent(new PointerEvent("pointerup", { pointerType: "touch", pointerId: 8 }));
+  });
+  await expect(page.locator("body")).not.toHaveClass(/show-browser/);
+  await context.close();
+});
+
+test("the flicker reveal works from the keyboard", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await freshVisit(page);
+  const body = page.locator("body");
+  const flicker = page.locator("#view-flicker");
+
+  await expect(flicker).toHaveAccessibleName(/^Flicker view/);
+  await flicker.focus();
+  await page.keyboard.press("Enter");
+  await expect(body).toHaveClass(/flicker-mode/);
+  await expect(body).not.toHaveClass(/show-browser/);
+
+  for (const key of ["Space", "Enter"]) {
+    await page.keyboard.down(key);
+    await expect(body).toHaveClass(/show-browser/);
+    await page.keyboard.up(key);
+    await expect(body).not.toHaveClass(/show-browser/);
+    await expect(body).toHaveClass(/flicker-mode/);
+    await expect(flicker).toHaveAttribute("aria-pressed", "true");
+  }
+
+  // Focus leaving mid-hold ends it.
+  await page.keyboard.down("Space");
+  await expect(body).toHaveClass(/show-browser/);
+  await page.locator("#view-side").focus();
+  await expect(body).not.toHaveClass(/show-browser/);
+  await page.keyboard.up("Space");
+});
+
+test("info popovers are placed beside their button before they first paint", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await freshVisit(page);
+  await page.click("#dock-toggle");
+  await expect(page.locator("#width-info")).toBeVisible();
+
+  // Read synchronously after the click: the popover is already in the top
+  // layer then, and whatever box it has is what the next frame paints.
+  const placement = await page.evaluate(() => {
+    const button = document.getElementById("width-info")!;
+    const popover = document.getElementById("width-note")!;
+    button.click();
+    const pop = popover.getBoundingClientRect();
+    const btn = button.getBoundingClientRect();
+    return {
+      open: popover.matches(":popover-open"),
+      gapAbove: btn.top - pop.bottom,
+      left: pop.left,
+      right: pop.right,
+      viewport: document.documentElement.clientWidth,
+    };
+  });
+  expect(placement.open).toBe(true);
+  expect(placement.gapAbove).toBeCloseTo(8, 0);
+  expect(placement.left).toBeGreaterThanOrEqual(8);
+  expect(placement.right).toBeLessThanOrEqual(placement.viewport - 8 + 0.5);
+});
+
+test("reset restores the default appearance and leaves nothing saved", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await freshVisit(page);
+  const root = page.locator("html");
+
+  await page.click("#dock-toggle");
+  await page.click("#theme-dark");
+  await page.click("#view-flicker");
+  await page.selectOption("#sample", "tale");
+  await expect(root).toHaveAttribute("data-theme", "dark");
+
+  await page.click("#reset");
+  await expect(root).toHaveAttribute("data-theme", "system");
+  await expect(page.locator("#theme-system")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#theme-dark")).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator("#view-side")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#sample")).toHaveValue("aliceExcerpt");
+  await expect(page.locator("#enhanced > p").first()).toHaveAttribute("data-justif", "");
+  expect(await page.evaluate(() => localStorage.getItem("justif-demo-params"))).toBeNull();
+
+  // What the screen shows is what a reload shows.
+  await page.reload();
+  await expect(root).toHaveAttribute("data-theme", "system");
+
+  // And a choice made after reset is saved again.
+  await page.click("#dock-toggle");
+  await page.click("#theme-dark");
+  await page.reload();
+  await expect(root).toHaveAttribute("data-theme", "dark");
+});
+
+test("a failed re-justification is reported, not left unhandled", async ({ page }) => {
+  await freshVisit(page);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.evaluate(() => {
+    window.addEventListener("unhandledrejection", (event) => {
+      throw new Error(`unhandled: ${String(event.reason)}`);
+    });
+    // The next controller fails while attaching its observers, which the
+    // library reports through `ready`.
+    window.ResizeObserver = class {
+      constructor() {
+        throw new Error("observer unavailable");
+      }
+    } as unknown as typeof ResizeObserver;
+  });
+  const outcome = Promise.race([
+    page.waitForEvent("console", (message) =>
+      message.type() === "error" && message.text().includes("observer unavailable"),
+    ).then(() => "logged"),
+    page.waitForEvent("pageerror").then((error) => error.message),
+  ]);
+  await page.click("#dock-toggle");
+  await page.selectOption("#font", "'Coelacanth'");
+  expect(await outcome).toBe("logged");
+  await page.waitForTimeout(300);
+  expect(errors).toEqual([]);
+});
+
+test("with classic scrollbars the page does not scroll sideways", async ({
+  browserName,
+  playwright,
+  baseURL,
+}) => {
+  test.skip(browserName !== "chromium", "only Chromium can be given classic scrollbars here");
+  // Playwright hides Chromium's scrollbars by default.
+  const browser = await playwright.chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
+  try {
+    for (const width of [390, 1024, 1440]) {
+      const page = await browser.newPage({ baseURL, viewport: { width, height: 800 } });
+      // A styled scrollbar always takes layout space, as on Windows, Linux,
+      // or macOS set to always show scroll bars.
+      await addStyleBeforeScripts(page, "::-webkit-scrollbar { width: 15px; height: 15px; }");
+      await freshVisit(page);
+      for (const view of ["side", "flicker"]) {
+        await page.click(`#view-${view}`);
+        const metrics = await page.evaluate(() => ({
+          client: document.documentElement.clientWidth,
+          inner: window.innerWidth,
+          scroll: document.documentElement.scrollWidth,
+        }));
+        expect(metrics.inner - metrics.client, "scrollbar takes space").toBe(15);
+        expect(metrics.scroll, `${view} view at ${width}px`).toBeLessThanOrEqual(metrics.client);
+      }
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
+test("width limits follow the browser's font size", async ({ page }) => {
+  // A larger default font size, as set in the browser's settings.
+  await addStyleBeforeScripts(page, "html { font-size: 24px; }");
+  await page.setViewportSize({ width: 600, height: 800 });
+  await freshVisit(page);
+  // The article clamp is 100vw − 2.75rem in 16px article ems:
+  // (600 − 66) / 16 = 33.4, in half-em steps.
+  await expect(page.locator("#measure")).toHaveAttribute("max", "33");
+
+  // Side-by-side needs 2 × 12em plus 3rem of padding and a 1.5rem gap,
+  // which at 24px per rem no longer fits in 480px.
+  await page.evaluate(() => localStorage.clear());
+  await page.setViewportSize({ width: 480, height: 800 });
+  await freshVisit(page);
+  await expect(page.locator("body")).toHaveClass(/flicker-mode/);
 });

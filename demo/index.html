@@ -325,9 +325,9 @@
   html.fonts-loading body { visibility: hidden; }
   body {
     --dock-space: 4.5rem;
-    margin: 0 auto;
-    padding: 2rem 1.5rem var(--dock-space);
-    max-width: 72rem;
+    --page-gutter: 1.5rem;
+    margin: 0;
+    padding: 2rem var(--page-gutter) var(--dock-space);
     color: var(--ink);
     font-family: "Junicode", Georgia, serif;
     font-size: 18px;
@@ -428,7 +428,8 @@
     touch-action: manipulation;     /* no double-tap zoom mid-comparison */
   }
   /* Selection is suppressed only WHILE a hold is active (body.show-browser
-     lands on pointerdown, before any long-press could start a selection):
+     lands on pointerdown, or a tap-length delay later for touch, either way
+     well before a long-press could start a selection):
      find-in-page positions via the selection, and a standing
      user-select:none made WebKit's find scroll to the document bottom for
      every match in flicker mode. */
@@ -570,7 +571,9 @@
   }
   [popover] {
     margin: 0; /* positioned by JS next to its (i) */
-    max-width: 24rem;
+    /* Within the viewport less the 8px edge clearance the positioning keeps
+       (and this box's own padding and border, outside a content-box width). */
+    max-width: min(24rem, 100% - 2 * (8px + 0.8rem + 1px));
     padding: 0.5rem 0.8rem;
     font-size: 0.85rem;
     line-height: 1.4;
@@ -625,12 +628,12 @@
     align-items: flex-start;
     gap: 3rem;
     flex-wrap: nowrap;
-    /* Break out of the body column to the full window; columns wider than
-       the window scroll sideways. Centering via auto margins on the outer
-       panes (justify-content: center would clip the left edge of
-       overflowing content beyond scroll reach). */
-    width: 100vw;
-    margin-left: calc(50% - 50vw);
+    /* Break out of the body's side padding to the full window; columns
+       wider than the window scroll sideways. Not 100vw, which includes a
+       classic scrollbar and so overflowed the page by its width. Centering
+       via auto margins on the outer panes (justify-content: center would
+       clip the left edge of overflowing content beyond scroll reach). */
+    margin-inline: calc(-1 * var(--page-gutter));
     box-sizing: border-box;
     padding: 0 1.5rem 0.5rem;
     overflow-x: auto;
@@ -650,8 +653,7 @@
   body.flicker-mode .panes {
     display: block;
     position: relative;
-    width: auto;
-    margin-left: 0;
+    margin-inline: 0;
     padding: 0 0 0.5rem;
     overflow-x: visible;
   }
@@ -1074,7 +1076,10 @@
   /* Phone-width windows: scale the em grid down with the type and stack
      the section ledger, while retaining the grids within each section. */
   @media (max-width: 480px) {
-    body { padding: 1.6rem 1rem var(--dock-space); }
+    body {
+      --page-gutter: 1rem;
+      padding-top: 1.6rem;
+    }
     .masthead h1 { font-size: 2.2rem; }
     .masthead .subtitle { font-size: 1rem; }
     .view-toggle button {
@@ -1210,9 +1215,6 @@
   </p>
 </noscript>
 
-<input type="hidden" id="view" value="side" />
-<input type="hidden" id="theme" value="system" />
-
 <div class="panes">
   <div class="pane">
     <h2 id="browser-label">Browser</h2>
@@ -1232,8 +1234,7 @@
   <div class="view-toggle" role="group" aria-label="Comparison view">
     <button id="view-side" type="button" aria-pressed="true">side-by-side</button>
     <button id="view-flicker" type="button" aria-pressed="false"
-      aria-label="Flicker view. Hold the text to reveal the browser rendering"
-      aria-describedby="flicker-hint">flicker</button>
+      aria-label="Flicker view. Hold to reveal the browser rendering">flicker</button>
   </div>
   <button id="dock-toggle" type="button" aria-expanded="false">controls &amp; metrics ▴</button>
 </div>
@@ -3154,7 +3155,12 @@ await controller.ready;</code></pre>
   // setSample()/apply() so the initial render already uses them.
   const PARAM_STORE = "justif-demo-params";
   const PARAM_IDS = ["sample", "font", "measure", "hyphenate", "protrusion", "hangpunct",
-                     "expansion", "tracking", "lastline", "lastlinefit", "pretty", "blur", "view", "theme", "rulers", "deviation"];
+                     "expansion", "tracking", "lastline", "lastlinefit", "pretty", "blur", "rulers", "deviation"];
+  // The comparison view and the appearance have no form control of their own
+  // (each is a group of pressed buttons), so they live here and are saved
+  // alongside the controls under the same keys.
+  let currentView = "side";
+  let currentTheme = "system";
   let savedParams = null;
   try {
     const saved = JSON.parse(localStorage.getItem(PARAM_STORE) ?? "null");
@@ -3205,10 +3211,17 @@ await controller.ready;</code></pre>
   // Fresh loads use Alice. If side-by-side would make each column narrower
   // than 12em, start in the full-width 19em flicker comparison; roomier
   // layouts start side-by-side at up to 13em. Saved preferences still win.
+  //
+  // The layout CSS is in rem, which follows the browser's font-size setting,
+  // while the measure is in article ems; both are read rather than assumed.
+  // Widths come from the root's clientWidth, which unlike innerWidth leaves
+  // out a classic scrollbar.
+  const remPx = () => parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  const articleEmPx = () => parseFloat(getComputedStyle(enhanced).fontSize) || 16;
   function sideMeasureCapacityForWindow() {
-    const gap = window.innerWidth <= 1100 ? 24 : 48; // .panes gap (1.5/3rem)
-    const padding = 48; // .panes horizontal padding (2 × 1.5rem)
-    return (window.innerWidth - padding - gap) / 2 / 16;
+    const gap = parseFloat(getComputedStyle(panes).columnGap) || 0;
+    const padding = 2 * 1.5 * remPx(); // side-by-side .panes padding
+    return (document.documentElement.clientWidth - padding - gap) / 2 / articleEmPx();
   }
   function usesMobileDefaults() {
     return sideMeasureCapacityForWindow() < 12;
@@ -3240,11 +3253,10 @@ await controller.ready;</code></pre>
   }
   const hasSavedView =
     savedParams?.view === "side" || savedParams?.view === "flicker";
-  if (!hasSavedView) {
-    document.getElementById("view").value = defaultViewForWindow();
-  }
+  currentView = hasSavedView ? savedParams.view : defaultViewForWindow();
+  if (["system", "light", "dark"].includes(savedParams?.theme)) currentTheme = savedParams.theme;
 
-  const initialView = document.getElementById("view").value === "flicker" ? "flicker" : "side";
+  const initialView = currentView;
   const sideDefault = defaultMeasureForWindow();
   const flickerDefault = defaultFlickerMeasure();
   const legacyMeasure = storedMeasure(savedParams?.measure);
@@ -3896,8 +3908,10 @@ await controller.ready;</code></pre>
 
   function syncMeasureLimit(preferredMeasure) {
     const slider = $("measure");
-    // Mirror the .article CSS clamp: min(--measure, 100vw − 2.75rem).
-    const availEm = Math.min(36, Math.floor((window.innerWidth - 2.75 * 16) / 16 / 0.5) * 0.5);
+    // Mirror the .article CSS clamp, min(measure, 100vw − 2.75rem), less any
+    // classic scrollbar: 100vw counts one, but the page cannot use it.
+    const usable = document.documentElement.clientWidth - 2.75 * remPx();
+    const availEm = Math.min(36, Math.floor(usable / articleEmPx() / 0.5) * 0.5);
     slider.max = String(availEm);
     if (preferredMeasure !== undefined) slider.value = String(preferredMeasure);
     const limited = availEm < 36;
@@ -4042,7 +4056,13 @@ await controller.ready;</code></pre>
     // options above read it), whoever triggered the apply — record it so
     // the slider's live path can skip values that already rendered.
     lastlineApplied = $("lastline").value;
-    await controller.ready;
+    try {
+      await controller.ready;
+    } catch (error) {
+      // A controller-level failure leaves the paragraphs native; the page
+      // still has to align and measure whatever is showing.
+      console.error(error);
+    }
     // Align the flicker stack in the same task the enhancement landed in —
     // before the next paint — so paragraphs start in place instead of
     // shifting down when the settle pass runs.
@@ -4050,8 +4070,14 @@ await controller.ready;</code></pre>
     scheduleUpdate();
   }
 
+  /** Event handlers start async work nobody awaits; log its failures rather
+   * than leave them as unhandled rejections. */
+  function reportFailure(promise) {
+    promise.catch((error) => console.error(error));
+  }
+
   for (const id of ["font", "hyphenate", "protrusion", "hangpunct", "expansion", "tracking", "lastlinefit"]) {
-    $(id).addEventListener("change", apply);
+    $(id).addEventListener("change", () => reportFailure(apply()));
   }
   // Live readout for the last-line slider.
   function syncLastLineOut() {
@@ -4083,7 +4109,7 @@ await controller.ready;</code></pre>
   for (const event of ["input", "change"]) {
     $("lastline").addEventListener(event, () => {
       syncLastLineOut();
-      lastlineLiveApply();
+      reportFailure(lastlineLiveApply());
     });
   }
   // Hanging punctuation is independent of optical protrusion: with protrusion
@@ -4103,8 +4129,10 @@ await controller.ready;</code></pre>
       mode === "all-line-edges",
     );
   }
+  // New content needs a fresh controller: the old one is torn down before
+  // the markup it manages is replaced. Shared by the sample menu and reset.
   let sampleGeneration = 0;
-  $("sample").addEventListener("change", async () => {
+  async function changeSample() {
     const generation = ++sampleGeneration;
     await loadFontsForState();
     if (generation !== sampleGeneration) return;
@@ -4112,7 +4140,8 @@ await controller.ready;</code></pre>
     controller = null;
     setSample();
     await apply();
-  });
+  }
+  $("sample").addEventListener("change", () => reportFailure(changeSample()));
   function syncBrowserLabel() {
     $("browser-label").textContent = $("pretty").checked ? "Browser (+ pretty)" : "Browser";
   }
@@ -4133,7 +4162,7 @@ await controller.ready;</code></pre>
   });
   function setTheme(value) {
     const theme = ["light", "dark"].includes(value) ? value : "system";
-    $("theme").value = theme;
+    currentTheme = theme;
     document.documentElement.dataset.theme = theme;
     for (const option of ["system", "light", "dark"]) {
       $("theme-" + option).setAttribute("aria-pressed", String(theme === option));
@@ -4142,7 +4171,7 @@ await controller.ready;</code></pre>
   for (const theme of ["system", "light", "dark"]) {
     $("theme-" + theme).addEventListener("click", () => {
       setTheme(theme);
-      $("theme").dispatchEvent(new Event("change", { bubbles: true }));
+      saveParams();
     });
   }
   let flickerHintShown = false;
@@ -4160,7 +4189,7 @@ await controller.ready;</code></pre>
     flickerHintTimer = window.setTimeout(hideFlickerHint, 5000);
   }
   function setView(v) {
-    $("view").value = v;
+    currentView = v;
     syncMeasureLimit(viewMeasures[v]);
     applyMeasure();
     document.body.classList.toggle("flicker-mode", v === "flicker");
@@ -4176,8 +4205,9 @@ await controller.ready;</code></pre>
   }
   for (const [btn, v] of [["view-side", "side"], ["view-flicker", "flicker"]]) {
     $(btn).addEventListener("click", () => {
+      if (currentView === v) return;
       setView(v);
-      $("view").dispatchEvent(new Event("change", { bubbles: true })); // persist
+      saveParams();
     });
   }
   // Press-and-hold (mouse or touch) anywhere on the comparison shows the
@@ -4185,7 +4215,26 @@ await controller.ready;</code></pre>
   let holdStartedAt = 0;
   let holdEndedAt = 0;
   let heldFor = 0;
+  // A touch that starts a scroll begins exactly like a press, and the browser
+  // only cancels the pointer once the pan is under way, so swapping layers on
+  // touchdown flashed the other rendering on every scroll. Touch and pen
+  // presses therefore wait out a tap-length delay (Android's tap timeout and
+  // touch slop) and are abandoned if the contact moves first. Mouse presses
+  // cannot scroll and still swap at once.
+  const TOUCH_HOLD_DELAY = 100;
+  const TOUCH_HOLD_SLOP = 8;
+  let pendingHold = null;
+  const cancelPendingHold = () => {
+    if (pendingHold === null) return;
+    clearTimeout(pendingHold.timer);
+    pendingHold = null;
+  };
+  const holdStart = (pressedAt) => {
+    holdStartedAt = pressedAt;
+    document.body.classList.add("show-browser");
+  };
   const holdEnd = () => {
+    cancelPendingHold();
     if (document.body.classList.contains("show-browser")) {
       holdEndedAt = performance.now();
       heldFor = holdEndedAt - holdStartedAt;
@@ -4209,13 +4258,50 @@ await controller.ready;</code></pre>
     ) {
       return;
     }
-    holdStartedAt = performance.now();
-    document.body.classList.add("show-browser");
     e.preventDefault(); // no text-selection drag while comparing
+    const pressedAt = performance.now();
+    if (e.pointerType !== "touch" && e.pointerType !== "pen") {
+      holdStart(pressedAt);
+      return;
+    }
+    cancelPendingHold();
+    pendingHold = {
+      id: e.pointerId,
+      x: e.clientX,
+      y: e.clientY,
+      timer: setTimeout(() => {
+        pendingHold = null;
+        if (document.body.classList.contains("flicker-mode")) holdStart(pressedAt);
+      }, TOUCH_HOLD_DELAY),
+    };
+  });
+  window.addEventListener("pointermove", (e) => {
+    if (pendingHold === null || e.pointerId !== pendingHold.id) return;
+    if (Math.hypot(e.clientX - pendingHold.x, e.clientY - pendingHold.y) > TOUCH_HOLD_SLOP) {
+      cancelPendingHold();
+    }
   });
   window.addEventListener("pointerup", holdEnd);
   window.addEventListener("pointercancel", holdEnd);
   window.addEventListener("blur", holdEnd);
+  // The keyboard equivalent: once the flicker view is showing, holding Space
+  // or Enter on its button reveals the browser rendering until the key is
+  // released. Both keys would otherwise click the button, which is already
+  // pressed, so their default is suppressed.
+  const isHoldKey = (e) => e.key === " " || e.key === "Enter";
+  $("view-flicker").addEventListener("keydown", (e) => {
+    if (!isHoldKey(e) || currentView !== "flicker") return;
+    e.preventDefault();
+    // Not on auto-repeat: an Enter press that switched to the flicker view
+    // must not turn into a hold when the key repeats.
+    if (!e.repeat) holdStart(performance.now());
+  });
+  $("view-flicker").addEventListener("keyup", (e) => {
+    if (!isHoldKey(e) || currentView !== "flicker") return;
+    e.preventDefault();
+    holdEnd();
+  });
+  $("view-flicker").addEventListener("blur", holdEnd);
   // A LONG hold that happened to start on a link must not navigate on
   // release; a quick tap (< 250ms) behaves as a normal link click.
   window.addEventListener(
@@ -4245,14 +4331,12 @@ await controller.ready;</code></pre>
   // Width changes exercise the ResizeObserver fast path — no re-justify;
   // metrics and overlays recalculate live with the drag.
   $("measure").addEventListener("input", () => {
-    const view = $("view").value === "flicker" ? "flicker" : "side";
-    viewMeasures[view] = Number($("measure").value);
+    viewMeasures[currentView] = Number($("measure").value);
     applyMeasure();
     scheduleUpdate();
   });
   window.addEventListener("resize", () => {
-    const view = $("view").value === "flicker" ? "flicker" : "side";
-    syncMeasureLimit(viewMeasures[view]);
+    syncMeasureLimit(viewMeasures[currentView]);
     applyMeasure();
     scheduleUpdate();
   });
@@ -4288,20 +4372,29 @@ await controller.ready;</code></pre>
     }
   }
 
-  // Popovers open in the top layer, centered by default; anchor them to
-  // their (i) buttons instead (clamped to the viewport).
+  // Popovers open in the top layer at the top left (margin: 0); anchor them
+  // to their (i) buttons instead (clamped to the viewport). This runs on
+  // beforetoggle, while the popover is still undisplayed, because `toggle`
+  // fires only after the popover has painted in its default place. Its size
+  // is measured by displaying it for that one synchronous read: the [popover]
+  // box is position: fixed and fit-content either way, so it matches.
   for (const [btnId, popId] of [
     ["expansion-info", "expansion-note"],
     ["width-info", "width-note"],
   ]) {
-    $(popId).addEventListener("toggle", (e) => {
+    $(popId).addEventListener("beforetoggle", (e) => {
       if (e.newState !== "open") return;
       const pop = $(popId);
       const r = $(btnId).getBoundingClientRect();
       pop.style.position = "fixed";
-      const w = pop.getBoundingClientRect().width;
-      pop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8)) + "px";
-      pop.style.top = Math.max(8, r.top - pop.getBoundingClientRect().height - 8) + "px";
+      // From the origin, so a previous placement cannot narrow the measure.
+      pop.style.left = pop.style.top = "0px";
+      pop.style.display = "block";
+      const { width, height } = pop.getBoundingClientRect();
+      pop.style.display = "";
+      const viewport = document.documentElement.clientWidth;
+      pop.style.left = Math.max(8, Math.min(r.left, viewport - width - 8)) + "px";
+      pop.style.top = Math.max(8, r.top - height - 8) + "px";
     });
   }
 
@@ -4321,16 +4414,12 @@ await controller.ready;</code></pre>
     }
     // Fully fresh-load semantics: window-derived defaults, not static ones.
     $("sample").value = defaultSampleForWindow();
-    const sideMeasure = defaultMeasureForWindow();
-    viewMeasures.side = sideMeasure;
+    viewMeasures.side = defaultMeasureForWindow();
     viewMeasures.flicker = defaultFlickerMeasure();
-    const defaultView = defaultViewForWindow();
-    $("view").value = defaultView;
-    syncMeasureLimit(viewMeasures[defaultView]);
-    applyMeasure();
-    syncSideEffects();
-    setSample();
-    apply();
+    currentView = defaultViewForWindow();
+    currentTheme = "system";
+    syncSideEffects(); // applies the view's measure and the theme
+    reportFailure(changeSample());
   });
 
   function saveParams() {
@@ -4339,6 +4428,8 @@ await controller.ready;</code></pre>
       const el = $(id);
       state[id] = el.type === "checkbox" ? el.checked : el.value;
     }
+    state.view = currentView;
+    state.theme = currentTheme;
     state.measureByView = { ...viewMeasures };
     try {
       localStorage.setItem(PARAM_STORE, JSON.stringify(state));
@@ -4356,8 +4447,8 @@ await controller.ready;</code></pre>
     syncLastLineOut();
     native.classList.toggle("pretty", $("pretty").checked);
     document.body.classList.toggle("blur-mode", $("blur").checked);
-    setView($("view").value === "flicker" ? "flicker" : "side");
-    setTheme($("theme").value);
+    setView(currentView);
+    setTheme(currentTheme);
     syncBrowserLabel();
     document.body.classList.toggle("rulers", $("rulers").checked);
   }
