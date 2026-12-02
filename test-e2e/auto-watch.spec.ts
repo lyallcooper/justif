@@ -400,3 +400,29 @@ test("an author's inline write over a masked property is honoured", async ({ pag
   });
   await expect.poll(() => hyphenCount(page, "p")).toBe(0);
 });
+
+test("reconfigure() right after an inline change retries a declined paragraph", async ({
+  page,
+}) => {
+  await open(
+    page,
+    `${COLUMN_STYLE}
+    <div class="col">
+      <p id="declined">${PROSE} Press <kbd style="margin: 0 4px">Enter</kbd> now.</p>
+    </div>
+    <script type="module" src="/dist/auto.js"></script>`,
+  );
+  await bootLive(page);
+  const result = await page.evaluate(() => {
+    const declined = document.getElementById("declined")!;
+    const controller = window.justif!.controllers[0]!;
+    const declinedAtBoot = !controller.managed.includes(declined);
+    // Make it eligible, change its paragraph-level styling so a re-read has
+    // something to find, and ask for that re-read in the same task.
+    declined.querySelector("kbd")!.style.margin = "0";
+    declined.style.lineHeight = "1.5";
+    void window.justif!.reconfigure();
+    return { declinedAtBoot, managedNow: controller.managed.includes(declined) };
+  });
+  expect(result).toEqual({ declinedAtBoot: true, managedNow: true });
+});
