@@ -24,23 +24,32 @@ export default defineConfig({
   // of queueing behind each other in one.
   fullyParallel: true,
   /**
-   * One retry, so that a known non-product failure stops reading as a
-   * regression. Playwright still reports a test that needed its retry as
-   * "flaky", so it is not silenced, and a real failure fails twice.
+   * No retries here: a test that fails has failed. CI retries once only to
+   * tell a failure that repeats from one that does not, and fails the job on
+   * either, so a flaky test is reported as flaky and never passes as green.
    *
-   * WebKit loses a navigation roughly once per hundred tests: `page.goto` of
-   * the fixture never reaches `load`, and the test that was merely next in
-   * line times out in its `beforeEach`. It settles on the same name most runs
-   * under these defaults, but it has landed elsewhere under `--workers=1` and
-   * at earlier commits, so the name is a symptom and not the cause. It is not
-   * the web server starving: that is threaded, and it serves every other
-   * request in the same run.
+   * One known hazard is the harness's, not the suite's, and only on macOS: a
+   * WebKit browser stalls the first navigation of its 80th or so context.
+   * `page.goto` never sends its request, so whichever test comes next times
+   * out in its `beforeEach`. It reproduces with nothing but fresh contexts
+   * opening a static page, and the Linux WebKit that CI runs has not shown it.
+   * Each worker keeps one browser and every test opens a context, so it bites
+   * once a worker has run about 80 WebKit tests: with the default worker count
+   * on a many-core machine none comes close, but `--workers` of a few or fewer
+   * on macOS will hit it.
    */
-  retries: 1,
+  retries: process.env.CI ? 1 : 0,
+  failOnFlakyTests: !!process.env.CI,
+  // In CI: annotations on the pull request, the log as it goes, and an HTML
+  // report plus a trace of every failed attempt for the job to keep.
+  reporter: process.env.CI ? [["github"], ["list"], ["html", { open: "never" }]] : "list",
   // Builds the fixture's own copy of the measurement module, which the package
   // does not export (see test-e2e/tsup.optical.config.ts).
   globalSetup: "./test-e2e/global-setup.mjs",
-  use: { baseURL: `http://localhost:${port}` },
+  use: {
+    baseURL: `http://localhost:${port}`,
+    trace: process.env.CI ? "retain-on-failure" : "off",
+  },
   webServer: {
     command: `python3 -m http.server ${port} --bind 127.0.0.1`,
     port,
@@ -67,7 +76,8 @@ export default defineConfig({
     },
     {
       name: `${browserName}-timing`,
-      use: { browserName },
+      // Recording a trace costs the very time these tests measure.
+      use: { browserName, trace: "off" },
       grep: TIMING,
       fullyParallel: false,
       workers: 1,
