@@ -115,6 +115,47 @@ function expectHonestSpacing(report: SpacingReport, label: string, flush = true)
   );
 }
 
+/** Prose dense in pairs a Garalde kerns hard. */
+const KERNED =
+  "AVATAR WAVES. To Ty Yo Va We Wa Ta Te LT AT AY AV Ay Av Aw. Yet Vivian " +
+  "watched the Toyota vans wave away; Tawny Yaks, Woven Tapestry, Average " +
+  "Values, Every Year. P.A. Taylor, V.A. Wyatt, F.W. Yeats, L.T. Ayers, and " +
+  "T.Y. Waverly wrote of AWAY TEAMS, YAWNING VALLEYS and WAYWARD TRAVELLERS.";
+
+const KERNED_FACE = 'font:17px/1.45 "Junicode", Georgia, serif;margin:0';
+
+for (const kerning of ["none", "normal"]) {
+  test(`font-kerning: ${kerning} is measured as the browser renders it`, async ({ page }) => {
+    expectHonestSpacing(
+      await spacingOf(page, `${KERNED_FACE};font-kerning:${kerning}`, KERNED),
+      `font-kerning: ${kerning}`,
+    );
+  });
+}
+
+test("an unkerned run inside kerned prose is measured unkerned", async ({ page }) => {
+  const face = KERNED_FACE;
+  expectHonestSpacing(
+    await spacingOf(
+      page,
+      face,
+      `Kerned words come first. <em style="font-kerning:none">${KERNED}</em> Then kerned again.`,
+    ),
+    "unkerned run",
+  );
+});
+
+test("DOM probes take a run's kerning, not the page's", async ({ page }) => {
+  const face = KERNED_FACE;
+  await page.evaluate(() => {
+    document.body.style.fontKerning = "none";
+  });
+  expectHonestSpacing(
+    await spacingOf(page, `${face};font-kerning:normal;font-variant-numeric:oldstyle-nums`, KERNED),
+    "probed paragraph under an unkerned page",
+  );
+});
+
 test("font-size-adjust is measured at the size the browser renders", async ({ page }) => {
   for (const adjust of ["0.55", "0.7"]) {
     const report = await spacingOf(

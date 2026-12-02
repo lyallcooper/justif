@@ -54,6 +54,13 @@ export interface FontSpec {
    */
   textTransform: string;
   /**
+   * Computed `font-kerning` ("auto" default). Part of the cache key: turning
+   * kerning off changes the advance of every kerned pair. Applied as canvas
+   * context state where the engine has `fontKerning`; where it does not, any
+   * value but "auto" forces DOM measurement instead.
+   */
+  kerning: string;
+  /**
    * Computed direction, applied as canvas context state so RTL words are
    * shaped under the same base direction the DOM renders them with.
    * Deliberately NOT part of the cache key: measureText advances are
@@ -76,7 +83,8 @@ export interface FontSpec {
   key: string;
   /**
    * Precomputed `requiresDomMeasurement` verdict. It is a pure function of
-   * the variant/feature fields, and it was being recomputed — eight string
+   * the variant/feature fields (and, for kerning, of what this engine's canvas
+   * supports), and it was being recomputed — eight string
    * comparisons — on every single width lookup (tens of thousands per cold
    * enhance). Read it through `requiresDomMeasurement` rather than directly.
    */
@@ -115,6 +123,7 @@ export function fontSpecOf(style: CSSStyleDeclaration): FontSpec {
     numeric: computed("font-variant-numeric"),
     variantPosition: computed("font-variant-position"),
     textTransform: computed("text-transform", "none"),
+    kerning: computed("font-kerning", "auto"),
     direction: style.direction === "rtl" ? "rtl" : "ltr",
     key: "",
     needsDomMeasurement: false,
@@ -138,8 +147,10 @@ export function fontSpecOf(style: CSSStyleDeclaration): FontSpec {
     spec.numeric,
     spec.variantPosition,
     spec.textTransform,
+    spec.kerning,
   ].join("|");
   spec.needsDomMeasurement =
+    (spec.kerning !== "auto" && !canvasAppliesKerning()) ||
     spec.textTransform !== "none" ||
     spec.sizeAdjust !== "none" ||
     spec.variantCaps !== "normal" ||
@@ -185,6 +196,15 @@ function getCtx(): MeasureCtx {
   return sharedCtx;
 }
 
+let kerningSupport: boolean | undefined;
+
+/** Whether the measuring canvas can turn kerning on and off
+ * (`CanvasRenderingContext2D.fontKerning`; absent in WebKit). */
+function canvasAppliesKerning(): boolean {
+  kerningSupport ??= "fontKerning" in getCtx();
+  return kerningSupport;
+}
+
 /** Dedicated context for raw font-string probes (font readiness / change
  * detection). Separate from the shared measuring context on purpose:
  * probes set `ctx.font` from a bare shorthand, which would silently
@@ -228,6 +248,10 @@ function setFont(ctx: MeasureCtx, spec: FontSpec): void {
   ctx.font = ctxFontOf(spec);
   if ("letterSpacing" in ctx) ctx.letterSpacing = spec.letterSpacingPx + "px";
   if ("wordSpacing" in ctx) ctx.wordSpacing = spec.wordSpacingPx + "px";
+  // Explicit for every spec, so one run's choice never leaks into the next.
+  // Without the property a non-auto spec never reaches here (it takes the DOM
+  // path), and canvas kerns as `auto` does.
+  if ("fontKerning" in ctx) ctx.fontKerning = spec.kerning as CanvasFontKerning;
   // Always reset caps state. Engines differ on whether assigning the font
   // shorthand also resets this longhand, so relying on either retained or
   // reset state would make the next measurement engine-dependent. Canvas
@@ -253,6 +277,7 @@ export function applyFontSpec(el: HTMLElement, spec: FontSpec): void {
   el.style.direction = spec.direction;
   el.style.fontStretch = spec.stretch;
   el.style.setProperty("font-size-adjust", spec.sizeAdjust);
+  el.style.setProperty("font-kerning", spec.kerning);
   el.style.fontVariationSettings = spec.variationSettings;
   // Not a font property: it decides which glyphs get shaped at all, so the
   // probe renders the run's actual text rather than its source.
@@ -275,8 +300,9 @@ export function applyFontSpec(el: HTMLElement, spec: FontSpec): void {
  * shaping in GTK WebKit (Playwright's Linux build measured all-small-caps
  * ~11px/line apart), and Firefox's OffscreenCanvas has desynced its caps
  * state before. A styled DOM probe shapes with exactly the engine that
- * renders. Every other variant/feature value likewise, and any
- * `font-size-adjust`, which canvas cannot apply at all. */
+ * renders. Every other variant/feature value likewise, any
+ * `font-size-adjust`, which canvas cannot apply at all, and a non-auto
+ * `font-kerning` on engines whose canvas has no `fontKerning`. */
 export function requiresDomMeasurement(spec: FontSpec): boolean {
   return spec.needsDomMeasurement;
 }
