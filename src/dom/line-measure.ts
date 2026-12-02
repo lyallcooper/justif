@@ -679,7 +679,7 @@ export function measureCorrections(
           // interior is the only interior the engine can still break, and it
           // breaks there on the cumulative advance at the junction — which an
           // end margin cannot reduce, sitting behind it. The writer leaves the
-          // same slack (see WRAP_SAFETY_PAD_PX in segments.ts); this is what
+          // same slack (see WRAP_SAFETY_PAD_PX in render-segment.ts); this is what
           // keeps it once the correction has replaced the pad.
           const objectSpare = entries.some((entry) => entry.seg?.atomic !== undefined)
             ? OBJECT_WRAP_SPARE_PX
