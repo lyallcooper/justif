@@ -138,8 +138,10 @@ export function createMetricsPass(record: AdoptionRecord, host: MetricsHost) {
    * rendering (still-loading faces measure as their fallbacks and
    * converge later). */
   const prepare = (p: HTMLElement): boolean => {
-    if (states.get(p)?.enhanced) {
-      record.scanned.delete(p); // another controller won the race; drop our scan
+    // Any live state, enhanced or native one-line, belongs to a controller
+    // that won the race (owned states are dropped before a re-adoption).
+    if (states.has(p)) {
+      record.scanned.delete(p); // drop our scan rather than overwrite theirs
       return true;
     }
     const scan = record.scanned.get(p);

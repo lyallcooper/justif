@@ -194,7 +194,10 @@ export function justify(
   /** Phase 1: normalized computed-style and DOM reads; no font measurement. */
   const pendingSkips: Array<{ p: HTMLElement; reason: string }> = [];
   const scanParagraph = (p: HTMLElement, batch: ScanBatch): boolean => {
-    if (states.get(p)?.enhanced) return true; // idempotent (possibly foreign)
+    // Held already, enhanced or in native one-line layout: idempotent, and a
+    // foreign controller's paragraph is never re-read over its live state.
+    // (This controller drops its own state before re-adopting one.)
+    if (states.has(p)) return true;
     if (bailed.has(p)) return false;
     if (scanned.has(p)) return true;
     // Fail-safe: this library's contract is "enhance or leave native" —

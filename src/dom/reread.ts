@@ -98,7 +98,8 @@ export function suppressAutosizingForScan(paragraphs: readonly HTMLElement[]): (
     disableTextAutosizing(el);
   };
   for (const p of paragraphs) {
-    if (states.get(p)?.enhanced) continue;
+    // Held by a controller already, so the scan will not read it.
+    if (states.has(p)) continue;
     disable(p);
     for (const el of p.querySelectorAll("*")) {
       if (el instanceof HTMLElement) disable(el);
