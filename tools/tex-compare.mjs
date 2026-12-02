@@ -32,7 +32,7 @@ const TALE =
   "her favorite plaything.";
 
 // Mirrors the demo's tech sample paragraph 1 (inline code in a second
-// font). MUST track demo/index.html's SAMPLES.tech verbatim — a drifted
+// font). MUST track demo/samples/tech.js verbatim — a drifted
 // copy compares two different texts and reports 0/n agreement with
 // nonsense spacing stats.
 const TECH_TEX =

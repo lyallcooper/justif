@@ -29,6 +29,22 @@ async function addStyleBeforeScripts(page: Page, css: string): Promise<void> {
   }, css);
 }
 
+/**
+ * Choose a sample from the menu and wait until the columns show it. Each
+ * text is a module of its own that the page fetches on demand, so the swap
+ * lands after a network round trip rather than within the change event.
+ */
+async function selectSample(page: Page, sample: string): Promise<void> {
+  const module = new URL(`../demo/samples/${sample}.js`, import.meta.url).href;
+  const html: string = (await import(module)).default;
+  await page.selectOption("#sample", sample);
+  await page.waitForFunction((markup) => {
+    const expected = document.createElement("div");
+    expected.innerHTML = markup;
+    return document.getElementById("native")!.textContent === expected.textContent;
+  }, html);
+}
+
 test.describe("without JavaScript", () => {
   test.use({ javaScriptEnabled: false });
 
@@ -173,7 +189,7 @@ test("open drawer leaves the bottom of the sample scrollable", async ({ page }) 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/demo/");
   await page.click("#dock-toggle");
-  await page.selectOption("#sample", "frankenstein");
+  await selectSample(page, "frankenstein");
 
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
   const geometry = await page.evaluate(() => ({
@@ -190,7 +206,7 @@ test("opening the drawer preserves the current sample viewport", async ({ page }
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/demo/");
   await page.click("#dock-toggle");
-  await page.selectOption("#sample", "frankenstein");
+  await selectSample(page, "frankenstein");
   await page.click("#dock-toggle");
   await page.evaluate(() => window.scrollTo(0, 360));
 
@@ -225,7 +241,7 @@ test("opening the drawer preserves the current sample viewport", async ({ page }
 test("specimen sample sets its opening lines beside the drop cap", async ({ page }) => {
   await page.goto("/demo/");
   await page.click("#dock-toggle");
-  await page.selectOption("#sample", "specimen");
+  await selectSample(page, "specimen");
 
   // The drop-cap paragraph is enhanced, not declined: the leading-element
   // float path accepts it.
@@ -305,7 +321,7 @@ test("specimen sample sets its opening lines beside the drop cap", async ({ page
 test("the drop cap sinks three to five lines with the measure", async ({ page }) => {
   await page.goto("/demo/");
   await page.click("#dock-toggle");
-  await page.selectOption("#sample", "specimen");
+  await selectSample(page, "specimen");
 
   // Lines of paragraph text set beside the initial, counted from the float's
   // own box rather than the requested size, so this measures what the reader
@@ -348,7 +364,7 @@ test("the drop cap keeps its step when the text is re-justified", async ({ page 
   // step reaches only the clone, and the re-justify below rebuilds that clone
   // from an original still carrying the wide one.
   await page.locator("#measure").fill("30");
-  await page.selectOption("#sample", "specimen");
+  await selectSample(page, "specimen");
   await page.locator("#measure").fill("14");
 
   const dropCapHeight = (pane: string) =>
@@ -371,7 +387,7 @@ test("the drop cap keeps its step when the text is re-justified", async ({ page 
 test("short Alice excerpt is available as a sample", async ({ page }) => {
   await page.goto("/demo/");
   await page.click("#dock-toggle");
-  await page.selectOption("#sample", "aliceExcerpt");
+  await selectSample(page, "aliceExcerpt");
 
   await expect(page.locator("#native > p")).toHaveCount(3);
   await expect(page.locator("#enhanced > p")).toHaveCount(3);
@@ -383,7 +399,7 @@ test("short Alice excerpt is available as a sample", async ({ page }) => {
 test("long-paragraph stress sample is one very long paragraph", async ({ page }) => {
   await page.goto("/demo/");
   await page.click("#dock-toggle");
-  await page.selectOption("#sample", "longParagraph");
+  await selectSample(page, "longParagraph");
 
   await expect(page.locator("#native > p")).toHaveCount(1);
   await expect(page.locator("#enhanced > p")).toHaveCount(1);
@@ -403,7 +419,7 @@ test("flicker mode places the fleuron below both text layers", async ({ page }) 
   await page.setViewportSize({ width: 1280, height: 844 });
   await page.goto("/demo/");
   await page.click("#dock-toggle");
-  await page.selectOption("#sample", "longParagraph");
+  await selectSample(page, "longParagraph");
   await expect(page.locator("#enhanced > p")).toHaveAttribute("data-justif", "", {
     timeout: 15_000,
   });
@@ -433,11 +449,72 @@ test("flicker mode places the fleuron below both text layers", async ({ page }) 
   )).toBe("");
 });
 
+test("each sample's text is fetched only when it is shown", async ({ page }) => {
+  const fetched: string[] = [];
+  page.on("request", (request) => {
+    const match = /\/demo\/samples\/([^/]+)\.js$/.exec(new URL(request.url()).pathname);
+    if (match) fetched.push(match[1]!);
+  });
+  await freshVisit(page);
+  expect(fetched).toEqual(["aliceExcerpt"]);
+
+  await page.click("#dock-toggle");
+  await selectSample(page, "tale");
+  expect(fetched).toEqual(["aliceExcerpt", "tale"]);
+
+  // A returning visitor's saved sample is fetched in place of the default.
+  fetched.length = 0;
+  await freshVisit(page);
+  await expect(page.locator("#sample")).toHaveValue("tale");
+  expect(fetched).toEqual(["tale"]);
+});
+
+test("a sample that cannot be fetched leaves the shown one in place", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text());
+  });
+  await freshVisit(page);
+  await page.route("**/demo/samples/tale.js", (route) => route.abort());
+  await page.click("#dock-toggle");
+
+  await page.selectOption("#sample", "tale");
+  await expect(page.locator("#sample")).toHaveValue("aliceExcerpt");
+  await expect(page.locator("#native > p").first()).toContainText(
+    "Perhaps it doesn’t understand English",
+  );
+  await expect(page.locator("#enhanced > p").first()).toContainText(
+    "Perhaps it doesn’t understand English",
+  );
+  expect(await page.evaluate(() =>
+    JSON.parse(localStorage.getItem("justif-demo-params")!).sample,
+  )).toBe("aliceExcerpt");
+  expect(errors.length).toBeGreaterThan(0);
+});
+
+test("a saved sample that cannot be fetched opens the default one", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("justif-demo-params", JSON.stringify({ sample: "tale" }));
+  });
+  await page.route("**/demo/samples/tale.js", (route) => route.abort());
+  await freshVisit(page);
+
+  await expect(page.locator("#sample")).toHaveValue("aliceExcerpt");
+  await expect(page.locator("#enhanced > p").first()).toHaveAttribute("data-justif", "");
+  await expect(page.locator("#enhanced > p").first()).toContainText(
+    "Perhaps it doesn’t understand English",
+  );
+  // The saved choice is kept for a visit that can fetch it.
+  expect(await page.evaluate(() =>
+    JSON.parse(localStorage.getItem("justif-demo-params")!).sample,
+  )).toBe("tale");
+});
+
 test("Frankenstein excerpt is available as a sample", async ({ page }) => {
   await page.goto("/demo/");
   await page.click("#dock-toggle");
 
-  await page.selectOption("#sample", "frankenstein");
+  await selectSample(page, "frankenstein");
   await expect(page.locator("#native > p")).toHaveCount(6);
   await expect(page.locator("#enhanced > p")).toHaveCount(6);
   await expect(page.locator("#native > p").first()).toContainText(
@@ -449,7 +526,7 @@ test("RFC 2324 is available as a quoted technical sample", async ({ page }) => {
   await page.goto("/demo/");
   await page.click("#dock-toggle");
 
-  await page.selectOption("#sample", "rfc2324");
+  await selectSample(page, "rfc2324");
   await expect(page.locator("#native > p")).toHaveCount(7);
   await expect(page.locator("#enhanced > p")).toHaveCount(7);
   await expect(page.locator("#native > p").first()).toContainText(
@@ -480,7 +557,7 @@ test("sample menu groups entries by type", async ({ page }) => {
 test("feature showcase combines floats and inline objects", async ({ page }) => {
   await page.goto("/demo/");
   await page.click("#dock-toggle");
-  await page.selectOption("#sample", "showcase");
+  await selectSample(page, "showcase");
 
   await expect(page.locator("#enhanced > p")).toHaveCount(3);
   await expect(page.locator("#enhanced > p[data-justif]")).toHaveCount(3);
@@ -597,13 +674,13 @@ test("technical and specimen samples preserve their showcase markup", async ({ p
   await page.goto("/demo/");
   await page.click("#dock-toggle");
 
-  await page.selectOption("#sample", "tech");
+  await selectSample(page, "tech");
   await expect(page.locator("#native > p")).toHaveCount(3);
   await expect(page.locator("#enhanced > pre")).toHaveCount(1);
   await expect(page.locator("#enhanced > pre")).not.toHaveAttribute("data-justif");
   await expect(page.locator("#native")).toContainText("getBoundingClientRect()");
 
-  await page.selectOption("#sample", "specimen");
+  await selectSample(page, "specimen");
   await expect(page.locator("#native > p")).toHaveCount(4);
   await expect(page.locator("#native .smcp")).toHaveCount(3);
   await expect(page.locator("#native em")).toHaveCount(1);
@@ -659,7 +736,7 @@ test("gap highlights use a symmetric grayscale ramp", async ({ page }) => {
 test("metrics read the drop cap as neither a word space nor a line", async ({ page }) => {
   await page.goto("/demo/");
   await page.click("#dock-toggle");
-  await page.selectOption("#sample", "specimen");
+  await selectSample(page, "specimen");
   await page.check("#deviation");
 
   const rows = page.locator("#metrics table").nth(1).locator("tbody tr");
@@ -732,7 +809,7 @@ test("metrics that do not apply to unspaced text are left out and unranked", asy
 }) => {
   await page.goto("/demo/");
   await page.click("#dock-toggle");
-  await page.selectOption("#sample", "soseki");
+  await selectSample(page, "soseki");
 
   // The line count is measured for every text; wait for it to land.
   const lineCount = page.locator("#metrics table").first().locator("tbody tr").first();
@@ -791,7 +868,7 @@ test("hyphenated breaks count lines ending in a hyphen, alike in both columns", 
   await page.setViewportSize({ width: 1024, height: 800 });
   await freshVisit(page);
   await page.click("#dock-toggle");
-  await page.selectOption("#sample", "aliceExcerpt");
+  await selectSample(page, "aliceExcerpt");
   const row = page.locator("#metrics tbody tr").filter({
     has: page.getByRole("rowheader", { name: "hyphenated breaks" }),
   });
@@ -944,7 +1021,7 @@ test("narrow windows use Alice in the flicker view", async ({ page }) => {
   await expect(page.locator("#view-flicker")).toHaveAttribute("aria-pressed", "true");
 
   await page.click("#dock-toggle");
-  await page.selectOption("#sample", "tale");
+  await selectSample(page, "tale");
   await measure.evaluate((element: HTMLInputElement) => {
     element.value = "11";
     element.dispatchEvent(new Event("input", { bubbles: true }));
@@ -954,7 +1031,7 @@ test("narrow windows use Alice in the flicker view", async ({ page }) => {
   await expect(measure).toHaveValue("19");
   await expect(page.locator("body")).toHaveClass(/flicker-mode/);
 
-  await page.selectOption("#sample", "tale");
+  await selectSample(page, "tale");
   await measure.evaluate((element: HTMLInputElement) => {
     element.value = "11";
     element.dispatchEvent(new Event("input", { bubbles: true }));
@@ -1023,7 +1100,7 @@ test("line-start inline code halo protrudes while its text aligns to the measure
     () => !document.documentElement.classList.contains("fonts-loading"),
   );
   await page.click("#dock-toggle");
-  await page.selectOption("#sample", "tech");
+  await selectSample(page, "tech");
   await page.locator("#measure").evaluate((el: HTMLInputElement) => {
     el.value = "10";
     el.dispatchEvent(new Event("input", { bubbles: true }));
@@ -1080,7 +1157,7 @@ test("punctuation protrudes at an internal slice of the technical code halo", as
     () => !document.documentElement.classList.contains("fonts-loading"),
   );
   await page.click("#dock-toggle");
-  await page.selectOption("#sample", "tech");
+  await selectSample(page, "tech");
   await page.locator("#measure").evaluate((el: HTMLInputElement) => {
     el.value = "26";
     el.dispatchEvent(new Event("input", { bubbles: true }));
@@ -1151,7 +1228,7 @@ test("protrusion off keeps the technical sample's 13em code halo inside", async 
     () => !document.documentElement.classList.contains("fonts-loading"),
   );
   await page.click("#dock-toggle");
-  await page.selectOption("#sample", "tech");
+  await selectSample(page, "tech");
   await page.locator("#measure").evaluate((el: HTMLInputElement) => {
     el.value = "13";
     el.dispatchEvent(new Event("input", { bubbles: true }));
@@ -1214,7 +1291,7 @@ test("a code chip continuing across a line repaints its internal slice edge", as
     () => !document.documentElement.classList.contains("fonts-loading"),
   );
   await page.click("#dock-toggle");
-  await page.selectOption("#sample", "rfc2324");
+  await selectSample(page, "rfc2324");
   await page.locator("#measure").evaluate((el: HTMLInputElement) => {
     el.value = "10";
     el.dispatchEvent(new Event("input", { bubbles: true }));
@@ -1393,7 +1470,7 @@ test("reset restores the default appearance and leaves nothing saved", async ({ 
   await page.click("#dock-toggle");
   await page.click("#theme-dark");
   await page.click("#view-flicker");
-  await page.selectOption("#sample", "tale");
+  await selectSample(page, "tale");
   await expect(root).toHaveAttribute("data-theme", "dark");
 
   await page.click("#reset");
@@ -1533,7 +1610,7 @@ test("landmarks, groups and controls have clean accessible names", async ({ page
   expect(unspoken).toBe(0);
 
   await expect(page.locator('#sample option[value="soseki"]')).toHaveAttribute("lang", "ja");
-  await page.selectOption("#sample", "aliceExcerpt");
+  await selectSample(page, "aliceExcerpt");
   await expect(page.locator('#enhanced [lang="fr"]')).toHaveText("Où est ma chatte?");
 });
 
@@ -1650,7 +1727,7 @@ test("keyboard focus is not hidden behind the open dock", async ({ page, browser
   await page.setViewportSize({ width: 1024, height: 800 });
   await freshVisit(page);
   await page.click("#dock-toggle");
-  await page.selectOption("#sample", "specimen");
+  await selectSample(page, "specimen");
   await expect(page.locator("#enhanced a")).toBeAttached();
   // Park the link just behind the dock, with focus on the native column's
   // copy of it, so the next Tab lands on a link the dock covers.
@@ -1695,7 +1772,7 @@ test("layout controls re-lay out exactly as a fresh justify would", async ({ pag
   await page.setViewportSize({ width: 1024, height: 800 });
   await freshVisit(page);
   await page.click("#dock-toggle");
-  await page.selectOption("#sample", "showcase");
+  await selectSample(page, "showcase");
   await settledColumn(page);
 
   const steps: Array<[string, () => Promise<void>]> = [
@@ -1753,7 +1830,7 @@ test("inline code fonts are ready before any sample with code is justified", asy
       });
       observer.observe(column, { childList: true, subtree: true });
     }));
-    await page.selectOption("#sample", sample);
+    await selectSample(page, sample);
     expect(await status, sample).toBe("loaded");
   }
 });
@@ -1779,7 +1856,7 @@ test("a sample fetches only the faces its text is set in", async ({ page }) => {
 test("the specimen's link points somewhere real", async ({ page }) => {
   await freshVisit(page);
   await page.click("#dock-toggle");
-  await page.selectOption("#sample", "specimen");
+  await selectSample(page, "specimen");
   const links = page.locator(".article a");
   await expect(links).toHaveCount(2);
   for (const link of await links.all()) {

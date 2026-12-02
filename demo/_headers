@@ -14,6 +14,14 @@
 /dist/*
   Cache-Control: public, max-age=0, must-revalidate
 
+# The page's own scripts and sample texts keep fixed names from one deploy
+# to the next, so a cached copy is checked before each use. (Its
+# stylesheets are inlined into the page, so none is served on its own.)
+/scripts/*
+  Cache-Control: public, max-age=0, must-revalidate
+/samples/*
+  Cache-Control: public, max-age=0, must-revalidate
+
 # Font file names carry their version.
 /fonts/*.woff2
   Cache-Control: public, max-age=31536000, immutable
