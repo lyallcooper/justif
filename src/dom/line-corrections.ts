@@ -714,15 +714,16 @@ export function measureCorrections(
             const paintRect = painted.rect;
             // The hyphen carrier is the one line-end box the engine can move
             // off this line on its own (an emergency break at its segment
-            // boundary — see the neutralizations in `justify`; a `!important`
-            // author licence still reaches it). A moved carrier reports the
-            // next line's start, or the next column's top, and correcting to
-            // that coordinate is what turns the deferred pass into a 50–75px
-            // word-spacing blowout. It shares a line box with the text it
-            // follows (same styling context, so same rect top) and the
-            // fragment that line was measured against; failing either, the
-            // line has re-wrapped and no correction can be measured — leave
-            // its provisional pad standing, as for a foreign-mutated line.
+            // boundary — see the neutralizations in `beginEnhancement`; a
+            // `!important` author licence still reaches it). A moved carrier
+            // reports the next line's start, or the next column's top, and
+            // correcting to that coordinate is what turns the deferred pass
+            // into a 50–75px word-spacing blowout. It shares a line box with
+            // the text it follows (same styling context, so same rect top)
+            // and the fragment that line was measured against; failing
+            // either, the line has re-wrapped and no correction can be
+            // measured — leave its provisional pad standing, as for a
+            // foreign-mutated line.
             if (paintEndEntry.seg === null && endText !== undefined) {
               const textRect = endText.el.getBoundingClientRect();
               if (

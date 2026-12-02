@@ -131,7 +131,7 @@ export function restoreStyleAttribute(el: HTMLElement, style: string | null): vo
  * consistently, and lifting it would both dirty layout and make the two sides
  * disagree.
  */
-export const KEY_PROPERTIES = new Set([
+const KEY_PROPERTIES = new Set([
   "hyphens",
   "-webkit-hyphens",
   "text-indent",
@@ -289,7 +289,7 @@ export function firstLineIndentPx(state: ParaState): number {
 
 /** Forget a native one-line hang. Undoing the declarations themselves is the
  * caller's, by whichever route it restores author styling. */
-export function forgetNativeHang(state: ParaState): boolean {
+function forgetNativeHang(state: ParaState): boolean {
   if (state.nativeIndent === null) return false;
   state.nativeIndent = null;
   return true;

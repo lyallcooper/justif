@@ -158,7 +158,7 @@ export function atomicImageLoading(box: AtomicBox): boolean {
 }
 
 /** Refresh one object's modeled advance from its live rendering. */
-export function refreshAtomicBox(box: AtomicBox, scale: number | null): boolean {
+function refreshAtomicBox(box: AtomicBox, scale: number | null): boolean {
   const width = atomicAdvance(box, scale);
   if (width === null || Math.abs(width - box.widthPx) <= ATOMIC_WIDTH_EPSILON_PX) return false;
   box.widthPx = width;
@@ -276,7 +276,8 @@ export interface ParagraphScan {
    * Arabic with no strong-LTR content — see textSupported); anything
    * mixed bails to native rendering before a scan exists. */
   direction: "ltr" | "rtl";
-  /** A floated `::first-letter` (drop cap), measured in its native layout. */
+  /** A floated `::first-letter` (drop cap) or leading floated element,
+   * measured in its native layout. */
   floatIntrusion: FloatIntrusion | null;
   /** Whether any author text, including an opaque floated subtree, contains
    * a no-break space that clipboard cleanup must preserve. */

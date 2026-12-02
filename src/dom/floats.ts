@@ -422,7 +422,6 @@ export function createFloatTracking(host: FloatHost) {
 
   return {
     refreshFloatInlineSize,
-    refreshElementFloat,
     verifyElementFloats,
     refreshIntrusions,
     refreshNativeIntrusions,

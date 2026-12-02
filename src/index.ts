@@ -5,8 +5,9 @@
  * with Knuth-Plass optimal line breaking, character protrusion (optical
  * margin alignment, per-font via measured glyph geometry), font expansion
  * on variable fonts with a wdth axis, and optional letterfit tracking
- * (Bringhurst's ±3%). Resize re-runs arithmetic only; `destroy()` restores
- * the original DOM.
+ * (Bringhurst's ±3%). A resize re-breaks and re-renders from the scan already
+ * taken, then re-measures each line's correction; `destroy()` restores the
+ * original DOM.
  */
 
 import { describeError } from "./core/errors.js";
@@ -42,7 +43,7 @@ import {
   suppressAutosizingForScan,
 } from "./dom/reread.js";
 import { clearComposedProtrusionCache } from "./dom/protrusion-tables.js";
-import { watchSelection, writeParagraph } from "./dom/write.js";
+import { watchSelection } from "./dom/write.js";
 import {
   type JustifyOptions,
   LAYOUT_OPTION_KEYS,
@@ -141,7 +142,6 @@ export interface JustifyController {
   readonly managed: readonly HTMLElement[];
 }
 
-
 // Paragraph state and author-style masking: ./dom/paragraph-state.js.
 
 /**
@@ -223,8 +223,7 @@ export function justify(
   /** Every decision this controller has made about each paragraph, shared with
    * the re-read pass in ./dom/reread.js that compares against them. */
   const record = createAdoptionRecord();
-  const { awaitingImages, bailed, carriedStyleAttr, decidedStyleKey, floatDecisions, scanned } =
-    record;
+  const { awaitingImages, bailed, decidedStyleKey, floatDecisions, scanned } = record;
   /** Membership, for the `rescan(targets)` filter: the drop-in hands every
    * controller the same set of changed paragraphs, so this is asked once per
    * target per controller and a linear scan of `paragraphs` showed up as real
@@ -249,8 +248,10 @@ export function justify(
   const fixedOptions: JustifyOptions = { ...options };
   for (const key of LAYOUT_OPTION_KEYS) delete fixedOptions[key];
 
-  /** Phase 1: normalized computed-style and DOM reads; no font measurement. */
+  /** Declines found by `scanParagraph`, reported once the scan batch has
+   * restored the styles it borrowed. */
   const pendingSkips: Array<{ p: HTMLElement; reason: string }> = [];
+  /** Phase 1: normalized computed-style and DOM reads; no font measurement. */
   const scanParagraph = (p: HTMLElement, batch: ScanBatch): boolean => {
     // Held already, enhanced or in native one-line layout: idempotent, and a
     // foreign controller's paragraph is never re-read over its live state.
@@ -388,7 +389,6 @@ export function justify(
    * settled-font metrics that a future controller may safely reuse. */
   let fontsConverged = false;
 
-
   /**
    * `fonts` says what may have happened to the faces. "stale" (the default)
    * drops the measurement caches and re-probes baselines: what a font change
@@ -466,7 +466,7 @@ export function justify(
   });
 
   // Line measures, breaking and the segment write live in ./dom/patch.js.
-  const { lineWidthsFor, layoutParts, patchOne } = createPatchPass({
+  const { patchOne } = createPatchPass({
     ownedState: (p) => ownedState(p),
     layoutOptions: () => ({ breakOpts, buildOpts, lastLineMinWidth }),
     queues,
@@ -539,7 +539,6 @@ export function justify(
     safePatch: (p) => safePatch(p),
     rebuildMetrics: (state) => rebuildMetrics(state),
     seedNearViewport: (batch) => drain.seedNearViewport(batch),
-    restartPendingOrder: () => drain.restartPendingOrder(),
     verifyElementFloats: (batch) => floats.verifyElementFloats(batch),
     queues,
     tracksViewport: drain.tracksViewport,
@@ -566,19 +565,12 @@ export function justify(
   );
 
   let observer: WidthObserver | null = null;
-  /** Late font loads only matter if they change what canvas measures: a
-   * loadingdone fired moments after a commit that already measured those
-   * faces (the async path's own loads, a page-driven re-justify) would
-   * otherwise rewrite every paragraph for nothing. Probe advances are the
-   * arbiter — the same net that catches engines whose check() reports a
-   * still-loading face as available (WebKit with a loaded fallback in the
-   * font string; it also fires no loadingdone for CSS-initiated loads). */
   /**
    * A face that starts loading AFTER the initial convergence. WebKit fires
    * `loading` for it but never `loadingdone` — verified for FontFace-API
-   * loads in all three engines — so on that path the listener above is the
-   * only notice a controller would ever get, and a font arriving late would
-   * be rendered with the fallback's widths indefinitely. `fonts.ready` is
+   * loads in all three engines — so on that path this `loading` listener is
+   * the only notice a controller would ever get, and a font arriving late
+   * would be rendered with the fallback's widths indefinitely. `fonts.ready` is
    * the portable signal for "this batch settled": it is replaced by a fresh
    * pending promise each time loading restarts, and resolves in every engine
    * once the new face is measurable. Re-entry is harmless because
@@ -594,6 +586,13 @@ export function justify(
     );
   };
 
+  /** Late font loads only matter if they change what canvas measures: a
+   * loadingdone fired moments after a commit that already measured those
+   * faces (the async path's own loads, a page-driven re-justify) would
+   * otherwise rewrite every paragraph for nothing. Probe advances are the
+   * arbiter — the same net that catches engines whose check() reports a
+   * still-loading face as available (WebKit with a loaded fallback in the
+   * font string; it also fires no loadingdone for CSS-initiated loads). */
   const onFontsLoaded = (): void => {
     const metricsChanged = probesChanged(fontProbes);
     let atomicChanged = false;
@@ -695,23 +694,9 @@ export function justify(
     document.fonts.addEventListener("loading", onFontsLoading);
   };
 
-  // The initial enhancement commits SYNCHRONOUSLY inside this justify()
-  // call, whatever the font situation: canvas measures the fonts that are
-  // RENDERING right now, so while webfonts are still loading the reader
-  // gets the FALLBACK rendering fully justified — every visible state is
-  // a justified one. Run from a render-blocking script, this puts
-  // justified text in the first frame the page ever paints. When the real
-  // faces settle, onFontsLoaded's probe guard re-measures only if their
-  // metrics actually differ, and that convergence rides the same repaint
-  // as the font swap. (Awaiting document.fonts.ready instead would forfeit
-  // all of this — it can only resolve after the layout work that triggers
-  // font loads, i.e. after the browser has painted native text. And
-  // document.fonts.check() is no arbiter either: WebKit answers true for
-  // a still-loading face whenever the font string carries an available
-  // fallback family. Probe advances are the only ground truth used here.)
   /**
    * Read `targets` and enhance whatever of them can be: the whole adoption
-   * sequence, shared by this first pass and by every later `rescan()`.
+   * sequence, shared by the first pass and by every later `rescan()`.
    */
   const adopt = (targets: readonly HTMLElement[]): void => {
     const restoreScanStyles = suppressAutosizingForScan(targets);
@@ -741,6 +726,20 @@ export function justify(
 
   let ready: Promise<void>;
   try {
+    // The initial enhancement commits SYNCHRONOUSLY inside this justify()
+    // call, whatever the font situation: canvas measures the fonts that are
+    // RENDERING right now, so while webfonts are still loading the reader
+    // gets the FALLBACK rendering fully justified — every visible state is
+    // a justified one. Run from a render-blocking script, this puts
+    // justified text in the first frame the page ever paints. When the real
+    // faces settle, onFontsLoaded's probe guard re-measures only if their
+    // metrics actually differ, and that convergence rides the same repaint
+    // as the font swap. (Awaiting document.fonts.ready instead would forfeit
+    // all of this — it can only resolve after the layout work that triggers
+    // font loads, i.e. after the browser has painted native text. And
+    // document.fonts.check() is no arbiter either: WebKit answers true for
+    // a still-loading face whenever the font string carries an available
+    // fallback family. Probe advances are the only ground truth used here.)
     adopt(paragraphs);
     reprobeBaselines(fontProbes);
     attachObservers();

@@ -37,7 +37,7 @@ import { type RenderContent, writeParagraph } from "./write.js";
 const MIN_FLOAT_LINE_WIDTH_PX = 1;
 
 /** One paragraph's chosen breaks, ready to write. */
-export interface PartsLayout {
+interface PartsLayout {
   rendered: RenderContent[];
   /** Set width per visual line, including native `<br>`-only lines. */
   lineWidths: number[];
@@ -102,7 +102,6 @@ export function createPatchPass(host: PatchHost) {
     }
     return widths.map((width) => Math.max(0, width));
   };
-
 
   /**
    * Break and lay out every hard-break-delimited part of a paragraph against
@@ -323,5 +322,5 @@ export function createPatchPass(host: PatchHost) {
     };
   };
 
-  return { lineWidthsFor, layoutParts, oneLineStaysNative, patchOne };
+  return { patchOne };
 }

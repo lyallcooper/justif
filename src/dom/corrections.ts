@@ -34,7 +34,7 @@ export interface PatchOutcome {
 
 /** Where a correction pass announces a paragraph whose rendering it changed;
  * the controller supplies one that respects its own batching. */
-export type NoteRelayout = (p: HTMLElement) => void;
+type NoteRelayout = (p: HTMLElement) => void;
 
 /**
  * What the correction pass needs from the controller that owns the paragraphs.
@@ -55,8 +55,6 @@ export interface CorrectionHost {
   /** Classify a batch's viewport proximity directly, for the window before
    * IntersectionObserver has reported anything. */
   seedNearViewport(batch: readonly PatchEntry[]): void;
-  /** Re-order the drain queue around newly queued paragraphs and run it. */
-  restartPendingOrder(): void;
   /** Take a second look at the float geometry of the paragraphs just
    * corrected, from the layout the patch itself produced. */
   verifyElementFloats(batch: readonly PatchEntry[]): void;

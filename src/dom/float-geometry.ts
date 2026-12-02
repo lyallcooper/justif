@@ -234,14 +234,15 @@ export function firstLetterInnerStyle(
   );
 }
 
-/** Resolve logical float values against the paragraph's inline direction.
- * Browsers preserve `inline-start`/`inline-end` as the computed value even
- * though they actively place the float at a physical edge. */
 /**
  * The physical side a float sits on, or null when the element is not floated
  * to a side the line model can follow. `none` lands here, which is how a
  * caller tells "no longer a float at all" apart from "a float that cannot be
  * measured just now".
+ *
+ * Logical values resolve against the paragraph's inline direction: browsers
+ * preserve `inline-start`/`inline-end` as the computed value even though they
+ * actively place the float at a physical edge.
  */
 export function physicalFloatSide(
   value: string,
@@ -776,17 +777,6 @@ export function leadingElementFloatOf(
 }
 
 /**
- * Per-`justify()` scan state, threaded through readParagraph.
- *
- * It caches "can a `::first-letter` rule reach this root at all?", and the
- * scoping is deliberate: a page is free to append a stylesheet between two
- * justify() calls (lazy component CSS, a print/theme swap), and a cache that
- * outlived the call — keyed on the document, say — would answer every later
- * scan from a walk taken before that rule existed and silently flatten the
- * drop cap. One batch is the longest window in which the answer cannot have
- * changed under us, because nothing yields to page script inside it.
- */
-/**
  * Rules one paragraph's saved inspection can afford to have examined. The
  * per-paragraph work this replaces measures ~8µs, and materializing a CSSRule
  * to read its selector ~0.3µs, so stylesheets holding more than a few dozen
@@ -797,6 +787,17 @@ export function leadingElementFloatOf(
  */
 const RULES_PER_PARAGRAPH = 24;
 
+/**
+ * Per-`justify()` scan state, threaded through readParagraph.
+ *
+ * It caches "can a `::first-letter` rule reach this root at all?", and the
+ * scoping is deliberate: a page is free to append a stylesheet between two
+ * justify() calls (lazy component CSS, a print/theme swap), and a cache that
+ * outlived the call — keyed on the document, say — would answer every later
+ * scan from a walk taken before that rule existed and silently flatten the
+ * drop cap. One batch is the longest window in which the answer cannot have
+ * changed under us, because nothing yields to page script inside it.
+ */
 export interface ScanBatch {
   /** Roots already walked, with their answer. endScanBatch drops these so no
    * Document or ShadowRoot outlives the scan that needed it. */
