@@ -25,18 +25,18 @@ import {
 } from "../core/types.js";
 import { type FontSpec, measureWidth, transformedText } from "./measure.js";
 import type { ParagraphScan } from "./read.js";
+import {
+  hangCarrierShed,
+  type RenderSegment,
+  terminalSplit,
+  WRAP_SAFETY_PAD_PX,
+} from "./render-segment.js";
 import { separatorWidthIn, spaceWidthIn } from "./run-metrics.js";
 import {
   endWithoutCollapsibleSpaces,
   leadingCollapsibleSpaces,
   trailingCollapsibleSpaces,
 } from "./whitespace.js";
-import {
-  hangCarrierShed,
-  type RenderSegment,
-  terminalSplit,
-  WRAP_SAFETY_PAD_PX,
-} from "./write.js";
 
 const AUTHOR_NO_BREAK_SPACE = /[\u00A0\u202F]/;
 const DASH_JUNCTION = /[\u002D\u2010-\u2015]/;
