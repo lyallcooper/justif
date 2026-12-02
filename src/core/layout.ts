@@ -1,5 +1,5 @@
 import { maxEndingStretch } from "./badness.js";
-import { breakEndBox, endingFloorRatio, rpAt } from "./items.js";
+import { breakEndBox, endingFloorRatio, rpAt } from "./line-metrics.js";
 import { lineAdjustmentRatio } from "./line-fit.js";
 import {
   type Box,
