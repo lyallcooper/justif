@@ -17,7 +17,7 @@
  * This is the write half only: it installs the segment DOM and reads no
  * layout at all, which is what lets a whole batch of paragraphs cost one
  * forced layout instead of one each. Reading the result back and correcting
- * the model's drift against it is ./line-corrections.js, which every written
+ * the model's drift against it is ./line-measure.js, which every written
  * paragraph is handed to as a `PendingParagraph`.
  */
 
@@ -454,7 +454,7 @@ export interface LineEntry {
 /**
  * A paragraph whose segments are in the DOM but whose measured wrap
  * guarantee has not run yet — the handle this module hands to
- * ./line-corrections.js. Produce with `writeParagraph`, then batch any number
+ * ./line-measure.js. Produce with `writeParagraph`, then batch any number
  * of these through `measureCorrections` (reads) + `applyCorrections`
  * (writes): interleaving the phases per paragraph would force a full layout
  * per paragraph, batching costs one for the whole flush.
