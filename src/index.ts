@@ -17,7 +17,6 @@ import { clearMeasureCache } from "./dom/measure.js";
 import { joinClipboardCleanup } from "./dom/clipboard.js";
 import { createControllerContext, layoutSettingsOf } from "./dom/context.js";
 import type { PatchEntry } from "./dom/corrections.js";
-import { beginScanBatch, endScanBatch, type ScanBatch } from "./dom/float-geometry.js";
 import {
   collectFontProbes,
   type FontProbe,
@@ -36,6 +35,7 @@ import {
   unsupportedSpecReason,
 } from "./dom/read.js";
 import { styleKeyNow } from "./dom/reread.js";
+import { beginScanBatch, endScanBatch, type ScanBatch } from "./dom/scan-batch.js";
 import { clearComposedProtrusionCache } from "./dom/protrusion-tables.js";
 import { watchSelection } from "./dom/write.js";
 import {

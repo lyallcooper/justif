@@ -35,10 +35,10 @@ import {
   floatDetailsOf,
   firstLetterInnerStyle,
   leadingElementFloatOf,
-  type ScanBatch,
 } from "./float-geometry.js";
 import { fragmentBoxesOf } from "./geometry.js";
 import { ctxFontOf, type FontSpec, fontSpecOf } from "./measure.js";
+import type { ScanBatch } from "./scan-batch.js";
 
 /** A font actually used by text inside an opaque atomic object. The object
  * remains opaque to line breaking; this is only enough information to await
