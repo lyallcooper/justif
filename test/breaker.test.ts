@@ -11,6 +11,7 @@ import {
 import { breakParagraph } from "../src/core/breaker.js";
 import { buildItems } from "../src/core/items.js";
 import { layoutLines, lineText } from "../src/core/layout.js";
+import { lineMetrics } from "../src/core/line-metrics.js";
 import {
   type BreakOptions,
   type BuildOptions,
@@ -18,7 +19,6 @@ import {
   defaultBuildOptions,
   ItemType,
   type LineWidths,
-  lineWidthAt,
   type ParagraphItems,
 } from "../src/core/types.js";
 import { hangingPunctuation, latinProtrusion } from "../src/core/protrusion.js";
@@ -42,6 +42,103 @@ const pass2Opts: BreakOptions = {
 };
 
 /**
+ * One candidate line's cost under the breaker's pass-2 rules, or null when
+ * the line is infeasible at `opts.tolerance`. What the line measures comes
+ * from lineMetrics, the definition the breaker's inner loop evaluates on
+ * hoisted loads; the costing on top is written separately from the
+ * breaker on purpose.
+ */
+function lineFeasibility(
+  para: ParagraphItems,
+  widths: LineWidths,
+  opts: BreakOptions,
+  start: number,
+  b: number,
+  line: number,
+): { bad: number; fit: Fitness; fil: boolean } | null {
+  const m = lineMetrics(para, widths, start, b, line);
+  const { L, W, Y, Z, Yfil } = m;
+  if (L > W) {
+    if (Z <= 0 || (L - W) / Z > 1) return null;
+    const bad = badness(L - W, Z);
+    if (bad > opts.tolerance) return null;
+    return { bad, fit: fitness(true, bad), fil: false };
+  }
+  if (L < W && Yfil <= 0) {
+    const bad = badness(W - L, Y);
+    if (bad > opts.tolerance) return null;
+    return { bad, fit: fitness(false, bad), fil: false };
+  }
+  // Fil ending: render-aware lastLineMinWidth cost, mirroring the
+  // breaker's STRICT (rectangle-hunt) pass 2 — the stretch the layout
+  // floor would apply over the ending's word glue PLUS the recruited
+  // flexes (letterfit tracking and wdth expansion, saturating at their
+  // budgets while glue continues to maxEndingStretch), continuous and
+  // uncapped, accepted when the floor can actually reach the threshold
+  // or at tolerance-cheap shortness (no emergency stretch here).
+  let bad = 0;
+  let filFit: Fitness = fitness(false, 0);
+  const need = opts.lastLineMinWidth * W - L;
+  if (need > 0) {
+    const glueOnly = m.floorGlue;
+    const flexY = m.floorFlex;
+    const maxR = maxEndingStretch(opts.lastLineMinWidth);
+    const flexCap = Math.min(maxR, 1);
+    // endingFloorRatio, inlined — the costing stays independent.
+    let rFloor: number | null = null;
+    if (need <= glueOnly * maxR + flexY * flexCap) {
+      const pooled = need / (glueOnly + flexY);
+      rFloor =
+        pooled <= flexCap ? pooled : glueOnly > 0 ? (need - flexY * flexCap) / glueOnly : flexCap;
+    }
+    const r = need / (glueOnly + flexY);
+    bad = 100 * r * r * r;
+    if (rFloor === null && bad > opts.tolerance) return null;
+    // Fitness from what renders, mirroring the breaker: reachable →
+    // the real floor stretch; unreachable (renders natural) → Decent.
+    filFit = rFloor !== null ? fitness(false, 100 * rFloor ** 3) : Fitness.Decent;
+  }
+  return { bad, fit: filFit, fil: true };
+}
+
+/** A legal break's penalty and flag; null when item `b` offers no break. */
+function breakAt(
+  items: ParagraphItems["items"],
+  b: number,
+): { p: number; flagged: boolean } | null {
+  const it = items[b]!;
+  if (it.type === ItemType.Glue) {
+    if (b === 0 || items[b - 1]!.type !== ItemType.Box) return null;
+    return { p: 0, flagged: false };
+  }
+  if (it.type === ItemType.Penalty) {
+    if (it.penalty >= INF_PENALTY) return null;
+    return { p: it.penalty, flagged: it.flagged };
+  }
+  return null;
+}
+
+/** Demerits of the line ending at break `b`, given the previous line's
+ * fitness and whether it ended flagged (hyphenated). */
+function lineDemerits(
+  opts: BreakOptions,
+  n: number,
+  b: number,
+  brk: { p: number; flagged: boolean },
+  cost: { bad: number; fit: Fitness; fil: boolean },
+  prevFit: Fitness,
+  prevFlagged: boolean,
+): number {
+  let d = cost.fil
+    ? demeritsUncapped(opts.linePenalty, cost.bad, brk.p)
+    : demerits(opts.linePenalty, cost.bad, brk.p);
+  if (brk.flagged && prevFlagged) d += opts.doubleHyphenDemerits;
+  if (Math.abs(cost.fit - prevFit) > 1) d += opts.adjDemerits;
+  if (brk.p <= -INF_PENALTY && b === n - 1 && prevFlagged) d += opts.finalHyphenDemerits;
+  return d;
+}
+
+/**
  * Independent exhaustive-search oracle: minimum total demerits over ALL
  * feasible breakings, via memoized recursion over (breakpoint, line,
  * fitness, flagged). Written separately from the breaker on purpose.
@@ -51,84 +148,9 @@ function bruteForce(
   widths: LineWidths,
   opts: BreakOptions,
 ): number | null {
-  const { items, cumW, cumY, cumYfil, cumZ, cumExpY, cumExpZ, cumTrackY, firstBoxAfter } = para;
+  const { items, firstBoxAfter } = para;
   const n = items.length;
   const memo = new Map<string, number | null>();
-
-  function lineFeasibility(
-    start: number,
-    b: number,
-    line: number,
-  ): { bad: number; fit: Fitness; fil: boolean } | null {
-    const it = items[b]!;
-    let penWidth = 0;
-    let rp = 0;
-    if (it.type === ItemType.Penalty && it.width > 0) {
-      penWidth = it.width;
-      rp = it.rp;
-    } else {
-      // The line's last box, past any unbroken penalties and parfill glue
-      // (independent mirror of breakRp's semantics).
-      for (let i = b - 1; i >= 0; i--) {
-        const prev = items[i]!;
-        if (prev.type === ItemType.Box) {
-          rp = prev.rp;
-          break;
-        }
-      }
-    }
-    let L = cumW[b]! - cumW[start]! + penWidth - rp;
-    const startItem = items[start];
-    if (startItem !== undefined && startItem.type === ItemType.Box) L -= startItem.lp;
-    const W = lineWidthAt(widths, line);
-    const Y = cumY[b]! - cumY[start]! + (cumExpY[b]! - cumExpY[start]!);
-    const Yfil = cumYfil[b]! - cumYfil[start]!;
-    const Z = cumZ[b]! - cumZ[start]! + (cumExpZ[b]! - cumExpZ[start]!);
-    if (L > W) {
-      if (Z <= 0 || (L - W) / Z > 1) return null;
-      const bad = badness(L - W, Z);
-      if (bad > opts.tolerance) return null;
-      return { bad, fit: fitness(true, bad), fil: false };
-    }
-    if (L < W && Yfil <= 0) {
-      const bad = badness(W - L, Y);
-      if (bad > opts.tolerance) return null;
-      return { bad, fit: fitness(false, bad), fil: false };
-    }
-    // Fil ending: render-aware lastLineMinWidth cost, mirroring the
-    // breaker's STRICT (rectangle-hunt) pass 2 — the stretch the layout
-    // floor would apply over the ending's word glue PLUS the recruited
-    // flexes (letterfit tracking and wdth expansion, saturating at their
-    // budgets while glue continues to maxEndingStretch), continuous and
-    // uncapped, accepted when the floor can actually reach the threshold
-    // or at tolerance-cheap shortness (no emergency stretch here).
-    let bad = 0;
-    let filFit: Fitness = fitness(false, 0);
-    const need = opts.lastLineMinWidth * W - L;
-    if (need > 0) {
-      // Clamped at 0, like the breaker: a glue-less ending's sums cancel
-      // to a float epsilon of either sign.
-      const trackY = cumTrackY[b]! - cumTrackY[start]!;
-      const glueOnly = Math.max(0, cumY[b]! - cumY[start]! - trackY);
-      const flexY = trackY + (cumExpY[b]! - cumExpY[start]!);
-      const maxR = maxEndingStretch(opts.lastLineMinWidth);
-      const flexCap = Math.min(maxR, 1);
-      // endingFloorRatio, inlined — the oracle stays independent.
-      let rFloor: number | null = null;
-      if (need <= glueOnly * maxR + flexY * flexCap) {
-        const pooled = need / (glueOnly + flexY);
-        rFloor =
-          pooled <= flexCap ? pooled : glueOnly > 0 ? (need - flexY * flexCap) / glueOnly : flexCap;
-      }
-      const r = need / (glueOnly + flexY);
-      bad = 100 * r * r * r;
-      if (rFloor === null && bad > opts.tolerance) return null;
-      // Fitness from what renders, mirroring the breaker: reachable →
-      // the real floor stretch; unreachable (renders natural) → Decent.
-      filFit = rFloor !== null ? fitness(false, 100 * rFloor ** 3) : Fitness.Decent;
-    }
-    return { bad, fit: filFit, fil: true };
-  }
 
   function search(prev: number, line: number, fit: Fitness, flagged: boolean): number | null {
     if (prev === n - 1) return 0;
@@ -140,29 +162,12 @@ function bruteForce(
     const start = prev < 0 ? firstBoxAfter[0]! : firstBoxAfter[prev + 1]!;
     let best: number | null = null;
     for (let b = prev + 1; b < n; b++) {
-      const it = items[b]!;
-      let p: number;
-      let bFlagged: boolean;
-      if (it.type === ItemType.Glue) {
-        if (b === 0 || items[b - 1]!.type !== ItemType.Box) continue;
-        p = 0;
-        bFlagged = false;
-      } else if (it.type === ItemType.Penalty) {
-        if (it.penalty >= INF_PENALTY) continue;
-        p = it.penalty;
-        bFlagged = it.flagged;
-      } else {
-        continue;
-      }
-      const feas = lineFeasibility(start, b, line);
+      const brk = breakAt(items, b);
+      if (brk === null) continue;
+      const feas = lineFeasibility(para, widths, opts, start, b, line);
       if (feas === null) continue;
-      let d = feas.fil
-        ? demeritsUncapped(opts.linePenalty, feas.bad, p)
-        : demerits(opts.linePenalty, feas.bad, p);
-      if (bFlagged && flagged) d += opts.doubleHyphenDemerits;
-      if (Math.abs(feas.fit - fit) > 1) d += opts.adjDemerits;
-      if (p <= -INF_PENALTY && b === n - 1 && flagged) d += opts.finalHyphenDemerits;
-      const rest = search(b, line + 1, feas.fit, bFlagged);
+      const d = lineDemerits(opts, n, b, brk, feas, fit, flagged);
+      const rest = search(b, line + 1, feas.fit, brk.flagged);
       if (rest !== null && (best === null || d + rest < best)) best = d + rest;
     }
     memo.set(key, best);
@@ -289,6 +294,105 @@ describe("breakParagraph vs brute-force oracle", () => {
     sameShape(220, [220]);
     sameShape([180, 220], [180, 220, 220, 220]);
     sameShape([220, 180, 220], [220, 180, 220, 220, 220]);
+  });
+});
+
+/**
+ * Seeded random paragraphs over the line-metric features: protrusion with a
+ * distinct first-line table (lpFirst ≠ lp), fixed-width separator runs that
+ * absorb a collapsible space (hang flex on the line's end box), letterfit,
+ * expansion, hyphenation, and per-line widths.
+ */
+function randomParagraphs(count: number): {
+  para: ParagraphItems;
+  widths: LineWidths;
+  lastLineMinWidth: number;
+}[] {
+  let seed = 20240607;
+  const rand = (): number => {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+    return seed / 0x80000000;
+  };
+  const words = frogKing.split(/\s+/);
+  const out = [];
+  for (let k = 0; k < count; k++) {
+    const length = 8 + Math.floor(rand() * 40);
+    const offset = Math.floor(rand() * (words.length - length));
+    let text = "";
+    for (let i = 0; i < length; i++) {
+      let word = words[offset + i]!;
+      if (rand() < 0.1) word = `“${word}”`;
+      const r = rand();
+      if (i > 0) text += r < 0.08 ? "  " : r < 0.12 ? " " : " ";
+      text += word;
+    }
+    const protrusion = rand() < 0.8;
+    const para = build(text, {
+      hyphenate: fakeHyphenator,
+      protrusion: protrusion ? latinProtrusion : false,
+      protrusionFirst:
+        protrusion && rand() < 0.6 ? { ...latinProtrusion, ...hangingPunctuation } : undefined,
+      expansion: rand() < 0.5 ? { max: 0.02, shrink: 0.02, step: 0.005 } : false,
+      tracking: rand() < 0.5 ? { max: 0.03, shrink: 0.03 } : false,
+    });
+    const widths: LineWidths =
+      rand() < 0.5
+        ? 150 + Math.floor(rand() * 300)
+        : Array.from({ length: 1 + Math.floor(rand() * 4) }, () => 150 + Math.floor(rand() * 300));
+    out.push({ para, widths, lastLineMinWidth: [0, 0.5, 1][Math.floor(rand() * 3)]! });
+  }
+  return out;
+}
+
+describe("line metrics: the breaker's inner loop evaluates lineMetrics", () => {
+  // The inner loop hoists the loads that depend on one end of the line and
+  // feeds them to lineMetrics' own helpers. Recomputing every chosen line's
+  // cost from lineMetrics, in chain order, must reproduce the breaker's
+  // total demerits EXACTLY: any drift in the hoisted arithmetic (a different
+  // association, the wrong line's width or protrusion table, a missed hang
+  // credit) changes a float somewhere along the chain.
+  it("reproduces the breaker's demerits bit for bit on random paragraphs", () => {
+    let checked = 0;
+    let firstLineHangs = 0;
+    let endBoxHangs = 0;
+    for (const { para, widths, lastLineMinWidth } of randomParagraphs(400)) {
+      const opts = { ...pass2Opts, lastLineMinWidth };
+      const result = breakParagraph(para, widths, opts);
+      if (result.pass !== 2 || result.endingMinWidth !== lastLineMinWidth) continue;
+      const { items, firstBoxAfter } = para;
+      let total = 0;
+      let fit: Fitness = Fitness.Decent;
+      let flagged = false;
+      let start = firstBoxAfter[0]!;
+      let feasible = true;
+      for (let line = 0; line < result.breakpoints.length; line++) {
+        const b = result.breakpoints[line]!;
+        const brk = breakAt(items, b)!;
+        const cost = lineFeasibility(para, widths, opts, start, b, line);
+        // A chain the strict pass 2 could not have produced (rescue lines):
+        // nothing to compare against.
+        if (cost === null) {
+          feasible = false;
+          break;
+        }
+        const m = lineMetrics(para, widths, start, b, line);
+        const startItem = items[start];
+        if (line === 0 && startItem?.type === ItemType.Box && startItem.lpFirst !== startItem.lp) {
+          firstLineHangs++;
+        }
+        if ((m.endBox?.hangStretch ?? 0) > 0) endBoxHangs++;
+        total += lineDemerits(opts, items.length, b, brk, cost, fit, flagged);
+        fit = cost.fit;
+        flagged = brk.flagged;
+        start = firstBoxAfter[b + 1]!;
+      }
+      if (!feasible) continue;
+      expect(result.demerits).toBe(total);
+      checked++;
+    }
+    expect(checked).toBeGreaterThan(200);
+    expect(firstLineHangs).toBeGreaterThan(10);
+    expect(endBoxHangs).toBeGreaterThan(10);
   });
 });
 

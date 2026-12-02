@@ -1,5 +1,5 @@
 import { maxEndingStretch } from "./badness.js";
-import { breakEndBox, endingFloorRatio, rpAt } from "./line-metrics.js";
+import { blankLineMetrics, endingFloorRatio, lineMetrics } from "./line-metrics.js";
 import { lineAdjustmentRatio } from "./line-fit.js";
 import {
   type Box,
@@ -8,7 +8,6 @@ import {
   ItemType,
   type Line,
   type LineWidths,
-  lineWidthAt,
   type ParagraphItems,
 } from "./types.js";
 
@@ -84,11 +83,12 @@ export function layoutLines(
   opts: BuildOptions,
   priorLastLineFit: Readonly<{ sum: number; count: number }> = { sum: 0, count: 0 },
 ): Line[] {
-  const { items, cumW, cumY, cumYfil, cumZ, cumExpY, cumExpZ, cumTrackY, firstBoxAfter } = para;
+  const { items, cumY, cumZ, firstBoxAfter } = para;
   // A paragraph with no boxes (empty or whitespace-only input) has no lines.
   if (firstBoxAfter[0] === items.length) return [];
 
   const lines: Line[] = [];
+  const m = blankLineMetrics();
   const exp = opts.expansion;
 
   for (let i = 0; i < breaks.breakpoints.length; i++) {
@@ -108,29 +108,17 @@ export function layoutLines(
       else break;
     }
 
-    let leftHang = 0;
-    const startItem = items[start];
-    if (startItem !== undefined && startItem.type === ItemType.Box) {
-      leftHang = i === 0 ? startItem.lpFirst : startItem.lp;
-    }
-
-    const endBox = breakEndBox(para, b);
-    const rightHang = rpAt(it, endBox);
-    const hangStretch = endBox?.hangStretch ?? 0;
-    const hangShrink = endBox?.hangShrink ?? 0;
-    const penWidth = isPenalty ? it.width : 0;
-
-    const L = cumW[b]! - cumW[start]! + penWidth - leftHang - rightHang;
-    const W = lineWidthAt(widths, i);
+    lineMetrics(para, widths, start, b, i, m);
+    const { leftHang, rightHang, L, W, Yfil, trackY: Yt } = m;
+    const hangStretch = m.endBox?.hangStretch ?? 0;
+    const hangShrink = m.endBox?.hangShrink ?? 0;
     // The hang flex frozen into the end box is a subset of the line's own
     // flex, so the pools cannot go negative; the clamp enforces that even if
     // an absorbed glue were to sit before line.start.
     const Yg = Math.max(0, cumY[b]! - cumY[start]! - hangStretch);
-    const Yfil = cumYfil[b]! - cumYfil[start]!;
     const Zg = Math.max(0, cumZ[b]! - cumZ[start]! - hangShrink);
-    const Ye = cumExpY[b]! - cumExpY[start]!;
-    const Ze = cumExpZ[b]! - cumExpZ[start]!;
-    const Yt = cumTrackY[b]! - cumTrackY[start]!;
+    const Ye = m.expY;
+    const Ze = m.expZ;
 
     // Yg/Zg are the CONTINUOUS-flex pools: glue plus letterfit tracking
     // (folded together in withSums); Ye/Ze is quantized expansion.

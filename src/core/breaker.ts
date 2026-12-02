@@ -8,7 +8,14 @@ import {
   INF_PENALTY,
   maxEndingStretch,
 } from "./badness.js";
-import { breakEndBox, endingFloorRatio, rpAt } from "./line-metrics.js";
+import {
+  endingFloorRatio,
+  floorFlexPool,
+  floorGluePool,
+  renderedEndingWidth,
+  rpAt,
+  startHang,
+} from "./line-metrics.js";
 import { lineAdjustmentRatio } from "./line-fit.js";
 import {
   type Box,
@@ -34,9 +41,9 @@ interface Node {
   prev: Node | null;
   next: Node | null;
   /** Left-protrusion credit of the box at `start` under this node's `line`
-   * (0 when `start` is not a box) — a function of (start, line), both fixed
-   * at construction, so the per-candidate item load and type test in
-   * `attempt`'s inner loop is hoisted out here. */
+   * (startHang) — a function of (start, line), both fixed at construction,
+   * so the per-candidate item load and type test in `attempt`'s inner loop
+   * is hoisted out here. */
   lpAdj: number;
   /** Target width of the line this node opens (lineWidthAt(widths, line)),
    * likewise fixed at construction. */
@@ -209,8 +216,8 @@ export function breakParagraph(
     const off = ladder({ ...opts, lastLineMinWidth: 0 });
     if (
       off.end !== null &&
-      renderedEndingWidth(para, widths, off.end, achieved) + 1e-9 >=
-        renderedEndingWidth(para, widths, end, achieved)
+      endingWidth(para, widths, off.end, achieved) + 1e-9 >=
+        endingWidth(para, widths, end, achieved)
     ) {
       ({ end, pass } = off);
     }
@@ -247,8 +254,8 @@ export function breakParagraph(
     if (
       bounded !== null &&
       (off.end === null ||
-        renderedEndingWidth(para, widths, bounded, v) >
-          renderedEndingWidth(para, widths, off.end, v) + 1e-9)
+        endingWidth(para, widths, bounded, v) >
+          endingWidth(para, widths, off.end, v) + 1e-9)
     ) {
       end = bounded;
       pass = 2;
@@ -278,43 +285,20 @@ export function breakParagraph(
 }
 
 /**
- * The width a solution's final line will RENDER at under the layout floor:
- * its natural width, plus the stretch to the lastLineMinWidth threshold
- * when that is reachable within maxEndingStretch(v) — the same arithmetic
- * as layoutLines' fil branch, so the fallback comparison judges solutions
- * by what actually appears on the page.
+ * renderedEndingWidth for the final line of the chain ending at `end`, which
+ * runs from the previous node's start (the paragraph-start node when the
+ * paragraph is a single line).
  */
-function renderedEndingWidth(
+function endingWidth(
   para: ParagraphItems,
   widths: LineWidths,
   end: Node,
   minWidth: number,
 ): number {
-  const { items, cumW, cumY, cumTrackY, cumExpY, firstBoxAfter } = para;
-  // `end` breaks at the final forced penalty; the last line runs from the
-  // previous node's start (the paragraph-start node when single-line).
   const from = end.prev;
-  const start = from === null ? firstBoxAfter[0]! : from.start;
+  const start = from === null ? para.firstBoxAfter[0]! : from.start;
   const line = from === null ? 0 : from.line;
-  const b = end.item;
-  let L = cumW[b]! - cumW[start]!;
-  const startItem = items[start];
-  if (startItem !== undefined && startItem.type === ItemType.Box) {
-    L -= line === 0 ? startItem.lpFirst : startItem.lp;
-  }
-  const endBox = breakEndBox(para, b);
-  L -= rpAt(items[b]!, endBox);
-  const need = minWidth * lineWidthAt(widths, line) - L;
-  if (need <= 0) return L;
-  const trackY = cumTrackY[b]! - cumTrackY[start]!;
-  const glueOnly = Math.max(
-    0,
-    cumY[b]! - cumY[start]! - trackY - (endBox?.hangStretch ?? 0),
-  );
-  const flexY = trackY + (cumExpY[b]! - cumExpY[start]!);
-  return endingFloorRatio(need, glueOnly, flexY, maxEndingStretch(minWidth)) !== null
-    ? L + need
-    : L;
+  return renderedEndingWidth(para, widths, start, end.item, line, minWidth);
 }
 
 /** One pass of the escalation ladder; see breakParagraph for the sequence. */
@@ -355,14 +339,6 @@ function attempt(
   const { lastBoxBefore } = para;
   const n = items.length;
 
-  /** lineWidthAt + the box-at-start protrusion credit, resolved once per
-   * node instead of once per (node, breakpoint) pair. */
-  const lpAdjAt = (start: number, line: number): number => {
-    const it = items[start];
-    if (it === undefined || it.type !== ItemType.Box) return 0;
-    return line === 0 ? it.lpFirst : it.lp;
-  };
-
   const firstStart = firstBoxAfter[0]!;
   let active: Node | null = {
     item: -1,
@@ -374,7 +350,7 @@ function attempt(
     totalDemerits: 0,
     prev: null,
     next: null,
-    lpAdj: lpAdjAt(firstStart, 0),
+    lpAdj: startHang(items, firstStart, 0),
     lineW: lineWidthAt(widths, 0),
   };
 
@@ -448,7 +424,9 @@ function attempt(
 
     // The cumulative sums at the BREAKPOINT are invariant across the active
     // list; hoisting them turns 7 typed-array loads per (node, breakpoint)
-    // pair into 7 per breakpoint.
+    // pair into 7 per breakpoint. The per-node expressions below are
+    // lineMetrics' (line-metrics.ts) on these hoisted loads, in the same
+    // association order: a change to one must be made to both.
     // NB: this hoists LOADS ONLY — every per-node expression below keeps its
     // original association order. Do not "simplify" `penWidth` or `rp` into
     // `wB` (nor fold any of these sums together): the float roundings differ,
@@ -523,11 +501,11 @@ function attempt(
             bad = 0;
           } else {
             // The render floor's pools: the ending's word-glue stretch
-            // (CLAMPED at 0: a glue-less ending's cumY − cumTrackY
-            // cancels to a float epsilon of EITHER sign, and a negative
-            // pool would flip the badness negative — a free pass through
-            // every tolerance; found via a real-text sweep, tracking on)
-            // plus the RECRUITED flexes: the ending's own letterfit
+            // (CLAMPED at 0 by floorGluePool: a glue-less ending's cumY −
+            // cumTrackY cancels to a float epsilon of EITHER sign, and a
+            // negative pool would flip the badness negative — a free pass
+            // through every tolerance; found via a real-text sweep,
+            // tracking on) plus the RECRUITED flexes: the ending's own letterfit
             // tracking and wdth expansion, the invisible pools every
             // body line already uses. Saturation semantics live in
             // endingFloorRatio, shared with the layout floor, so pricing
@@ -537,8 +515,8 @@ function attempt(
             // rectangles yet render natural — a preference error, never
             // a wrap hazard.)
             const trackY = tyB - cumTrackY[start]!;
-            const glueOnly = Math.max(0, yB - cumY[start]! - trackY);
-            const flexY = trackY + (eyB - cumExpY[start]!);
+            const glueOnly = floorGluePool(yB, cumY[start]!, trackY);
+            const flexY = floorFlexPool(trackY, eyB, cumExpY[start]!);
             const rFloor = endingFloorRatio(
               need,
               glueOnly,
@@ -651,7 +629,7 @@ function attempt(
           totalDemerits: candDem[q]!,
           prev: from,
           next: active,
-          lpAdj: lpAdjAt(start, line),
+          lpAdj: startHang(items, start, line),
           lineW: lineWidthAt(widths, line),
         };
         active = fresh;
