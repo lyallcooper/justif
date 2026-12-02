@@ -531,14 +531,74 @@ export function collectDomMeasurements<T>(work: () => T): T {
   }
 }
 
+/** Strings looked up through the DOM path, per spec. */
+export type DomTexts = Map<FontSpec, Set<string>>;
+
+/** Where `measureExactly` is logging DOM-path lookups, or null. */
+let domTextLog: DomTexts | null = null;
+/** Set when a lookup during discovery answered with a canvas estimate. */
+let servedEstimate = false;
+
+/**
+ * Run `work` and return a result built from exact widths only, together with
+ * every string it looked up through the DOM path.
+ *
+ * `work` runs first as a discovery pass. When every DOM-only width it asked
+ * for was already cached, nothing in it was estimated and that result is the
+ * answer. Otherwise the strings it missed are probed as one batch and `work`
+ * runs again against them, so a build costs one pass whenever its widths are
+ * known — after a warm-up, or a re-layout under unchanged fonts — and never
+ * pays a forced layout per missing string. `work` must be repeatable.
+ *
+ * Inside an enclosing discovery pass the result is that pass's to discard,
+ * so `work` runs once and is returned as it is.
+ */
+export function measureExactly<T>(work: () => T): { result: T; texts: DomTexts } {
+  const outer = domTextLog;
+  const texts: DomTexts = new Map();
+  domTextLog = texts;
+  try {
+    if (collectingDomWidths) return { result: work(), texts };
+    servedEstimate = false;
+    const first = collectDomMeasurements(work);
+    if (!servedEstimate) return { result: first, texts };
+    texts.clear();
+    // Not collecting now: anything still missing resolves on the spot.
+    return { result: work(), texts };
+  } finally {
+    domTextLog = outer;
+  }
+}
+
+/** Queue every string in `texts` that is not cached, for the enclosing
+ * `collectDomMeasurements` to probe in its batch. */
+export function queueDomTexts(texts: DomTexts): void {
+  for (const [spec, strings] of texts) {
+    for (const text of strings) {
+      if (cachedDomWidth(text, spec) === undefined) queueDomWidth(text, spec);
+    }
+  }
+}
+
 /** Advance of `text` under `spec` at font-stretch 100%, CSS px. */
 export function measureWidth(text: string, spec: FontSpec): number {
   if (!requiresDomMeasurement(spec)) return measureCanvasWidth(text, spec);
 
+  if (domTextLog !== null) {
+    let strings = domTextLog.get(spec);
+    if (strings === undefined) {
+      strings = new Set();
+      domTextLog.set(spec, strings);
+    }
+    strings.add(text);
+  }
   const hit = cachedDomWidth(text, spec);
   if (hit !== undefined) return hit;
   queueDomWidth(text, spec);
-  if (collectingDomWidths) return measureCanvasWidth(text, spec);
+  if (collectingDomWidths) {
+    servedEstimate = true;
+    return measureCanvasWidth(text, spec);
+  }
 
   // A correctly integrated paragraph will have discovered this string in a
   // batch. Keep the primitive safe for direct callers and unusual late

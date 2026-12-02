@@ -24,7 +24,14 @@ import {
   ItemType,
   type RunMetrics,
 } from "../core/types.js";
-import { collectDomMeasurements, type FontSpec, requiresDomMeasurement } from "./measure.js";
+import {
+  collectDomMeasurements,
+  type DomTexts,
+  type FontSpec,
+  measureExactly,
+  queueDomTexts,
+  requiresDomMeasurement,
+} from "./measure.js";
 import { type ParaPart, type ParaState, states } from "./paragraph-state.js";
 import { type HardBreak, type ParagraphScan } from "./read.js";
 import type { AdoptionRecord } from "./reread.js";
@@ -90,21 +97,40 @@ export function createMetricsPass(record: AdoptionRecord, host: MetricsHost) {
     return parts;
   };
 
+  /**
+   * The strings each DOM-measured scan looked up in its last build. The same
+   * scan under the same text asks for the same strings again, so a re-measure
+   * can probe them up front without a discovery build of its own.
+   */
+  const domTextsByScan = new WeakMap<ParagraphScan, DomTexts>();
+
   /** Re-derive a live paragraph's metrics and items in place, against the
    * settings and font metrics as they stand now. */
   const rebuildMetrics = (state: ParaState): void => {
     const { expansion, spacing, protrusionCtx } = host.layoutOptions();
-    state.runsMetrics = buildRunMetrics(state.scan, expansion, spacing, protrusionCtx);
-    state.parts = buildParts(state.scan, state.runsMetrics, state.specByKey);
+    const build = (): { runsMetrics: RunMetrics[]; parts: ParaPart[] } => {
+      const runsMetrics = buildRunMetrics(state.scan, expansion, spacing, protrusionCtx);
+      return { runsMetrics, parts: buildParts(state.scan, runsMetrics, state.specByKey) };
+    };
+    let built: { runsMetrics: RunMetrics[]; parts: ParaPart[] };
+    if (state.scan.specs.some(requiresDomMeasurement)) {
+      const { result, texts } = measureExactly(build);
+      domTextsByScan.set(state.scan, texts);
+      built = result;
+    } else built = build();
+    state.runsMetrics = built.runsMetrics;
+    state.parts = built.parts;
   };
 
   /**
    * Pre-shape every string that needs real DOM measurement, in ONE hidden
    * batch: variant-bearing runs (small-caps and friends) can't be measured on
    * canvas, and discovering them one paragraph at a time would pay a hidden
-   * layout each. The build results are thrown away — the pass that follows
-   * reads the exact cached widths. Throws are swallowed: the real pass owns
-   * the per-paragraph fail-safe and will bail that paragraph alone.
+   * layout each. A scan that has been built before already says which strings
+   * those are; any other is discovered by a build whose results are thrown
+   * away. The real pass then finds its widths cached, and builds once. Throws
+   * are swallowed: the real pass owns the per-paragraph fail-safe and will
+   * bail that paragraph alone.
    */
   const warmDomWidths = (
     entries: readonly { scan: ParagraphScan; specByKey: Map<string, FontSpec> }[],
@@ -113,6 +139,11 @@ export function createMetricsPass(record: AdoptionRecord, host: MetricsHost) {
     collectDomMeasurements(() => {
       for (const { scan, specByKey } of entries) {
         if (!scan.specs.some(requiresDomMeasurement)) continue;
+        const known = domTextsByScan.get(scan);
+        if (known !== undefined) {
+          queueDomTexts(known);
+          continue;
+        }
         try {
           buildParts(scan, buildRunMetrics(scan, expansion, spacing, protrusionCtx), specByKey);
         } catch {
