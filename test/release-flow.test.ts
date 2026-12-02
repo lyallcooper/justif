@@ -15,7 +15,12 @@ type Sandbox = {
   releaseFiles: string[];
   snapshot(): Record<string, string>;
   release(args: string[]): Promise<Result>;
-  setState(state: { ci?: string | null; npmFail?: string; npmInterrupt?: string }): void;
+  setState(state: {
+    ci?: string | null;
+    npmFail?: string;
+    npmInterrupt?: string;
+    ghInterrupt?: string;
+  }): void;
   rejectPushes(reject: boolean): void;
   writeFile(name: string, contents: string): void;
   git(args: string[]): string;
@@ -187,12 +192,30 @@ describe.concurrent("preparing a release", { timeout: 60_000 }, () => {
 
     const result = await sandbox.release(["patch", "--yes"]);
 
-    // The interrupted child fails the step, and the failure path restores.
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain("npm run build failed");
+    // The child dies of the signal; the tool restores and exits as a shell
+    // reports an interrupt, not as a failed build.
+    expect(result.status).toBe(130);
+    expect(result.stderr).toContain("Interrupted by SIGINT");
+    expect(result.stderr).not.toContain("failed");
     expect(sandbox.snapshot()).toEqual(before);
     expect(status(sandbox)).toBe("");
     expect(subject(sandbox)).toBe("Initial commit");
+  });
+
+  releaseTest("stops on Ctrl-C while waiting for the CI run to appear", async (sandbox) => {
+    // No run is ever listed, so the tool would otherwise poll for five minutes.
+    sandbox.setState({ ci: null, ghInterrupt: "run list" });
+
+    const result = await sandbox.release(["patch", "--yes"]);
+
+    expect(result.status).toBe(130);
+    expect(result.stderr).toContain("Interrupted by SIGINT");
+    expect(result.stderr).toContain("The release commit was kept");
+    expect(ghCalls(result).filter((call) => call.startsWith("run list"))).toHaveLength(1);
+    // The pushed release commit stays for `resume`; nothing was tagged.
+    expect(subject(sandbox)).toBe("Release 1.2.4");
+    expect(sandbox.originRef("refs/heads/main")).toBe(head(sandbox));
+    expect(sandbox.originRef("refs/tags/v1.2.4")).toBeNull();
   });
 });
 

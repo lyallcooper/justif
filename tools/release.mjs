@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
+import { constants } from "node:os";
 import { createInterface } from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
 import {
@@ -7,7 +8,7 @@ import {
   promoteUnreleased,
   validateReleaseMetadata,
 } from "./release-metadata.mjs";
-import { waitForCi } from "./wait-for-ci.mjs";
+import { Interrupted, waitForCi } from "./wait-for-ci.mjs";
 
 const RELEASE_FILES = [
   "package.json",
@@ -22,12 +23,14 @@ let snapshots = null;
 let mutated = false;
 let staged = false;
 let committed = false;
+let abandoned = false;
 
 function run(command, args, options = {}) {
   const result = spawnSync(command, args, {
     encoding: "utf8",
     stdio: options.capture ? ["ignore", "pipe", "pipe"] : "inherit",
   });
+  if (result.signal) throw new Interrupted(result.signal);
   if (result.status !== 0) {
     const detail = options.capture
       ? `\n${result.stderr.trim() || result.stdout.trim()}`
@@ -253,11 +256,11 @@ async function prepareRelease(bump, dryRun, assumeYes) {
   assertClean();
   const releaseSha = headSha();
   git(["push", "origin", "main"]);
-  waitForCi(releaseSha);
+  await waitForCi(releaseSha);
   ensureTag(version, releaseSha);
 }
 
-function resumeRelease() {
+async function resumeRelease() {
   assertMain();
   assertClean();
   authenticateAndFetch();
@@ -298,7 +301,7 @@ function resumeRelease() {
     git(["push", "origin", "main"]);
   }
   const sha = headSha();
-  waitForCi(sha);
+  await waitForCi(sha);
   ensureTag(version, sha);
 }
 
@@ -331,7 +334,7 @@ async function main() {
   }
   if (positional[0] === "resume") {
     if (dryRun) throw new Error("resume does not support --dry-run");
-    resumeRelease();
+    await resumeRelease();
     return;
   }
   if (!BUMPS.has(positional[0])) {
@@ -340,18 +343,39 @@ async function main() {
   await prepareRelease(positional[0], dryRun, assumeYes);
 }
 
-process.on("SIGINT", () => {
-  restoreSnapshots();
-  process.exit(130);
+/**
+ * Puts back whatever an unfinished run changed, says what was kept, and sets
+ * the exit status. An interrupt exits the way the shell reports a signal
+ * death, 128 plus the signal's number, so callers can tell it from a failure.
+ */
+function abandon(error) {
+  // A signal can be both seen in a child's exit and still queued for the
+  // handler below; the run is abandoned once.
+  if (abandoned) return;
+  abandoned = true;
+  const interrupted = error instanceof Interrupted;
+  try {
+    restoreSnapshots();
+  } catch (restoreError) {
+    console.error(restoreError instanceof Error ? restoreError.message : restoreError);
+  }
+  console.error(error instanceof Error ? error.message : error);
+  if (committed) {
+    console.error("The release commit was kept. Run `npm run release -- resume`.");
+  }
+  process.exitCode = interrupted ? 128 + (constants.signals[error.signal] ?? 0) : 1;
+}
+
+// Reached only while the tool is waiting on the event loop (the confirmation
+// prompt, the pauses between CI polls). During a synchronous child step the
+// child takes the signal instead and `run` raises Interrupted.
+process.once("SIGINT", () => {
+  abandon(new Interrupted("SIGINT"));
+  process.exit();
 });
 
 try {
   await main();
 } catch (error) {
-  restoreSnapshots();
-  console.error(error instanceof Error ? error.message : error);
-  if (committed) {
-    console.error("The release commit was kept. Run `npm run release -- resume`.");
-  }
-  process.exitCode = 1;
+  abandon(error);
 }

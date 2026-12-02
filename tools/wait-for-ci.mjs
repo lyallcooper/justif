@@ -1,22 +1,34 @@
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
+import { setTimeout as sleep } from "node:timers/promises";
+
+/**
+ * A child process was stopped by a signal. Ctrl-C at a terminal signals the
+ * whole foreground process group, so the child dies of it while this process,
+ * blocked in `spawnSync`, cannot run a signal handler of its own; the child's
+ * fate is then the only evidence of the interrupt.
+ */
+export class Interrupted extends Error {
+  constructor(signal) {
+    super(`Interrupted by ${signal}`);
+    this.name = "Interrupted";
+    this.signal = signal;
+  }
+}
 
 function gh(args) {
   const result = spawnSync("gh", args, {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
   });
+  if (result.signal) throw new Interrupted(result.signal);
   if (result.status !== 0) {
     throw new Error(
       `gh ${args.join(" ")} failed\n${result.stderr.trim() || result.stdout.trim()}`,
     );
   }
   return result.stdout.trim();
-}
-
-function sleep(milliseconds) {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
 }
 
 export function findCiRun(sha, workflow = "ci.yml") {
@@ -45,12 +57,17 @@ export function selectCiRun(runs) {
   );
 }
 
-export function waitForCi(sha, workflow = "ci.yml") {
+/**
+ * Asynchronous so that the pauses between polls yield to the event loop: a
+ * blocking sleep would hold off the caller's signal handlers, and with no
+ * child process running there is nothing else for Ctrl-C to stop.
+ */
+export async function waitForCi(sha, workflow = "ci.yml") {
   let run = null;
   for (let attempt = 1; attempt <= 60; attempt += 1) {
     run = findCiRun(sha, workflow);
     if (run) break;
-    if (attempt < 60) sleep(5_000);
+    if (attempt < 60) await sleep(5_000);
   }
   if (!run) {
     throw new Error(`No ${workflow} run appeared for ${sha} within five minutes`);
@@ -63,6 +80,7 @@ export function waitForCi(sha, workflow = "ci.yml") {
       ["run", "watch", String(run.databaseId), "--exit-status", "--interval", "5"],
       { stdio: "inherit" },
     );
+    if (watched.signal) throw new Interrupted(watched.signal);
     if (watched.status !== 0) {
       throw new Error(`CI failed for ${sha}: ${run.url}`);
     }
@@ -78,7 +96,7 @@ export function waitForCi(sha, workflow = "ci.yml") {
   return run;
 }
 
-function main() {
+async function main() {
   const args = process.argv.slice(2);
   const shaIndex = args.indexOf("--sha");
   const workflowIndex = args.indexOf("--workflow");
@@ -90,7 +108,7 @@ function main() {
       "Usage: node tools/wait-for-ci.mjs --sha <commit> [--workflow ci.yml]",
     );
   }
-  waitForCi(sha, workflow);
+  await waitForCi(sha, workflow);
 }
 
 const isMain =
@@ -98,7 +116,7 @@ const isMain =
   resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
 if (isMain) {
   try {
-    main();
+    await main();
   } catch (error) {
     console.error(error instanceof Error ? error.message : error);
     process.exitCode = 1;

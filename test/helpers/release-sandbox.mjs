@@ -80,12 +80,16 @@ if (command === "run build") {
 /**
  * `auth status` succeeds; `run list` reports one completed push run on main
  * concluding `state.ci`, or no run at all when `state.ci` is null.
+ * `state.ghInterrupt` names a command (such as "run list") that delivers
+ * SIGINT to the release tool alone and then answers normally, which leaves
+ * the tool to notice the signal with no child process running.
  */
 const FAKE_GH = `
 import { appendFileSync, readFileSync } from "node:fs";
 const args = process.argv.slice(2);
 appendFileSync(process.env.FAKE_LOG, JSON.stringify(["gh", ...args]) + "\\n");
 const state = JSON.parse(readFileSync(process.env.FAKE_STATE, "utf8"));
+if (state.ghInterrupt === args.slice(0, 2).join(" ")) process.kill(process.ppid, "SIGINT");
 if (args[0] === "auth" && args[1] === "status") process.exit(0);
 if (args[0] === "run" && args[1] === "list") {
   const sha = args[args.indexOf("--commit") + 1];
