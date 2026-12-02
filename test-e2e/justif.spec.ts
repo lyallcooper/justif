@@ -7778,14 +7778,15 @@ test('auto drop-in: "first-line-and-line-ends" is part of the CSS surface', asyn
 });
 
 /**
- * The drop-in watches standard CSS the same way it watches `--justif-*`: a
- * `hyphens` change from a stylesheet applies on its own, with no library call.
+ * The drop-in notices standard CSS as well as `--justif-*`: a `hyphens` change
+ * from a stylesheet applies on its own, with no library call.
  *
  * The hazard this also pins down is a feedback loop. The enhancement writes
- * inline declarations on properties in the watched set (`hyphens` among them), and
- * those writes fire the very transitions the watcher listens to — so a re-scan
- * that did not compare against the AUTHOR's styling would trigger the next one for
- * as long as the page is open.
+ * inline declarations on properties the watcher compares (`hyphens` among them),
+ * and each write is a style mutation, the same signal an author's edit gives. A
+ * comparison that did not set the enhancement's own declarations aside would read
+ * every re-scan as an AUTHOR change and trigger the next one for as long as the
+ * page is open.
  */
 test("auto drop-in: a standard CSS change applies by itself", async ({ page }) => {
   await page.goto("/test-e2e/fixture-auto-css.html");
@@ -7846,21 +7847,14 @@ test("auto drop-in: a standard CSS change applies by itself", async ({ page }) =
 });
 
 /**
- * An author transition on a watched paragraph fires the same events the watcher
- * listens to, and it has a real duration. Reading two frames in — right for
- * justif's own 1ms rule — samples a value still interpolating and then never
- * hears about the settled one, leaving the paragraph laid out for a width the text
- * never actually has.
- */
-/**
  * A check must not schedule the next one.
  *
- * To compare a paragraph's `hyphens` against the author's, the enhancement's own
- * declaration comes off for the read — and `hyphens` is one of the properties the
- * watcher transitions, so the check echoes back as transition events. Acting on
- * that echo is a loop with nothing to show for itself: measured before the guard,
- * 240 rescan passes over two IDLE seconds on a page nobody was touching, and no
- * DOM change from any of them.
+ * To read a paragraph's `hyphens` as the author styled it, a re-scan lifts the
+ * enhancement's own declaration and puts it back: two style mutations on a
+ * paragraph the watcher observes, so the check echoes back as the signal it
+ * answers. Acting on that echo is a loop with nothing to show for itself: an
+ * unguarded watcher was measured at 240 rescan passes over two IDLE seconds on a
+ * page nobody was touching, with no DOM change from any of them.
  */
 test("auto drop-in: re-reading does not feed itself", async ({ page }) => {
   await page.goto("/test-e2e/fixture-auto-css.html");
@@ -7903,7 +7897,7 @@ test("auto drop-in: re-reading does not feed itself", async ({ page }) => {
 
     // One real change: it must be answered, and then it must stop. Not `hyphens`
     // itself — the enhancement's own declaration for it means an author change
-    // there no longer computes differently, so there is nothing to fire (see
+    // there no longer computes differently, so there is nothing to notice (see
     // beginEnhancement, and the README's note about it).
     passes = 0;
     document.getElementById("hyphenation")!.textContent =
@@ -7939,6 +7933,12 @@ test("auto drop-in: re-reading does not feed itself", async ({ page }) => {
   expect(parseFloat(result.letterSpacing)).toBeGreaterThan(0.1);
 });
 
+/**
+ * An author transition on a property the scan reads has a real duration. A
+ * comparison woken by the change that started it would sample a value still
+ * interpolating; unless the watcher waits for the transition to end, the
+ * paragraph stays laid out for a letter-spacing the text only passed through.
+ */
 test("auto drop-in: a transitioned CSS change is read at its settled value", async ({
   page,
 }) => {
@@ -7954,8 +7954,8 @@ test("auto drop-in: a transitioned CSS change is read at its settled value", asy
   );
   test.skip(!live, "engine lacks @property or allow-discrete: liveness is opt-out here");
 
-  // The author's own transition, added after the watcher was armed — so the
-  // paragraph keeps its liveness but the transitions now run at 150ms.
+  // The author's own transition, added after the watcher was armed, so a
+  // letter-spacing change on the paragraph now takes 150ms to arrive.
   await page.evaluate(() => {
     const style = document.createElement("style");
     style.id = "authored";
@@ -8027,7 +8027,7 @@ test("auto drop-in: an author transition is never replaced", async ({ page }) =>
   expect(state.watched).toBe(false);
   expect(state.property).toBe("color");
   expect(state.duration).toBe("0.2s");
-  // Liveness is what it loses, not enhancement.
+  // Live `--justif-*` updates are what it loses, not enhancement.
   expect(state.stillEnhanced).toBe(true);
 });
 

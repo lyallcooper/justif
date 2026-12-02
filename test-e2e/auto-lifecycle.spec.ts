@@ -105,9 +105,6 @@ test("reconfigure() keeps a declined paragraph eligible and its controller intac
     // the re-read pass retries it.
     declined.querySelector("kbd")!.style.margin = "0";
     declined.style.lineHeight = "1.5";
-    // Past the watcher's own 1ms transition, which would otherwise still
-    // report the old line height to an immediate read.
-    await new Promise((resolve) => setTimeout(resolve, 100));
     await window.justif!.reconfigure();
     return {
       declinedAtBoot,
