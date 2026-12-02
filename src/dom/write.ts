@@ -520,11 +520,198 @@ function ensureStylesheet(root: Document | ShadowRoot): void {
 
 /**
  * The author element each rendered clone was made from: the shallow clones of
- * inline ancestors and the deep clones of atomic objects. Justif writes its own
- * declarations and classes onto these clones, so a copy restores the author's
- * attributes from here (see ./clipboard.js).
+ * inline ancestors, and the deep clones of atomic objects and of a leading
+ * float. Justif writes its own declarations and classes onto these clones, so
+ * a copy restores the author's attributes from here (see ./clipboard.js); and
+ * a re-render finds the clone that takes over focus through it.
  */
 export const cloneSources = new WeakMap<Element, Element>();
+
+/*
+ * Replacing a paragraph's rendered DOM takes the user's place in it along:
+ * a removed element loses focus, and a selection inside the removed nodes
+ * collapses onto the paragraph. A re-render records both first and puts them
+ * back on the new DOM. Focus is held by the author element the focused clone
+ * renders, and the selection by text offset, which is the same in every
+ * rendering of the paragraph once the layout-only characters are left out.
+ */
+
+interface HeldFocus {
+  element: Element;
+  /** Source of the nearest rendered clone at or above `element`. */
+  source: Element;
+  /** Child indices from that clone down to `element`; the new clone is a
+   * clone of the same source, so the path leads to the same place. */
+  path: number[];
+  visible: boolean;
+}
+
+function holdFocus(p: HTMLElement): HeldFocus | null {
+  const root = p.getRootNode();
+  if (!("activeElement" in root)) return null;
+  const active = (root as Document | ShadowRoot).activeElement;
+  if (active === null || active === p || !p.contains(active)) return null;
+  const path: number[] = [];
+  for (let el: Element = active; el !== p; ) {
+    const source = cloneSources.get(el);
+    if (source !== undefined) {
+      let visible = false;
+      try {
+        visible = active.matches(":focus-visible");
+      } catch {
+        // An engine that does not know the selector has no such state.
+      }
+      return { element: active, source, path, visible };
+    }
+    const parent = el.parentElement;
+    if (parent === null) return null;
+    path.unshift(Array.prototype.indexOf.call(parent.childNodes, el) as number);
+    el = parent;
+  }
+  return null;
+}
+
+/** Characters of `text` before `end` that are the author's: not a layout
+ * word joiner, and not inside a joint that stands for no character at all. */
+function authorLength(text: Text, end = text.data.length): number {
+  if (text.parentElement?.classList.contains("justif-joint-void")) return 0;
+  let n = 0;
+  for (let i = 0; i < end; i++) if (text.data.charCodeAt(i) !== 0x2060) n++;
+  return n;
+}
+
+function textOffsetOf(p: HTMLElement, node: Node, offset: number): number {
+  const doc = p.ownerDocument;
+  const before = doc.createRange();
+  before.setStart(p, 0);
+  before.setEnd(node, offset);
+  const walker = doc.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+  let count = 0;
+  for (let t = walker.nextNode(); t !== null; t = walker.nextNode()) {
+    if (t === node) return count + authorLength(t as Text, offset);
+    if (!before.intersectsNode(t)) break;
+    count += authorLength(t as Text);
+  }
+  return count;
+}
+
+/**
+ * The boundary point `target` author characters into `p`. Where it falls
+ * between two text nodes, `later` picks the start of the second, for the
+ * start of a range or a caret, and otherwise the end of the first, so a
+ * range does not reach over a node it never covered.
+ */
+function pointAt(p: HTMLElement, target: number, later: boolean): [Node, number] {
+  const walker = p.ownerDocument.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+  let count = 0;
+  let last: [Node, number] = [p, 0];
+  for (let t = walker.nextNode() as Text | null; t !== null; t = walker.nextNode() as Text | null) {
+    const n = authorLength(t);
+    if (n > 0 && (later ? count + n > target : count + n >= target)) {
+      let need = target - count;
+      let i = 0;
+      while (need > 0) {
+        if (t.data.charCodeAt(i) !== 0x2060) need--;
+        i++;
+      }
+      return [t, i];
+    }
+    count += n;
+    if (n > 0) last = [t, t.data.length];
+  }
+  return last;
+}
+
+/** Each end of the selection: a text offset into the paragraph, or the
+ * boundary point itself for an end outside it, which the re-render leaves
+ * alone. */
+interface HeldSelection {
+  anchor: number | [Node, number];
+  focus: number | [Node, number];
+}
+
+/**
+ * The nodes the selection's ends sat in when last read, per document, so a
+ * write can usually tell without asking the engine that the selection is not
+ * in its paragraph. Asking is not free: Chromium brings layout up to date for
+ * a selection read, and a write phase leaves layout dirty after every
+ * paragraph, so one read per write is one forced layout per paragraph. The
+ * entry is dropped whenever the engine reports a selection change.
+ */
+const selectionEnds = new WeakMap<Document, readonly [Node | null, Node | null]>();
+const watchedDocuments = new WeakSet<Document>();
+
+function selectionEndsIn(doc: Document): readonly [Node | null, Node | null] {
+  if (!watchedDocuments.has(doc)) {
+    watchedDocuments.add(doc);
+    doc.addEventListener("selectionchange", () => selectionEnds.delete(doc));
+  }
+  let ends = selectionEnds.get(doc);
+  if (ends === undefined) {
+    const sel = doc.getSelection();
+    ends = [sel?.anchorNode ?? null, sel?.focusNode ?? null];
+    selectionEnds.set(doc, ends);
+  }
+  return ends;
+}
+
+function holdSelection(p: HTMLElement): HeldSelection | null {
+  const inside = (node: Node | null): node is Node =>
+    node !== null && p.contains(node) && (node !== p || p.hasChildNodes());
+  const [lastAnchor, lastFocus] = selectionEndsIn(p.ownerDocument);
+  if (!inside(lastAnchor) && !inside(lastFocus)) return null;
+  const sel = p.ownerDocument.getSelection();
+  // More than one range is Firefox's multi-range selection, which is left to
+  // collapse as it would without justif's help.
+  if (sel === null || sel.rangeCount !== 1) return null;
+  const { anchorNode, anchorOffset, focusNode, focusOffset } = sel;
+  if (!inside(anchorNode) && !inside(focusNode)) return null;
+  if (anchorNode === null || focusNode === null) return null;
+  const end = (node: Node, offset: number): number | [Node, number] =>
+    inside(node) ? textOffsetOf(p, node, offset) : [node, offset];
+  return { anchor: end(anchorNode, anchorOffset), focus: end(focusNode, focusOffset) };
+}
+
+function restoreSelection(p: HTMLElement, held: HeldSelection): void {
+  const sel = p.ownerDocument.getSelection();
+  if (sel === null) return;
+  const settle = (
+    end: number | [Node, number],
+    other: number | [Node, number],
+  ): [Node, number] => {
+    if (typeof end !== "number") return end;
+    // The start of a range (or a caret) settles later at a node boundary.
+    const isStart =
+      typeof other === "number"
+        ? end <= other
+        : (p.compareDocumentPosition(other[0]) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 &&
+          !p.contains(other[0]);
+    return pointAt(p, end, isStart);
+  };
+  const [anchorNode, anchorOffset] = settle(held.anchor, held.focus);
+  const [focusNode, focusOffset] = settle(held.focus, held.anchor);
+  try {
+    sel.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset);
+    // The change event comes later; the rest of this write phase needs the
+    // new ends now.
+    selectionEnds.set(p.ownerDocument, [anchorNode, focusNode]);
+  } catch {
+    // An outside end the page has since moved or removed: nothing to restore
+    // it against.
+  }
+}
+
+function restoreFocus(held: HeldFocus, clone: Element | null): void {
+  // Still in the document (inside a float kept in place): never lost.
+  if (held.element.isConnected || clone === null) return;
+  let target: Node | null = clone;
+  for (const index of held.path) target = target?.childNodes[index] ?? null;
+  if (target === null || !("focus" in target)) return;
+  // `focusVisible` carries a keyboard focus ring over where the engine
+  // honours it; elsewhere its own heuristics decide.
+  const options = { preventScroll: true, focusVisible: held.visible } as FocusOptions;
+  (target as HTMLElement).focus(options);
+}
 
 export interface LineEntry {
   el: HTMLElement;
@@ -595,6 +782,13 @@ export function writeParagraph(
       ? (root as Document | ShadowRoot)
       : doc,
   );
+  const heldFocus = holdFocus(p);
+  const heldSelection = holdSelection(p);
+  let focusClone: Element | null = null;
+  const noteClone = (clone: Element, source: Element): void => {
+    cloneSources.set(clone, source);
+    if (source === heldFocus?.source) focusClone = clone;
+  };
   /** Per intended line: its visual elements (with their segment data);
    * the last one takes the corrective margin. */
   const lineElements: LineEntry[][] = [[]];
@@ -621,6 +815,7 @@ export function writeParagraph(
     } else {
       for (const node of leadingFloat.leadingTrivia) fragment.append(node.cloneNode(true));
       renderedFloat = leadingFloat.source.cloneNode(true) as Element;
+      noteClone(renderedFloat, leadingFloat.source);
       fragment.append(renderedFloat);
     }
   }
@@ -678,7 +873,7 @@ export function writeParagraph(
         parent.append(generatedWeld());
       }
       const clone = src.cloneNode(false) as HTMLElement;
-      cloneSources.set(clone, src);
+      noteClone(clone, src);
       if (snapshots !== undefined) {
         pinGenerated(clone, "before", snapshots[0]);
         pinGenerated(clone, "after", snapshots[1]);
@@ -824,7 +1019,7 @@ export function writeParagraph(
       el.className = "justif-seg";
       disableTextAutosizing(el);
       const clone = segment.atomic.box.source.cloneNode(true) as HTMLElement;
-      cloneSources.set(clone, segment.atomic.box.source);
+      noteClone(clone, segment.atomic.box.source);
       // Pinned on the CLONE, not on this segment: the segment must stay
       // nowrap (it is a line fragment like any other), while the object
       // inside it has to lay out under the values it was measured under.
@@ -938,6 +1133,10 @@ export function writeParagraph(
     while (keptFloat.nextSibling !== null) keptFloat.nextSibling.remove();
     p.append(fragment);
   }
+  // Selection first: focusing an element leaves the selection alone, but
+  // the reverse is not promised for every element in every engine.
+  if (heldSelection !== null) restoreSelection(p, heldSelection);
+  if (heldFocus !== null) restoreFocus(heldFocus, focusClone);
   for (const { box, clone } of atomicBindings) box.rendered = clone;
   return {
     doc,

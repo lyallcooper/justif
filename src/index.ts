@@ -91,9 +91,10 @@ export interface JustifyController {
    * `targets` narrows the work to some of this controller's paragraphs; omitted,
    * it considers all of them. Paragraphs released by `unjustify()` stay released.
    *
-   * A re-read paragraph is restored to its author DOM and enhanced again, so —
-   * unlike `refresh()` — a selection or caret inside one does not survive. Text
-   * `content` changes are still out of scope: what gets re-read is the CSS.
+   * A re-read paragraph is restored to its author DOM and enhanced again, so a
+   * selection, caret or focus inside one does not survive. (`refresh()` and a
+   * resize re-render in place, and put focus and a single-range selection back.)
+   * Text `content` changes are still out of scope: what gets re-read is the CSS.
    */
   rescan(targets?: Iterable<Element>): readonly HTMLElement[];
   /**
