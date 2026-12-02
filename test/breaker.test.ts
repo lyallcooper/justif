@@ -474,6 +474,21 @@ describe("line metrics: the breaker's inner loop evaluates lineMetrics", () => {
     }
     expect(found).toBeGreaterThan(0);
   });
+
+  it("counts a width-carrying final penalty in the ending's rendered width", () => {
+    // The breaker prices, and layoutLines sets, a final penalty's width as
+    // part of the ending, so the ending comparison must measure it too.
+    const items = build("In olden times when wishing still helped").items.map((it) =>
+      it.type === ItemType.Penalty && it.penalty <= -INF_PENALTY ? { ...it, width: 6, rp: 1 } : it,
+    );
+    const para = withSums(items, [mockRun()]);
+    const b = items.length - 1;
+    const start = para.firstBoxAfter[0]!;
+    const m = lineMetrics(para, 1000, start, b, 0);
+    for (const minWidth of [0, 0.1]) {
+      expect(renderedEndingWidth(para, 1000, start, b, 0, minWidth)).toBe(m.L);
+    }
+  });
 });
 
 describe("three-pass behavior", () => {
