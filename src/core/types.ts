@@ -499,10 +499,12 @@ export interface Line {
    * otherwise-overfull single painted token with protrusion disabled: it may
    * close to −2 so fixed halo padding stays inside the measure. glueRatio is
    * recomputed over the glue-only pool for ordinary saturated lines.
-   * Fil (paragraph-ending) lines keep natural letterfit on the stretch
-   * side (0 for a ragged or lastLineFit-colored ending) but equal
-   * glueRatio when the ending shrinks — the breaker priced that shrink
-   * against the pooled flex, tracking included.
+   * Fil (paragraph-ending) lines keep natural letterfit (0 for a ragged
+   * ending, and for a lastLineFit-colored one whether looser or tighter)
+   * with two exceptions: a lastLineMinWidth floor recruits letterfit
+   * stretch toward its threshold, and an over-long ending (wider than the
+   * measure at natural width) equals glueRatio — the breaker priced that
+   * shrink against the pooled flex, tracking included.
    */
   trackRatio: number;
   /** Px the first glyph protrudes into the line-START margin (left in

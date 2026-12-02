@@ -263,8 +263,14 @@ export function layoutLines(
           }
         } else if (fitTarget < 0) {
           // The floor also binds a fit-shrunk ending: negative ratios
-          // render against the SHRINK pool, so the bound converts there.
-          const Zfil = cumZ[b]! - cumZ[start]! - hangShrink;
+          // render against the SHRINK pool, so the bound converts there —
+          // to the glue's own shrink, since this ending's letterfit stays
+          // natural.
+          let Zfil = cumZ[b]! - cumZ[start]! - hangShrink;
+          for (let j = start; j < end; j++) {
+            const box = items[j]!;
+            if (box.type === ItemType.Box) Zfil -= box.trackShrink;
+          }
           if (Zfil > 0) fitTarget = Math.max(fitTarget, need / Zfil);
         }
       }
@@ -336,15 +342,15 @@ export function layoutLines(
     // for ordinary stretch saturation so the line still fills: the
     // residual R satisfied R = (Yg − Yt)·s + Yt·min(s, 1); when the pooled
     // s exceeds 1, solve the saturated form for the spaces' s.
-    // Fil lines keep natural letterfit on the STRETCH side (both the
-    // default natural ending and a lastLineFit-colored one) — but an
-    // over-long ending's shrink was priced by the breaker and the shrink
-    // branch above against the POOLED Zg, tracking included, so the
-    // letterfit share must render or the ending sets wider than modeled
-    // and overflows the measure.
+    // Fil lines keep natural letterfit (the default natural ending and a
+    // lastLineFit-colored one, looser or tighter alike) unless the floor
+    // recruited it above — or the ending is OVER-LONG: its shrink was
+    // priced by the breaker and the shrink branch above against the POOLED
+    // Zg, tracking included, so the letterfit share must render or the
+    // ending sets wider than modeled and overflows the measure.
     let trackRatio =
       paintedTokenTrackRatio ??
-      (Yfil > 0 ? (filTrack ?? Math.min(glueRatio, 0)) : glueRatio);
+      (Yfil > 0 ? (filTrack ?? (delta < 0 ? Math.min(glueRatio, 0) : 0)) : glueRatio);
     if (Yfil === 0 && glueRatio > 1 && Yt > 0) {
       trackRatio = 1;
       const glueOnly = Yg - Yt;

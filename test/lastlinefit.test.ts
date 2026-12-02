@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { breakParagraph } from "../src/core/breaker.js";
 import { buildItems } from "../src/core/items.js";
 import { layoutLines } from "../src/core/layout.js";
-import { defaultBreakOptions, defaultBuildOptions, type Line } from "../src/core/types.js";
+import { defaultBreakOptions, defaultBuildOptions, ItemType, type Line } from "../src/core/types.js";
+import { frogKing } from "./fixtures/frogKing.js";
 import { mockMeasure, mockRun } from "./helpers/mock.js";
 
 const TEXT =
@@ -108,5 +109,55 @@ describe("lastLineFit (eTeX \\lastlinefit, layout-only)", () => {
     expect(
       layoutLines(para, result, 51, opts, { sum: 0.5, count: 1 })[0]!.glueRatio,
     ).toBeCloseTo(0.5, 9);
+  });
+});
+
+describe("lastLineFit letterfit on a fit-shrunk ending", () => {
+  const opts = {
+    ...defaultBuildOptions,
+    lastLineFit: 1,
+    tracking: { max: 0.03, shrink: 0.03 },
+  };
+
+  it("keeps a short ending's letterfit natural when the fit target shrinks it", () => {
+    let shrunk = 0;
+    for (let w = 160; w <= 400; w += 1) {
+      const para = buildItems([{ text: frogKing, run: 0 }], [mockRun()], opts, mockMeasure);
+      const result = breakParagraph(para, w, defaultBreakOptions);
+      const lines = layoutLines(para, result, w, opts);
+      const last = lines[lines.length - 1]!;
+      let natural = -last.leftHang - last.rightHang;
+      for (let i = last.start; i < last.end; i++) {
+        const it = para.items[i]!;
+        if (it.type === ItemType.Box || it.type === ItemType.Glue) natural += it.width;
+      }
+      // Only an over-long ending, whose shrink the breaker priced against
+      // the pooled flex, may close its letterfit.
+      if (natural >= w) continue;
+      if (last.glueRatio < 0) shrunk++;
+      expect(last.trackRatio).toBe(0);
+    }
+    expect(shrunk).toBeGreaterThan(0);
+  });
+
+  it("stops a fit-shrunk ending exactly at the floor, spaces alone shrinking", () => {
+    // 132px natural: four 28-32px words and three 4px spaces (4/3px shrink
+    // each). A prior paragraph at ratio −1 drives the fit target to −1; the
+    // 0.5 floor at W=260 stops the ending at 130px, which the spaces' 4px
+    // of shrink must reach on their own.
+    const o = { ...opts, lastLineMinWidth: 0.5 };
+    const para = buildItems([{ text: "aaaa bbbb cccc dddd", run: 0 }], [mockRun()], o, mockMeasure);
+    const w = 260;
+    const result = breakParagraph(para, w, { ...defaultBreakOptions, lastLineMinWidth: 0.5 });
+    const [line] = layoutLines(para, result, w, o, { sum: -1, count: 1 });
+    let set = 0;
+    for (let i = line!.start; i < line!.end; i++) {
+      const it = para.items[i]!;
+      if (it.type === ItemType.Box) set += it.width;
+      else if (it.type === ItemType.Glue) set += it.width + line!.glueRatio * it.shrink;
+    }
+    expect(line!.trackRatio).toBe(0);
+    expect(line!.glueRatio).toBeCloseTo(-0.5, 9);
+    expect(set).toBeCloseTo(130, 9);
   });
 });
