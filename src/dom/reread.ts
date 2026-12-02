@@ -50,16 +50,17 @@ export function styleKeyNow(p: HTMLElement): string {
  * Turn CSS transitions off on `targets` for the duration of a re-read, and
  * return the undo. Not an optimization — the re-read is wrong without it.
  *
- * The drop-in's watcher transitions the very properties the scan reads, and a
- * discretely-interpolated property computes as its OLD value for as long as its
- * transition runs. So every style justif changes and then reads back inside one
+ * An author `transition` can cover the very properties the scan reads (`all`
+ * reaches `text-indent`, and `allow-discrete` extends it to `hyphens`), and a
+ * transitioning property computes as its old value, or one partway to the new,
+ * while it runs. So every style justif changes and then reads back inside one
  * frame — the lift below, and the declarations `unmaskAuthorStyle` takes off
  * before the fresh scan — reads back as the value it just replaced. Measured:
  * the scan saw `hyphens: manual`, the declaration it had removed a moment
  * earlier, and re-enhanced the paragraph as though the author had asked for it.
  *
- * It also means a re-read raises no transitions of its own, so the watcher hears
- * no echo of it (`ECHO_PROPERTIES` in auto-watch.ts covers what little slips past).
+ * It also means a re-read raises no transitions of its own, so neither the
+ * page's transition listeners nor the drop-in's watcher hear anything of it.
  */
 export function suppressTransitions(targets: readonly HTMLElement[]): () => void {
   // A class, selecting a rule in justif's own stylesheet — NOT an inline

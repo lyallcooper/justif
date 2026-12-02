@@ -1,0 +1,308 @@
+import { expect, type Page, test } from "@playwright/test";
+
+/**
+ * The drop-in's CSS watcher, judged by what the HOST PAGE can observe.
+ *
+ * The watcher has to notice style changes under an enhancement, and it must do
+ * that without changing anything a page script can see about standard
+ * properties: their computed values, the transition events they raise, and the
+ * author's own transitions all have to read exactly as they would without the
+ * script. Only the `--justif-*` properties are justif's to animate.
+ */
+
+/** Serve `body` as a page at /auto-watch.html and open it. */
+async function open(page: Page, body: string): Promise<void> {
+  await page.route("**/auto-watch.html", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html><meta charset="utf-8">${body}`,
+    }),
+  );
+  await page.goto("/auto-watch.html");
+}
+
+/** Wait for the boot, and skip where the engine cannot carry live updates. */
+async function bootLive(page: Page): Promise<void> {
+  await page.waitForFunction(() => window.justif !== undefined);
+  await page.evaluate(() => window.justif!.booted);
+  const live = await page.evaluate(
+    () =>
+      typeof CSS.registerProperty === "function" &&
+      CSS.supports("transition-behavior", "allow-discrete"),
+  );
+  test.skip(!live, "engine lacks @property or allow-discrete: no watcher to drive");
+}
+
+/** Let `count` frames pass in the page. */
+function frames(page: Page, count: number): Promise<void> {
+  return page.evaluate(async (n) => {
+    for (let i = 0; i < n; i++) await new Promise(requestAnimationFrame);
+  }, count);
+}
+
+/**
+ * Count the re-reads the watcher asks for, by wrapping every controller's
+ * `rescan`. The page itself never calls it in these tests, so every call is the
+ * watcher's (or `reconfigure()`'s, where a test calls that).
+ */
+async function countRescans(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const global = window as Window & { __rescans?: string[][] };
+    global.__rescans = [];
+    for (const controller of window.justif!.controllers) {
+      const original = controller.rescan.bind(controller);
+      controller.rescan = (targets) => {
+        global.__rescans!.push(targets === undefined ? ["*"] : [...targets].map((p) => p.id));
+        return original(targets);
+      };
+    }
+  });
+}
+
+function rescans(page: Page): Promise<string[][]> {
+  return page.evaluate(() => (window as Window & { __rescans?: string[][] }).__rescans!);
+}
+
+const PROSE =
+  "The extraordinarily complicated development of unquestionably international " +
+  "typographical conventions demonstrates considerable responsibility throughout " +
+  "contemporary civilization.";
+
+const COLUMN_STYLE = `<style>
+  .col p { width: 230px; font: 17px/1.45 Georgia, serif; text-align: justify; margin: 0 0 1em }
+  .col.big p { font: 24px/1.5 monospace }
+</style>`;
+
+/** Font size and family of the first rendered segment, or null if none. */
+function segmentFont(page: Page, id: string) {
+  return page.evaluate((pid) => {
+    const seg = document.querySelector<HTMLElement>(`#${pid} .justif-seg`);
+    if (seg === null) return null;
+    const cs = getComputedStyle(seg);
+    return { size: cs.fontSize, family: cs.fontFamily };
+  }, id);
+}
+
+test("a class change reads back its new font synchronously", async ({ page }) => {
+  await open(
+    page,
+    `${COLUMN_STYLE}
+    <div class="col" id="col">
+      <p id="enhanced">${PROSE}</p>
+      <p id="declined">${PROSE} Press <kbd style="margin: 0 4px">Enter</kbd> now.</p>
+    </div>
+    <script type="module" src="/dist/auto.js"></script>`,
+  );
+  await bootLive(page);
+  const read = await page.evaluate(() => {
+    const before = window.justif!.controllers[0]!.managed.map((p) => p.id);
+    document.getElementById("col")!.classList.add("big");
+    // The same task: a host script toggling a theme and measuring at once.
+    const now = (id: string) => {
+      const cs = getComputedStyle(document.getElementById(id)!);
+      return { size: cs.fontSize, family: cs.fontFamily, lineHeight: cs.lineHeight };
+    };
+    return { managed: before, enhanced: now("enhanced"), declined: now("declined") };
+  });
+  // The premise: one paragraph enhanced, one left native.
+  expect(read.managed).toEqual(["enhanced"]);
+  const expected = { size: "24px", family: "monospace", lineHeight: "36px" };
+  expect(read.enhanced).toEqual(expected);
+  expect(read.declined).toEqual(expected);
+});
+
+test("no transition event reaches the page from the watcher", async ({ page }) => {
+  await open(
+    page,
+    `${COLUMN_STYLE}
+    <div class="col" id="col">
+      <p id="p1">${PROSE}</p>
+      <p id="p2">${PROSE}</p>
+    </div>
+    <script type="module" src="/dist/auto.js"></script>`,
+  );
+  await bootLive(page);
+  await page.evaluate(() => {
+    const global = window as Window & { __bubbled?: string[]; __captured?: string[] };
+    global.__bubbled = [];
+    global.__captured = [];
+    for (const type of ["transitionrun", "transitionstart", "transitionend", "transitioncancel"]) {
+      document.addEventListener(type, (event) => {
+        global.__bubbled!.push(`${type} ${(event as TransitionEvent).propertyName}`);
+      });
+      document.addEventListener(
+        type,
+        (event) => {
+          global.__captured!.push(`${type} ${(event as TransitionEvent).propertyName}`);
+        },
+        { capture: true },
+      );
+    }
+  });
+
+  // A standard-property change through a class, then a configuration change
+  // through the cascade, each given time to be answered.
+  await page.evaluate(() => document.getElementById("col")!.classList.add("big"));
+  await expect.poll(() => segmentFont(page, "p1")).toEqual({ size: "24px", family: "monospace" });
+  await page.evaluate(() =>
+    document.getElementById("p2")!.style.setProperty("--justif-tracking", "none"),
+  );
+  await expect.poll(() => page.evaluate(() => window.justif!.controllers.length)).toBe(2);
+  await frames(page, 4);
+
+  const seen = await page.evaluate(() => {
+    const global = window as Window & { __bubbled?: string[]; __captured?: string[] };
+    return { bubbled: global.__bubbled!, captured: global.__captured! };
+  });
+  // Nothing at all bubbles out: there are no standard-property transitions any
+  // more, and the `--justif-*` ones stop at the paragraph they ran on.
+  expect(seen.bubbled).toEqual([]);
+  // A capture listener above the paragraph runs before that, so it does see the
+  // configuration signal, and only that.
+  expect(seen.captured.length).toBeGreaterThan(0);
+  for (const entry of seen.captured) expect(entry).toMatch(/^transition\w+ --justif-tracking$/);
+});
+
+test("an author transition on a watched paragraph keeps its timing and its events", async ({
+  page,
+}) => {
+  await open(
+    page,
+    `${COLUMN_STYLE}
+    <style>#p { transition: color 300ms linear } #p.red { color: rgb(255, 0, 0) }</style>
+    <div class="col" id="col"><p id="p">${PROSE}</p></div>
+    <script type="module" src="/dist/auto.js"></script>`,
+  );
+  await bootLive(page);
+  const result = await page.evaluate(async () => {
+    const p = document.getElementById("p")!;
+    const events: string[] = [];
+    let elapsed = -1;
+    let resolveEnded!: () => void;
+    const ended = new Promise<void>((resolve) => {
+      resolveEnded = resolve;
+    });
+    for (const type of ["transitionrun", "transitionstart", "transitionend", "transitioncancel"]) {
+      document.addEventListener(type, (event) => {
+        const e = event as TransitionEvent;
+        events.push(`${type} ${e.propertyName}`);
+        if (type === "transitionend") {
+          elapsed = e.elapsedTime;
+          resolveEnded();
+        }
+      });
+    }
+    const cs = getComputedStyle(p);
+    const declared = { property: cs.transitionProperty, duration: cs.transitionDuration };
+    const start = performance.now();
+    p.classList.add("red");
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    const midway = cs.color;
+    await ended;
+    return { declared, events, elapsed, midway, took: performance.now() - start };
+  });
+  expect(result.declared).toEqual({ property: "color", duration: "0.3s" });
+  expect(result.events).toEqual([
+    "transitionrun color",
+    "transitionstart color",
+    "transitionend color",
+  ]);
+  expect(result.elapsed).toBeCloseTo(0.3, 5);
+  // Still interpolating part of the way through: the author's 300ms, not ours.
+  expect(result.midway).not.toBe("rgb(255, 0, 0)");
+  expect(result.midway).not.toBe("rgb(0, 0, 0)");
+  expect(result.took).toBeGreaterThan(250);
+});
+
+test("a paragraph with its own transition still follows a font change", async ({ page }) => {
+  await open(
+    page,
+    `${COLUMN_STYLE}
+    <style>#p { transition: color 300ms linear }</style>
+    <div class="col" id="col"><p id="p">${PROSE}</p></div>
+    <script type="module" src="/dist/auto.js"></script>`,
+  );
+  await bootLive(page);
+  expect(await segmentFont(page, "p")).toEqual({ size: "17px", family: "Georgia, serif" });
+  await page.evaluate(() => document.getElementById("col")!.classList.add("big"));
+  await expect.poll(() => segmentFont(page, "p")).toEqual({ size: "24px", family: "monospace" });
+});
+
+test("a class toggle that moves the font re-justifies, and the page goes quiet", async ({
+  page,
+}) => {
+  await open(
+    page,
+    `${COLUMN_STYLE}
+    <div class="col" id="col"><p id="p1">${PROSE}</p><p id="p2">${PROSE}</p></div>
+    <script type="module" src="/dist/auto.js"></script>`,
+  );
+  await bootLive(page);
+  await countRescans(page);
+  await page.evaluate(() => document.getElementById("col")!.classList.add("big"));
+  await expect.poll(() => segmentFont(page, "p1")).toEqual({ size: "24px", family: "monospace" });
+  expect(await segmentFont(page, "p2")).toEqual({ size: "24px", family: "monospace" });
+  await page.waitForTimeout(400);
+  // Answered by one pass over both paragraphs, and nothing after it.
+  expect(await rescans(page)).toEqual([["p1", "p2"]]);
+  // And back.
+  await page.evaluate(() => document.getElementById("col")!.classList.remove("big"));
+  await expect
+    .poll(() => segmentFont(page, "p1"))
+    .toEqual({ size: "17px", family: "Georgia, serif" });
+});
+
+test("a --justif-* change through the cascade regroups by itself", async ({ page }) => {
+  await open(
+    page,
+    `${COLUMN_STYLE}
+    <style>.loose { --justif-tracking: none }</style>
+    <div class="col" id="col"><p id="p1">${PROSE}</p><p id="p2">${PROSE}</p></div>
+    <script type="module" src="/dist/auto.js"></script>`,
+  );
+  await bootLive(page);
+  const groups = () =>
+    page.evaluate(() =>
+      window.justif!.controllers.map((c) => c.managed.map((p) => p.id).join(",")).sort(),
+    );
+  expect(await groups()).toEqual(["p1,p2"]);
+  await page.evaluate(() => document.getElementById("p2")!.classList.add("loose"));
+  await expect.poll(groups).toEqual(["p1", "p2"]);
+  await page.evaluate(() => document.getElementById("p2")!.classList.remove("loose"));
+  await expect.poll(groups).toEqual(["p1,p2"]);
+});
+
+test("a media query that moves the font follows a viewport change", async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await open(
+    page,
+    `${COLUMN_STYLE}
+    <style>@media (max-width: 800px) { .col p { font-size: 20px } }</style>
+    <div class="col" id="col"><p id="p">${PROSE}</p></div>
+    <script type="module" src="/dist/auto.js"></script>`,
+  );
+  await bootLive(page);
+  expect((await segmentFont(page, "p"))?.size).toBe("17px");
+  await page.setViewportSize({ width: 700, height: 700 });
+  await expect.poll(async () => (await segmentFont(page, "p"))?.size).toBe("20px");
+});
+
+test("a change transitioned on an ancestor is read once, at its settled value", async ({
+  page,
+}) => {
+  await open(
+    page,
+    `${COLUMN_STYLE}
+    <style>.col { transition: font-size 250ms linear; font-size: 16px }
+      .col p { font-size: 1em } .col.grown { font-size: 22px }</style>
+    <div class="col" id="col"><p id="p">${PROSE}</p></div>
+    <script type="module" src="/dist/auto.js"></script>`,
+  );
+  await bootLive(page);
+  await countRescans(page);
+  await page.evaluate(() => document.getElementById("col")!.classList.add("grown"));
+  await expect.poll(async () => (await segmentFont(page, "p"))?.size).toBe("22px");
+  await page.waitForTimeout(300);
+  // One re-read, after the transition ended: none of its intermediate sizes.
+  expect(await rescans(page)).toEqual([["p"]]);
+});

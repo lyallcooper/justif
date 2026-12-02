@@ -88,11 +88,14 @@ declare global {
        * resolves this over whatever it had started. */
       booted: Promise<void>;
       /**
-       * Re-read the `--justif-*` configuration and bring controllers into line
-       * with it. Configuration changes normally apply on their own; this is the
-       * explicit path for the cases the watcher cannot see — an engine without
-       * `@property`, or a paragraph carrying the author's own `transition`
-       * declaration, which is never replaced.
+       * Re-read the `--justif-*` configuration and the standard CSS each
+       * paragraph's layout depends on, and bring controllers into line with
+       * both. Changes normally apply on their own; this is the explicit path
+       * for the ones the watcher cannot see: any change on an engine without
+       * `@property` or `transition-behavior: allow-discrete`, a `--justif-*`
+       * change on a paragraph carrying the author's own `transition`
+       * declaration (which is never replaced), and a standard-property change
+       * that reaches the page by none of the routes auto-watch.ts listens on.
        *
        * Resolves once the affected controllers have settled, a group still
        * waiting for its pattern module included. `booted` keeps its

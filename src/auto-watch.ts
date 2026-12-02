@@ -3,12 +3,8 @@
  *
  * The drop-in is configured through `--justif-*` custom properties, and each
  * paragraph's scan reads a set of standard properties besides. Both can change
- * after boot for reasons no observer reports: a media query, a container
- * query, a class swap, a theme toggle, an inline edit. The signal used here is
- * a transition — registering the custom properties makes them transitionable
- * at all, and a sub-millisecond transition on justif's own declaration then
- * fires an event whenever one of those computed values moves, whatever moved
- * it.
+ * after boot: a media query, a container query, a class swap, a theme toggle,
+ * an inline edit.
  *
  * Two answers come out of that, and they are deliberately different work. A
  * `--justif-*` change is a RECONFIGURATION: paragraphs may regroup, and the
@@ -16,11 +12,29 @@
  * RESCAN of the paragraphs it landed on: their author styling now reads
  * differently from what their enhancement was built against.
  *
- * Everything here is best-effort by design. Signals may over-fire — the
- * response is a read and a comparison, so a spurious wake-up costs a style
- * read in a frame that was already recalculating, not a re-layout. Under-firing
- * is the only real failure, which is why the matching below is deliberately
- * loose and the arming deliberately conservative.
+ * They are also noticed differently, because only one of them is justif's to
+ * touch. The `--justif-*` properties are registered here and animated by a 1ms
+ * transition on the paragraph, which fires an event whenever one of their
+ * computed values moves, whatever moved it; those events are stopped at the
+ * paragraph they ran on. Standard properties are never animated: a transition on
+ * them, however short, makes a host script's `getComputedStyle()` read the old
+ * value in the task that changed it, sends transition events to the page's own
+ * listeners, and competes with the author's own `transition` for the one
+ * declaration a paragraph can have. Instead, the events that can restyle a
+ * paragraph (an attribute change on it or above it, a stylesheet added, edited
+ * or loaded, a viewport resize, a change to its box, the end of an author
+ * transition) wake a comparison of the computed values the scan reads, and only
+ * paragraphs whose values moved are rescanned. Everything there is a read.
+ *
+ * That leaves standard-property changes nothing here hears about: ones that
+ * leave every observed signal quiet, such as a CSSOM rule edit, an
+ * `adoptedStyleSheets` swap, or a pseudo-class or media feature that restyles a
+ * paragraph without resizing it. `window.justif.reconfigure()` re-reads those.
+ *
+ * Everything here is best-effort by design. Signals may over-fire: the
+ * response is a read and a comparison, so a spurious wake-up costs a style read
+ * in a frame that was already recalculating, not a re-layout. Under-firing is
+ * the only real failure.
  */
 
 import { CSS_PROPERTIES, KNOWN_PROPERTIES, PROPERTY_SYNTAX } from "./auto-options.js";
@@ -38,10 +52,10 @@ export interface WatchHost {
 
 export interface Watcher {
   /**
-   * Make one paragraph watchable: preflight its transition longhands, mark it
-   * only if nothing would be replaced, and ensure the document carries the rule
-   * and the listeners. Re-run on every scan, which is what notices an author
-   * transition introduced after boot.
+   * Make one paragraph watchable: take its styling as the baseline later
+   * changes are compared against, and, where its transition longhands leave
+   * room, mark it for the `--justif-*` signal. Re-run on every scan, which is
+   * what notices an author transition introduced after boot.
    */
   arm(el: HTMLElement, style: CSSStyleDeclaration): void;
   /** Stop watching one paragraph, for one the loader no longer manages. */
@@ -49,84 +63,77 @@ export interface Watcher {
   /** Drop a reconciliation queued but not yet run, for a caller about to do
    * that work itself. */
   cancelPendingReconcile(): void;
-  /** Remove everything this installed — listeners, stylesheets, property
-   * registrations, marks — and drop any pass still queued. */
+  /** Remove everything this installed (listeners, observers, stylesheets,
+   * property registrations, marks) and drop any pass still queued. */
   destroy(): void;
 }
 
 /**
- * The standard properties a paragraph's SCAN depends on, watched the same way the
- * `--justif-*` configuration is: each one transitions under
- * `transition-behavior: allow-discrete` in all three engines (verified — several
- * are non-animatable in the older sense and carry only because interpolation is
- * discrete), so a change to any of them reaches `controller.rescan()`.
- *
- * Named individually rather than through `all`: `all` would transition every
- * property a managed paragraph animates — a hover colour, a theme fade — turning
- * cosmetic changes into scan work.
- *
- * `direction` is absent because it transitions in no engine, and `display`
- * deliberately so: transitioning it would delay an author's own show/hide by the
- * watcher's duration. Alignment (`text-align`, `text-align-last`) is absent for a
- * different reason — the enhancement overwrites it, so its computed value is
- * justif's own answer and a change to the author's underneath it is invisible.
+ * The computed properties a paragraph's scan depends on: what `styleKeyNow`
+ * (src/dom/reread.ts) reads, by way of `paragraphStyleKey` and `fontSpecOf`.
+ * A change to any of them is what makes `controller.rescan()` worth calling.
+ * Listing one the key does not read costs a rescan that compares equal; missing
+ * one the key does read is a change nobody hears about.
  */
 const SCAN_PROPERTIES = [
-  "hyphens",
   "font-family",
   "font-size",
   "font-weight",
   "font-style",
   "font-stretch",
-  "font-variant",
+  "font-size-adjust",
+  "font-variant-alternates",
+  "font-variant-caps",
+  "font-variant-east-asian",
+  "font-variant-emoji",
+  "font-variant-ligatures",
+  "font-variant-numeric",
+  "font-variant-position",
   "font-feature-settings",
   "font-variation-settings",
+  "font-kerning",
+  "text-rendering",
   "letter-spacing",
   "word-spacing",
-  "white-space",
-  "line-height",
-  "text-indent",
   "text-transform",
+  "hyphens",
+  "direction",
+  "display",
+  "white-space",
+  "writing-mode",
+  "line-height",
+  "min-width",
+  "contain",
+  "text-indent",
 ] as const;
 
-/** Spellings engines report that no prefix of the list above covers. */
-const SCAN_PROPERTY_ALIASES = new Set(["text-wrap-mode", "-webkit-hyphens"]);
+/** Spellings engines report for a transitioning property that no prefix of the
+ * list above covers. */
+const SCAN_PROPERTY_ALIASES = new Set(["text-wrap-mode", "-webkit-hyphens", "font-width"]);
 
 /**
- * Does a transition event name a property the scan reads?
+ * Does a transition name a property the scan reads?
  *
- * Prefix-matched, because an event names the longhand the engine actually
+ * Prefix-matched, because a transition names the longhand the engine actually
  * animated: `white-space` arrives as `white-space-collapse`, `font-variant` as
- * `font-variant-caps`. Over-matching costs at most a rescan that compares equal
- * and does nothing.
+ * `font-variant-caps`. Over-matching costs at most a comparison that finds
+ * nothing.
  */
 function isScanProperty(property: string): boolean {
   if (SCAN_PROPERTY_ALIASES.has(property)) return true;
   return SCAN_PROPERTIES.some((watched) => property.startsWith(watched));
 }
 
-/**
- * Properties the rescan itself writes, and until when to disregard an event
- * naming one.
- *
- * To compare a paragraph's `hyphens` (or a one-line hang's `text-indent`)
- * against the author's, `rescan()` has to take justif's own declaration off for
- * the read — and those are properties this watcher transitions, so the check
- * echoes back as events that would schedule the next check, for as long as the
- * page is open. Measured before this guard: 600 transition events and 240
- * rescans over two idle seconds, with no DOM change to show for any of it.
- *
- * A window rather than a flag: the echo arrives a frame or two after the write,
- * asynchronously. Two frames is enough for it and short enough that a genuine
- * author change is only ever missed if it lands on the same property, on the
- * same paragraph, inside the same 34ms — and the next event, or
- * `reconfigure()`, catches up even then.
- */
-const ECHO_PROPERTIES = new Set(["hyphens", "-webkit-hyphens", "text-indent"]);
-const ECHO_WINDOW_MS = 34;
+/** The transition events the `--justif-*` signal raises on a paragraph. */
+const TRANSITION_EVENTS = [
+  "transitionrun",
+  "transitionstart",
+  "transitionend",
+  "transitioncancel",
+] as const;
 
-/** Marks the paragraphs the watcher rule may transition. Separate from
- * ownership: it is present only where no author transition would be replaced. */
+/** Marks the paragraphs the `--justif-*` rule may transition. Separate from
+ * watching: it is present only where no author transition would be replaced. */
 const WATCH_ATTRIBUTE = "data-justif-watch";
 
 /**
@@ -185,10 +192,11 @@ function registerProperties(): () => void {
 }
 
 /**
- * The watcher rule: a sub-millisecond transition on our own properties, so a
- * computed value change fires `transitionstart` whatever caused it — media
- * query, container query, class swap, theme toggle, inline edit, or
- * setProperty.
+ * The `--justif-*` rule: a sub-millisecond transition on our own properties, so
+ * a computed value change fires `transitionstart` whatever caused it: media
+ * query, container query, class swap, theme toggle, inline edit, or setProperty.
+ * Custom properties only, so no value a page script can read about its own
+ * styling is ever mid-transition.
  *
  * Zero specificity via `:where()`, and gated on an attribute only added where
  * nothing would be replaced. Transition lists cannot merge through the cascade,
@@ -197,15 +205,13 @@ function registerProperties(): () => void {
  * and have its animation silently deleted.
  */
 const watcherRule =
-  `:where([${WATCH_ATTRIBUTE}]){transition-property:${[
-    ...CSS_PROPERTIES,
-    ...SCAN_PROPERTIES,
-  ].join(",")};transition-duration:1ms;transition-behavior:allow-discrete}`;
+  `:where([${WATCH_ATTRIBUTE}]){transition-property:${CSS_PROPERTIES.join(",")};` +
+  "transition-duration:1ms;transition-behavior:allow-discrete}";
 
 /**
- * May the watcher be armed here?
+ * May the `--justif-*` rule apply here?
  *
- * Yes when the computed `transition-property` already covers our properties —
+ * Yes when the computed `transition-property` already covers our properties,
  * either because our own rule is in effect (every rescan sees that, since the
  * declaration we installed is the one that computed) or because the author's
  * declaration includes them, in which case their transition carries the signal
@@ -213,17 +219,64 @@ const watcherRule =
  *
  * Otherwise only the untouched initial value counts as clear. Conservative on
  * purpose: transition lists cannot merge, so an unusual-but-deliberate author
- * declaration must cost liveness on that paragraph rather than cost the author
- * their animation. `data-justif-debug` reports whatever this blocks.
+ * declaration must cost configuration liveness on that paragraph rather than
+ * cost the author their animation. `data-justif-debug` reports whatever this
+ * blocks.
  */
 function watcherViable(style: CSSStyleDeclaration): boolean {
   if (style.transitionProperty.includes("--justif-")) return true;
   return style.transitionProperty === "all" && parseFloat(style.transitionDuration) === 0;
 }
 
+/** Is `el`, or any element above it, in `set`? */
+function reaches(el: Element, set: ReadonlySet<Element>): boolean {
+  for (let node: Element | null = el; node !== null; node = node.parentElement) {
+    if (set.has(node)) return true;
+  }
+  return false;
+}
+
+/** Inside an enhancement's rendered DOM (or, with `self`, the enhanced
+ * paragraph itself): the engine's own writes, many per layout, none of which
+ * can restyle the paragraph they sit in. */
+function inRendering(node: Node, self = false): boolean {
+  const from = self && node instanceof Element ? node : node.parentElement;
+  return from?.closest("[data-justif]") != null;
+}
+
+/** A node that is, or carries, a stylesheet. */
+function isSheet(node: Node): boolean {
+  return node.nodeName === "STYLE" || node.nodeName === "LINK";
+}
+
+function holdsSheet(node: Node): boolean {
+  return isSheet(node) || (node instanceof Element && node.querySelector("style,link") !== null);
+}
+
+/**
+ * Elements with an author transition running on a scan property. A paragraph
+ * at or below one is mid-interpolation: reading it now would lay it out for a
+ * value it only passes through, and the transition's end brings it back anyway.
+ *
+ * `getAnimations()` also brings style up to date first, so a transition the
+ * change that woke this pass has only just started is already in the list.
+ * (Every engine with live updates at all has it.)
+ */
+function transitioning(): Set<Element> {
+  const found = new Set<Element>();
+  for (const animation of document.getAnimations()) {
+    const property = (animation as Animation & { transitionProperty?: string })
+      .transitionProperty;
+    const effect = animation.effect as KeyframeEffect | null;
+    if (property === undefined || effect?.target == null || effect.pseudoElement != null) continue;
+    if (animation.playState === "running" && isScanProperty(property)) found.add(effect.target);
+  }
+  return found;
+}
+
 /**
  * Start watching for this page, or return null where the engine cannot support
- * it — in which case the configuration is read once and `reconfigure()` is the
+ * it, in which case the configuration is read once and `reconfigure()` is the
  * only way to change it.
  *
  * Constructing this registers the properties, so it must happen before the
@@ -235,7 +288,7 @@ export function createWatcher(host: WatchHost): Watcher | null {
   /** Everything `destroy()` has to undo, in installation order. */
   const uninstall: Array<() => void> = [registerProperties()];
 
-  /** Whether the document carries the watcher rule and its listeners yet. */
+  /** Whether the document carries the rule, the observers and the listeners. */
   let installed = false;
   let frame = 0;
 
@@ -244,7 +297,7 @@ export function createWatcher(host: WatchHost): Watcher | null {
    * watcher's own transition has finished.
    *
    * TWO frames, not one: `transitionstart` fires before the value has moved, and
-   * a keyword-valued property interpolates discretely — it flips at the halfway
+   * a keyword-valued property interpolates discretely: it flips at the halfway
    * point of the duration. Reading in the first frame can therefore still see
    * the OLD value, which was reproducible in WebKit: the configuration change
    * was detected, then applied from a stale read. One frame is longer than the
@@ -261,86 +314,195 @@ export function createWatcher(host: WatchHost): Watcher | null {
   };
 
   /**
-   * Paragraphs whose author CSS has just changed, and the pass that re-reads them.
-   *
-   * Coalesced over the same two frames as `scheduleReconcile`, for the same
-   * reason: `transitionstart` fires before a discretely-interpolated value has
-   * actually moved. The work is then handed to `rescan()`, which compares each
-   * paragraph's author styling against what its enhancement was built from — so a
-   * burst of events that changes nothing the scan reads (a `font-variant` that
-   * was already `normal`, an inherited value re-declared) costs one computed-style
-   * read per paragraph and no layout at all.
+   * The `--justif-*` signal, heard on the paragraph it ran on and stopped
+   * there: these transitions exist only for justif, so listeners above the
+   * paragraph never see them bubble. (A capture listener above it runs first
+   * and does, as does any listener on the paragraph itself.)
    */
-  const dirty = new Set<HTMLElement>();
-  let rescanFrame = 0;
-  let echoUntil = 0;
-  const scheduleRescan = (el: HTMLElement): void => {
-    dirty.add(el);
-    if (rescanFrame !== 0) return;
-    rescanFrame = requestAnimationFrame(() => {
-      rescanFrame = requestAnimationFrame(() => {
-        rescanFrame = 0;
-        const targets = [...dirty];
-        dirty.clear();
-        echoUntil = performance.now() + ECHO_WINDOW_MS;
-        host.rescan(targets);
-      });
+  const onSignal = (event: Event): void => {
+    if (!KNOWN_PROPERTIES.has((event as TransitionEvent).propertyName)) return;
+    event.stopPropagation();
+    if (event.type === "transitionstart") scheduleReconcile();
+  };
+
+  /** Every paragraph armed, marked for the `--justif-*` rule or not. */
+  const watched = new Set<HTMLElement>();
+  /** The last value of each scan property, per paragraph, aligned with
+   * SCAN_PROPERTIES. */
+  const baselines = new WeakMap<HTMLElement, Array<string | undefined>>();
+
+  /** Read `p`'s scan properties into its baseline, and report whether any of
+   * them moved since the last read. */
+  const moved = (p: HTMLElement, style: CSSStyleDeclaration = getComputedStyle(p)): boolean => {
+    const baseline = baselines.get(p) ?? [];
+    let changed = false;
+    for (let index = 0; index < SCAN_PROPERTIES.length; index++) {
+      const value = style.getPropertyValue(SCAN_PROPERTIES[index]!);
+      if (baseline[index] !== undefined && baseline[index] !== value) changed = true;
+      baseline[index] = value;
+    }
+    baselines.set(p, baseline);
+    return changed;
+  };
+
+  /**
+   * Where something that can restyle a paragraph happened since the last pass:
+   * an element whose subtree (and so every paragraph at or below it) is worth
+   * comparing, or every paragraph at once.
+   */
+  const touched = new Set<Element>();
+  let touchedAll = false;
+  let checkFrame = 0;
+
+  /**
+   * Compare the paragraphs that might have changed, and rescan the ones that
+   * did. One frame later rather than at once, so a burst of mutations costs one
+   * pass, read where the frame was about to recalculate style anyway.
+   */
+  const check = (): void => {
+    checkFrame = 0;
+    const candidates = [...watched].filter((p) => touchedAll || reaches(p, touched));
+    touched.clear();
+    touchedAll = false;
+    if (candidates.length === 0) return;
+    const settling = transitioning();
+    const changed = candidates.filter(
+      // A settling paragraph keeps its baseline, so the transition's end
+      // compares against what was there before it began.
+      (p) => p.isConnected && !(settling.size > 0 && reaches(p, settling)) && moved(p),
+    );
+    if (changed.length > 0) host.rescan(changed);
+  };
+  const touch = (el: Element | null): void => {
+    if (el === null) touchedAll = true;
+    else touched.add(el);
+    if (checkFrame === 0) checkFrame = requestAnimationFrame(check);
+  };
+
+  /**
+   * Mutations that can restyle a paragraph. An attribute change counts at the
+   * element's PARENT, so the siblings a `+` or `~` selector reaches from it are
+   * compared too; a stylesheet arriving, leaving or changing counts everywhere.
+   * Child-list changes count only for stylesheets: the engine inserts and
+   * removes measurement probes and rendered lines all the time, and those
+   * restyle nothing.
+   */
+  const onMutations = (records: MutationRecord[]): void => {
+    for (const record of records) {
+      const target = record.target;
+      if (record.type === "attributes") {
+        // The engine's and the watcher's own markers.
+        if (record.attributeName!.startsWith("data-justif") || inRendering(target)) continue;
+        if (isSheet(target)) touch(null);
+        else touch((target as Element).parentElement ?? (target as Element));
+      } else if (isSheet(target) || (target.parentNode !== null && isSheet(target.parentNode))) {
+        // A `<style>` whose text was edited or replaced.
+        touch(null);
+      } else if (
+        record.type === "childList" &&
+        !inRendering(target, true) &&
+        [...record.addedNodes, ...record.removedNodes].some(holdsSheet)
+      ) {
+        touch(null);
+      }
+    }
+  };
+
+  /** The first notification for each paragraph only reports its initial size. */
+  const sized = new WeakSet<Element>();
+  const onResize = (entries: ResizeObserverEntry[]): void => {
+    for (const { target } of entries) {
+      if (sized.has(target)) touch(target);
+      else sized.add(target);
+    }
+  };
+  let boxes: ResizeObserver | null = null;
+
+  const install = (): void => {
+    installed = true;
+    uninstall.push(adopt(watcherRule));
+    const mutations = new MutationObserver(onMutations);
+    mutations.observe(document, {
+      subtree: true,
+      attributes: true,
+      childList: true,
+      characterData: true,
+    });
+    boxes = new ResizeObserver(onResize);
+    const observers = boxes;
+    // An author transition on a scan property, ending at or above a paragraph:
+    // the settled value the pass that saw it running deferred to. Captured, so
+    // a page listener stopping it on the way up cannot hide it.
+    const onTransitionEnd = (event: Event): void => {
+      const { target, propertyName } = event as TransitionEvent;
+      if (target instanceof Element && isScanProperty(propertyName)) touch(target);
+    };
+    // A stylesheet finishing its load (or an `@import` inside one).
+    const onLoad = (event: Event): void => {
+      if (event.target instanceof Node && isSheet(event.target)) touch(null);
+    };
+    // Viewport media queries, which can change a property without resizing
+    // anything the ResizeObserver watches.
+    const onViewport = (): void => touch(null);
+    const listeners: Array<[EventTarget, string, (event: Event) => void]> = [
+      [document, "transitionend", onTransitionEnd],
+      [document, "transitioncancel", onTransitionEnd],
+      [document, "load", onLoad],
+      [window, "resize", onViewport],
+    ];
+    for (const [target, type, listener] of listeners) {
+      target.addEventListener(type, listener, true);
+    }
+    uninstall.push(() => {
+      mutations.disconnect();
+      observers.disconnect();
+      for (const [target, type, listener] of listeners) {
+        target.removeEventListener(type, listener, true);
+      }
     });
   };
 
+  const unmark = (el: HTMLElement): void => {
+    el.removeAttribute(WATCH_ATTRIBUTE);
+    for (const type of TRANSITION_EVENTS) el.removeEventListener(type, onSignal);
+  };
+
   const arm = (el: HTMLElement, style: CSSStyleDeclaration): void => {
-    if (!watcherViable(style)) {
-      el.removeAttribute(WATCH_ATTRIBUTE);
-      if (host.debug) {
-        console.info(
-          "justif: live updates off for",
-          el,
-          `— an author transition occupies it (${style.transitionProperty} /` +
-            ` ${style.transitionDuration}). Add justif's own properties to that` +
-            ` declaration (${[...CSS_PROPERTIES, ...SCAN_PROPERTIES].join(", ")}),` +
-            " or call window.justif.reconfigure() after a change.",
-        );
-      }
+    // Installed with the first paragraph armed, so a page with nothing to watch
+    // gets neither the rule nor the observers.
+    if (!installed) install();
+    if (!watched.has(el)) {
+      watched.add(el);
+      boxes!.observe(el);
+    }
+    // Every arm comes just before the paragraph is read afresh (the boot's
+    // justify(), or the full rescan that ends reconcile()), so what it reads
+    // now is what its enhancement is built from.
+    moved(el, style);
+    if (watcherViable(style)) {
+      el.setAttribute(WATCH_ATTRIBUTE, "");
+      for (const type of TRANSITION_EVENTS) el.addEventListener(type, onSignal);
       return;
     }
-    el.setAttribute(WATCH_ATTRIBUTE, "");
-    // Installed with the first paragraph armed, so a page with nothing to watch
-    // gets neither the rule nor the listeners.
-    if (installed) return;
-    installed = true;
-    uninstall.push(adopt(watcherRule));
-    const onStart = (event: Event): void => {
-      if (KNOWN_PROPERTIES.has((event as TransitionEvent).propertyName)) scheduleReconcile();
-    };
-    // Scan inputs are taken at the END of their transition, not the start.
-    // Transition events bubble, so this listener sees the page's own animations
-    // too, and those have real durations: sampling two frames in (which is right
-    // for our own 1ms rule) would re-lay out a paragraph from a value still
-    // interpolating, with no later event to correct it. `transitioncancel` counts
-    // as an ending — an interrupted transition still leaves a new value.
-    const onEnd = (event: Event): void => {
-      const property = (event as TransitionEvent).propertyName;
-      if (!isScanProperty(property)) return;
-      // Our own check echoing back, not a change to answer.
-      if (ECHO_PROPERTIES.has(property) && event.timeStamp < echoUntil) return;
-      // Only from a watched paragraph itself. Every property in the set
-      // inherits, so a change made above one arrives as its own event on it;
-      // an event from anything else is some other element's animation.
-      const target = event.target;
-      if (!(target instanceof HTMLElement) || !target.hasAttribute(WATCH_ATTRIBUTE)) {
-        return;
-      }
-      scheduleRescan(target);
-    };
-    const listeners: Array<[string, (event: Event) => void]> = [
-      ["transitionstart", onStart],
-      ["transitionend", onEnd],
-      ["transitioncancel", onEnd],
-    ];
-    for (const [type, listener] of listeners) document.addEventListener(type, listener);
-    uninstall.push(() => {
-      for (const [type, listener] of listeners) document.removeEventListener(type, listener);
-    });
+    unmark(el);
+    if (host.debug) {
+      console.info(
+        "justif: live --justif-* updates off for",
+        el,
+        `: an author transition occupies it (${style.transitionProperty} /` +
+          ` ${style.transitionDuration}). Add justif's own properties to that` +
+          ` declaration (${CSS_PROPERTIES.join(", ")}),` +
+          " or call window.justif.reconfigure() after a change.",
+      );
+    }
+  };
+
+  const disarm = (el: HTMLElement): void => {
+    unmark(el);
+    if (!watched.delete(el)) return;
+    boxes?.unobserve(el);
+    sized.delete(el);
+    baselines.delete(el);
   };
 
   const cancelPendingReconcile = (): void => {
@@ -351,17 +513,16 @@ export function createWatcher(host: WatchHost): Watcher | null {
 
   return {
     arm,
-    disarm: (el) => el.removeAttribute(WATCH_ATTRIBUTE),
+    disarm,
     cancelPendingReconcile,
     destroy: () => {
       cancelPendingReconcile();
-      cancelAnimationFrame(rescanFrame);
-      rescanFrame = 0;
-      dirty.clear();
+      cancelAnimationFrame(checkFrame);
+      checkFrame = 0;
+      for (const el of [...watched]) disarm(el);
       for (const undo of uninstall.splice(0)) undo();
-      for (const el of document.querySelectorAll(`[${WATCH_ATTRIBUTE}]`)) {
-        el.removeAttribute(WATCH_ATTRIBUTE);
-      }
+      for (const el of document.querySelectorAll<HTMLElement>(`[${WATCH_ATTRIBUTE}]`)) unmark(el);
+      touched.clear();
     },
   };
 }
