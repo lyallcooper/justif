@@ -290,6 +290,13 @@ const domWidthCache = new Map<string, Map<string, number>>();
  */
 const MAX_CACHED_WIDTHS = 150_000;
 let cachedWidths = 0;
+/**
+ * Set while a DOM-probe flush is writing its results. Trimming deletes emptied
+ * per-font maps, and the flush creates its maps up front and fills them one
+ * probe at a time, so a trim in the middle would pull a map out from under the
+ * writes still due to it. The flush trims once it is done instead.
+ */
+let trimDeferred = false;
 
 /** Drop the oldest half of every per-font map (Map preserves insertion
  * order, so this is an approximate FIFO — cheap, and it keeps the entries
@@ -316,7 +323,7 @@ function trimWidthCaches(): void {
 }
 
 function noteCachedWidth(): void {
-  if (++cachedWidths > MAX_CACHED_WIDTHS) trimWidthCaches();
+  if (++cachedWidths > MAX_CACHED_WIDTHS && !trimDeferred) trimWidthCaches();
 }
 const pendingDomWidths = new Map<string, { spec: FontSpec; texts: Set<string> }>();
 let collectingDomWidths = false;
@@ -387,43 +394,49 @@ function flushDomWidths(): void {
   host.style.cssText =
     "position:absolute;left:-100000px;top:0;visibility:hidden;pointer-events:none;" +
     "white-space:pre;width:max-content;contain:layout style paint;";
-  const probes: Array<{ span: HTMLSpanElement; text: string; spec: FontSpec }> = [];
+  const probes: Array<{ span: HTMLSpanElement; text: string; perFont: Map<string, number> }> = [];
 
-  for (const { spec, texts } of pendingDomWidths.values()) {
-    let perFont = domWidthCache.get(spec.key);
-    if (perFont === undefined) {
-      perFont = new Map();
-      domWidthCache.set(spec.key, perFont);
-    }
-    for (const text of texts) {
-      if (perFont.has(text)) continue;
-      if (text.length === 0) {
-        perFont.set(text, 0);
-        noteCachedWidth();
-        continue;
-      }
-      const span = document.createElement("span");
-      applyFontSpec(span, spec);
-      span.style.display = "block";
-      span.style.width = "max-content";
-      span.style.whiteSpace = "pre";
-      span.textContent = text;
-      host.append(span);
-      probes.push({ span, text, spec });
-    }
-  }
-  pendingDomWidths.clear();
-  document.body.append(host);
+  trimDeferred = true;
   try {
-    // Appending every probe before the first read lets the engine shape and
-    // lay them out as one batch rather than forcing a layout per word.
-    for (const { span, text, spec } of probes) {
-      domWidthCache.get(spec.key)!.set(text, span.getBoundingClientRect().width);
-      noteCachedWidth();
+    for (const { spec, texts } of pendingDomWidths.values()) {
+      let perFont = domWidthCache.get(spec.key);
+      if (perFont === undefined) {
+        perFont = new Map();
+        domWidthCache.set(spec.key, perFont);
+      }
+      for (const text of texts) {
+        if (perFont.has(text)) continue;
+        if (text.length === 0) {
+          perFont.set(text, 0);
+          noteCachedWidth();
+          continue;
+        }
+        const span = document.createElement("span");
+        applyFontSpec(span, spec);
+        span.style.display = "block";
+        span.style.width = "max-content";
+        span.style.whiteSpace = "pre";
+        span.textContent = text;
+        host.append(span);
+        probes.push({ span, text, perFont });
+      }
+    }
+    pendingDomWidths.clear();
+    document.body.append(host);
+    try {
+      // Appending every probe before the first read lets the engine shape and
+      // lay them out as one batch rather than forcing a layout per word.
+      for (const { span, text, perFont } of probes) {
+        perFont.set(text, span.getBoundingClientRect().width);
+        noteCachedWidth();
+      }
+    } finally {
+      host.remove();
     }
   } finally {
-    host.remove();
+    trimDeferred = false;
   }
+  if (cachedWidths > MAX_CACHED_WIDTHS) trimWidthCaches();
 }
 
 /**
