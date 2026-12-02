@@ -3,6 +3,7 @@ import { breakParagraph } from "../src/core/breaker.js";
 import { buildItems } from "../src/core/items.js";
 import { layoutLines } from "../src/core/layout.js";
 import { defaultBreakOptions, defaultBuildOptions, ItemType, type Line } from "../src/core/types.js";
+import { frogKing } from "./fixtures/frogKing.js";
 import { mockMeasure, mockRun } from "./helpers/mock.js";
 
 const TEXT =
@@ -169,5 +170,56 @@ describe("measured expansion ratios and atomic objects", () => {
     }
     expect(stretched).toBeGreaterThan(0);
     expect(shrunk).toBeGreaterThan(0);
+  });
+});
+
+describe("lastLineMinWidth floor with continuous expansion", () => {
+  /** Rendered width of a line under linear expansion interpolation. */
+  function renderedWidth(
+    para: ReturnType<typeof buildItems>,
+    line: Line,
+    max: number,
+    shrink: number,
+  ): number {
+    const pct = line.fontStretch - 100;
+    let width = -line.leftHang - line.rightHang;
+    for (let i = line.start; i < line.end; i++) {
+      const it = para.items[i]!;
+      if (it.type === ItemType.Box) {
+        width += it.width;
+        width += pct >= 0 ? it.expStretch * (pct / (100 * max)) : -it.expShrink * (-pct / (100 * shrink));
+        width += line.trackRatio * (line.trackRatio >= 0 ? it.trackStretch : it.trackShrink);
+      } else if (it.type === ItemType.Glue && it.stretchFil === 0) {
+        width += it.width + line.glueRatio * (line.glueRatio >= 0 ? it.stretch : it.shrink);
+      }
+    }
+    return width;
+  }
+
+  it("recruits expansion for the ending floor when step is 0", () => {
+    const quantized = { max: 0.02, shrink: 0.02, step: 0.005 };
+    const continuous = { ...quantized, step: 0 };
+    const breakOpts = { ...defaultBreakOptions, lastLineMinWidth: 1 };
+    let floored = 0;
+    for (let w = 150; w <= 600; w += 1) {
+      const endings = [quantized, continuous].map((expansion) => {
+        const opts = { ...defaultBuildOptions, expansion, lastLineMinWidth: 1 };
+        const para = buildItems([{ text: frogKing, run: 0 }], [mockRun()], opts, mockMeasure);
+        const result = breakParagraph(para, w, breakOpts);
+        const lines = layoutLines(para, result, w, opts);
+        const last = lines[lines.length - 1]!;
+        return { last, rendered: renderedWidth(para, last, expansion.max, expansion.shrink) };
+      });
+      const [q, c] = endings as [(typeof endings)[0], (typeof endings)[0]];
+      // Continuous expansion is never worse than quantized at reaching the
+      // threshold, and never overshoots it.
+      expect(c.rendered).toBeLessThanOrEqual(w + 1e-6);
+      if (Math.abs(q.rendered - w) < 1e-6) {
+        floored++;
+        expect(c.rendered).toBeCloseTo(w, 6);
+        if (q.last.fontStretch > 100) expect(c.last.fontStretch).toBeGreaterThan(100);
+      }
+    }
+    expect(floored).toBeGreaterThan(0);
   });
 });

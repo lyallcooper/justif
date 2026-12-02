@@ -210,13 +210,30 @@ export function layoutLines(
             let gain = 0;
             if (exp !== false && Ye > 0) {
               const stepPct = exp.step * 100;
-              let pct =
-                Math.floor((Math.min(rFloor, flexCap) * exp.max * 100) / stepPct) * stepPct;
-              while (pct > 0) {
+              const targetPct = Math.min(rFloor, flexCap) * exp.max * 100;
+              let pct = 0;
+              if (stepPct > 0) {
+                pct = Math.floor(targetPct / stepPct) * stepPct;
+                while (pct > 0) {
+                  gain = expansionGainAt(para, start, end, 100 + pct, 100 * exp.max);
+                  if (gain <= need) break;
+                  pct -= stepPct;
+                  gain = 0;
+                }
+              } else if (targetPct > 0) {
+                // Step 0 is continuous: no grid to step down along. A
+                // measured gain above the linear budget scales the percent
+                // back once; one still past the threshold recruits none.
+                pct = targetPct;
                 gain = expansionGainAt(para, start, end, 100 + pct, 100 * exp.max);
-                if (gain <= need) break;
-                pct -= stepPct;
-                gain = 0;
+                if (gain > need) {
+                  pct *= need / gain;
+                  gain = expansionGainAt(para, start, end, 100 + pct, 100 * exp.max);
+                  if (gain > need) {
+                    pct = 0;
+                    gain = 0;
+                  }
+                }
               }
               if (pct > 0) fontStretch = 100 + pct;
             }
