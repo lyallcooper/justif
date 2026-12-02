@@ -269,6 +269,32 @@ test("an atomic box keeps the line-breaking properties it inherited from the par
   }
 });
 
+test("word-break: keep-all keeps CJK paragraphs native, and only those", async ({ page }) => {
+  // keep-all removes the breaks between CJK letters that the line model
+  // offers after every cluster; it changes nothing in Latin text.
+  const korean =
+    "대한민국은 민주공화국이다. 대한민국의 주권은 국민에게 있고, 모든 권력은 국민으로부터 나온다. " +
+    "대한민국의 국민이 되는 요건은 법률로 정한다. 국가는 법률이 정하는 바에 의하여 재외국민을 보호할 의무를 진다.";
+  const style = `${CASE_STYLE};width:300px;font-family:'Apple SD Gothic Neo','Noto Sans CJK KR',sans-serif`;
+  const result = await verdicts(
+    page,
+    `<p data-case="korean" lang="ko" style="${style}">${korean}</p>` +
+      `<p data-case="korean-keep-all" lang="ko" style="${style};word-break:keep-all">${korean}</p>` +
+      `<p data-case="korean-run" lang="ko" style="${style}">대한민국은 ` +
+      `<span style="word-break:keep-all">${korean}</span></p>` +
+      `<p data-case="latin-keep-all" style="${CASE_STYLE};word-break:keep-all">${PROSE}</p>` +
+      `<p data-case="latin-run" style="${CASE_STYLE}">${PROSE} ` +
+      `<span style="word-break:keep-all">${PROSE}</span></p>`,
+  );
+  expect(result["korean"]!.enhanced, result["korean"]!.reason ?? "").toBe(true);
+  for (const name of ["korean-keep-all", "korean-run"]) {
+    expect(result[name]!.enhanced, name).toBe(false);
+    expect(result[name]!.reason, name).toContain("word-break: keep-all");
+  }
+  expectFlush("latin-keep-all", result["latin-keep-all"]!);
+  expectFlush("latin-run", result["latin-run"]!);
+});
+
 test("a stray byte-order mark does not read as right-to-left text", async ({ page }) => {
   // U+FEFF is ZERO WIDTH NO-BREAK SPACE, at the very end of the Arabic
   // Presentation Forms-B block but not one of its letters. Pasted text

@@ -455,6 +455,24 @@ const NON_RTL_LETTER = /(?![\p{Script=Hebrew}\p{Script=Arabic}])\p{L}/u;
  * neutrals/digits has no anchor for its direction; leave it native. */
 const RTL_LETTER = /[\p{Script=Hebrew}\p{Script=Arabic}]/u;
 
+/**
+ * The letters whose breaking `word-break: keep-all` changes: the line model
+ * offers a break between every two CJK clusters, and keep-all forbids exactly
+ * those between Han, kana and Hangul letters, so Korean breaks only at its
+ * spaces. Punctuation and Latin text break the same either way, which is why
+ * keep-all alone is no reason to decline.
+ */
+const KEEP_ALL_LETTER = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+
+/**
+ * `word-break` values that take break opportunities away from CJK letters.
+ * Chromium's `auto-phrase` keeps Japanese phrases whole the same way. The
+ * permissive values are deliberately absent: they only add breaks inside
+ * words, which the model never takes and which a reset stylesheet applies
+ * everywhere.
+ */
+const KEEP_ALL_WORD_BREAKS = new Set(["keep-all", "auto-phrase"]);
+
 /** WebKit renders these as forced breaks even inside white-space: nowrap,
  * which can split a segment after line breaking has already completed. */
 const FORCED_LINE_SEPARATORS = /[\u2028\u2029]/;
@@ -1101,6 +1119,16 @@ export function readParagraph(p: HTMLElement, batch?: ScanBatch): ParagraphScan 
   const text = runs.map((r) => r.text).join("");
   if (text.length > 0 && !textSupported(text, direction)) {
     return "unsupported text (forced separators, bidi controls, mixed direction, or a script without break support)";
+  }
+  // Styles are read only for runs that hold a CJK letter, so prose without
+  // one pays a single test of its text.
+  if (KEEP_ALL_LETTER.test(text)) {
+    for (const run of runs) {
+      if (!KEEP_ALL_LETTER.test(run.text)) continue;
+      const parent = run.ancestors[run.ancestors.length - 1];
+      const wordBreak = parent === undefined ? cs.wordBreak : view.getComputedStyle(parent).wordBreak;
+      if (KEEP_ALL_WORD_BREAKS.has(wordBreak)) return `word-break: ${wordBreak} on CJK text`;
+    }
   }
   const textWithGenerated = runs.map((run) =>
     [
