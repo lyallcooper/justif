@@ -380,13 +380,21 @@ export function justify(
     for (const p of mine) {
       const state = states.get(p)!;
       const width = widths.get(p)!;
-      if (typeof width === "string") {
+      // "not rendered" is not a verdict: a paragraph under `display: none` (a
+      // closed tab, a collapsed accordion) has no boxes to measure, but nothing
+      // is wrong with it. Its metrics and breaks depend on the fonts and the
+      // options, not on its boxes, so it is re-laid out at the width on record;
+      // the correction pass parks its measured correction until it is shown,
+      // and a width that differs by then arrives through the resize observer.
+      // A paragraph that HAS boxes and measures nothing has been collapsed
+      // while rendered, which is a different answer (see `fragmentBoxesOf`).
+      if (typeof width === "string" && width !== "not rendered") {
         queues.drop(p);
         if (bailToNative(p, width)) changed.add(p);
         continue;
       }
       rebuildMetrics(state);
-      state.width = width;
+      if (typeof width === "number") state.width = width;
       state.lastPatch = "";
       const outcome = safePatch(p);
       if (outcome.pending !== null) batch.push({ p, pending: outcome.pending });

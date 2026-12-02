@@ -246,12 +246,20 @@ export function createFloatTracking(host: FloatHost) {
    * which the enhanced nowrap fragments cannot reveal. Restore all managed
    * drop caps to their author DOM in one write phase, then measure the same
    * native geometry used by the initial scan. Re-enhancement happens in the
-   * immediately following remeasureAll call, before the browser can paint. */
+   * immediately following remeasureAll call, before the browser can paint.
+   *
+   * A paragraph that is not being rendered at all has no native geometry to
+   * read, and that is not a verdict: it keeps the geometry on record, exactly
+   * as the resize observer leaves an unrendered float alone. */
   const refreshNativeIntrusions = (): boolean => {
     if (host.destroyed()) return false;
     const candidates = host.paragraphs.flatMap((p) => {
       const state = host.ownedState(p);
-      return state !== undefined && state.scan.floatIntrusion !== null ? [{ p, state }] : [];
+      return state !== undefined &&
+        state.scan.floatIntrusion !== null &&
+        contentWidthOf(p) !== "not rendered"
+        ? [{ p, state }]
+        : [];
     });
     let changed = false;
     for (const { p, state } of candidates) {
