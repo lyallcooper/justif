@@ -46,32 +46,62 @@ test.beforeEach(async ({ page }) => {
   await page.waitForFunction(() => window.__ready === true);
 });
 
-test("the drop-in stays within its size budget", async ({ page }) => {
-  const size = await page.evaluate(async () => {
-    const measure = async (path: string) => {
-      const bytes = new Uint8Array(await (await fetch(path)).arrayBuffer());
-      if (typeof CompressionStream !== "function") return { raw: bytes.length, gzip: 0 };
+test("the entry points stay within their size budgets", async ({ page }) => {
+  const payloads = await page.evaluate(async () => {
+    const gzip = async (bytes: ArrayBuffer) => {
       const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream("gzip"));
-      const gzipped = new Uint8Array(await new Response(stream).arrayBuffer());
-      return { raw: bytes.length, gzip: gzipped.length };
+      return (await new Response(stream).arrayBuffer()).byteLength;
     };
-    return { auto: await measure("/dist/auto.js"), index: await measure("/dist/index.js") };
+    // An entry plus every module it statically imports: everything that has
+    // to arrive before the entry can run. tsup writes those imports on one
+    // line each, as `from './chunk-….js'`.
+    const payload = async (entry: string) => {
+      const files: { path: string; raw: number; gzip: number }[] = [];
+      const queue = [entry];
+      const seen = new Set<string>();
+      while (queue.length > 0) {
+        const path = queue.shift()!;
+        if (seen.has(path)) continue;
+        seen.add(path);
+        const bytes = await (await fetch(path)).arrayBuffer();
+        files.push({ path, raw: bytes.byteLength, gzip: await gzip(bytes) });
+        const imports = new TextDecoder()
+          .decode(bytes)
+          .matchAll(/^(?:import|export)\s[^;'"]*?(?:from\s*)?['"](\.\.?\/[^'"]+)['"]/gm);
+        for (const [, specifier] of imports) {
+          queue.push(new URL(specifier!, new URL(path, location.href)).pathname);
+        }
+      }
+      const total = (key: "raw" | "gzip") => files.reduce((sum, file) => sum + file[key], 0);
+      return { files, raw: total("raw"), gzip: total("gzip") };
+    };
+    return { auto: await payload("/dist/auto.js"), api: await payload("/dist/index.js") };
   });
-  // Logged, because the number is the interesting part when this fails.
-  console.log(`dist/auto.js ${size.auto.raw} bytes, ${size.auto.gzip} gzipped`);
-  console.log(`dist/index.js ${size.index.raw} bytes, ${size.index.gzip} gzipped`);
-  // The drop-in is fetched from a CDN before first paint, so its weight is a
-  // feature. Keep modest headroom over what it measures today: a dependency
-  // landing in the bundle by accident is tens of kilobytes, not hundreds.
-  expect(size.auto.raw, "dist/auto.js bytes").toBeLessThan(165_000);
-  if (size.auto.gzip > 0) expect(size.auto.gzip, "dist/auto.js gzipped").toBeLessThan(62_500);
-  // The API build ships unminified, so its raw size answers to comment and
-  // formatting changes as much as to code and is the looser of its two
-  // budgets; the gzipped figure is what an application actually fetches. Both
-  // are kept, so an accidental dependency is caught even where the server
-  // reports no compressed size.
-  expect(size.index.raw, "dist/index.js bytes").toBeLessThan(203_000);
-  if (size.index.gzip > 0) expect(size.index.gzip, "dist/index.js gzipped").toBeLessThan(51_000);
+  // Logged, because the numbers are the interesting part when this fails.
+  for (const [name, { files, raw, gzip }] of Object.entries(payloads)) {
+    const parts = files.map((file) => `${file.path} ${file.raw}/${file.gzip}`).join(", ");
+    console.log(`${name}: ${raw} bytes, ${gzip} gzipped (${parts})`);
+  }
+
+  // These catch an accidental dependency or a bundling mistake, which costs
+  // tens of kilobytes, not the few hundred bytes an ordinary fix adds. Each
+  // limit sits 8-10% above what was measured when it was set: auto.js 164,338
+  // bytes and 61,840 (Chromium) to 62,120 (WebKit) gzipped; the API payload
+  // 66,709 to 67,681 gzipped. Engines compress slightly differently, hence the
+  // ranges. Raise a limit deliberately, and say why, when real growth reaches
+  // it.
+  //
+  // The drop-in is minified and fetched from a CDN before first paint, so
+  // both its transfer size and the source a browser must parse count.
+  expect(payloads.auto.files.length, "auto.js is self-contained").toBe(1);
+  expect(payloads.auto.raw, "dist/auto.js bytes").toBeLessThan(180_000);
+  expect(payloads.auto.gzip, "dist/auto.js gzipped").toBeLessThan(67_500);
+  // The API entry is dist/index.js and the shared chunk it imports. It ships
+  // unminified, with comments, for the application's bundler to minify, so
+  // its raw size measures comments as much as code and is not budgeted; the
+  // compressed size of everything it loads is.
+  expect(payloads.api.files.length, "the API entry's chunks were found").toBeGreaterThan(1);
+  expect(payloads.api.gzip, "API entry and its chunks, gzipped").toBeLessThan(73_500);
 });
 
 test("a re-read rebuilds only what changed", async ({ page }) => {
