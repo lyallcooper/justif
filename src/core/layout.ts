@@ -40,6 +40,8 @@ function solveExpansion(
  * Signed width change of items[start..end) at the given font-stretch
  * percent: measured per-run ratios when calibration sampled them, linear
  * endpoint interpolation otherwise (identical to the breaker's budget).
+ * Atomic objects contribute nothing: they render at a fixed width whatever
+ * the line's font-stretch, which is also why they carry no expansion flex.
  */
 function expansionGainAt(
   para: ParagraphItems,
@@ -53,7 +55,7 @@ function expansionGainAt(
   let gain = 0;
   for (let i = start; i < end; i++) {
     const it = para.items[i]!;
-    if (it.type !== ItemType.Box) continue;
+    if (it.type !== ItemType.Box || it.atomic === true) continue;
     const ratio = para.runs[it.run]?.expansionRatios?.get(key);
     if (ratio !== undefined) {
       // Inline box decorations folded into the width don't respond to

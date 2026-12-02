@@ -103,3 +103,71 @@ describe("painted-token overfull fallback", () => {
     expect(box.width + line.trackRatio * box.trackShrink).toBeCloseTo(width, 6);
   });
 });
+
+describe("measured expansion ratios and atomic objects", () => {
+  // ±1% measured width at font-stretch 102/98, sampled at every step the
+  // layout can emit.
+  const ratios = new Map<number, number>();
+  for (let pct = 98; pct <= 102 + 1e-9; pct += 0.5) {
+    ratios.set(Math.round(pct * 1000) / 1000, 1 + (pct - 100) * 0.005);
+  }
+  const run = mockRun({ expansionRatios: ratios });
+  const opts = {
+    ...defaultBuildOptions,
+    expansion: { max: 0.02, shrink: 0.02, step: 0.005 },
+  };
+
+  /** Rendered width of a line: glyph runs scale by the measured ratio at the
+   * line's font-stretch, atomic objects never do. */
+  function renderedWidth(para: ReturnType<typeof buildItems>, line: Line): number {
+    const ratio = ratios.get(Math.round(line.fontStretch * 1000) / 1000) ?? 1;
+    let width = -line.leftHang - line.rightHang;
+    for (let i = line.start; i < line.end; i++) {
+      const it = para.items[i]!;
+      if (it.type === ItemType.Box) {
+        width += it.atomic === true ? it.width : it.width * ratio;
+      } else if (it.type === ItemType.Glue) {
+        width += it.width + line.glueRatio * (line.glueRatio >= 0 ? it.stretch : it.shrink);
+      }
+    }
+    return width;
+  }
+
+  it("never scales an atomic object's width when solving a line", () => {
+    const para = buildItems(
+      [
+        { text: "aa bb cc ", run: 0 },
+        { text: "", run: 0, atomic: { widthPx: 200 } },
+        { text: " dd ee ff gg hh ii jj kk", run: 0 },
+      ],
+      [run],
+      opts,
+      mockMeasure,
+    );
+    let stretched = 0;
+    let shrunk = 0;
+    for (let w = 240; w <= 300; w += 1) {
+      const result = breakParagraph(para, w, defaultBreakOptions);
+      const lines = layoutLines(para, result, w, opts);
+      for (const line of lines.slice(0, -1)) {
+        let hasAtomic = false;
+        let hasGlue = false;
+        for (let i = line.start; i < line.end; i++) {
+          const it = para.items[i]!;
+          if (it.type === ItemType.Box && it.atomic === true) hasAtomic = true;
+          if (it.type === ItemType.Glue) hasGlue = true;
+        }
+        // A line holding the object alone has nothing to justify with.
+        if (!hasAtomic || !hasGlue) continue;
+        if (line.fontStretch > 100) stretched++;
+        if (line.fontStretch < 100) shrunk++;
+        // A justified line meets the measure exactly; an overfull one
+        // reports exactly how far past it the rendering runs.
+        expect(renderedWidth(para, line) - line.overflowPx).toBeCloseTo(w, 6);
+        expect(line.overfull).toBe(line.overflowPx > 1e-6);
+      }
+    }
+    expect(stretched).toBeGreaterThan(0);
+    expect(shrunk).toBeGreaterThan(0);
+  });
+});
