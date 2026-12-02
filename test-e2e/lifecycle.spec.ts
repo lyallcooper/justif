@@ -1,17 +1,13 @@
 import { expect, type Page, test } from "@playwright/test";
+import { openFixture, waitForQuiescence } from "./helpers/fixture.js";
 
 /**
  * A paragraph's life with a controller: who owns it, what survives a
  * transition between rendered and native layout, and what teardown gives back.
  *
  * The fixture globals (`window.__justif`, `window.__justifLines`) are typed
- * where the fixtures are documented, in justif.spec.ts.
+ * where the fixtures are documented, in helpers/fixture.ts.
  */
-
-async function openFixture(page: Page): Promise<void> {
-  await page.goto("/test-e2e/fixture.html");
-  await page.waitForFunction(() => window.__ready === true);
-}
 
 test.beforeEach(async ({ page }) => {
   await openFixture(page);
@@ -61,24 +57,6 @@ test("a second controller leaves a paragraph another holds in native one-line la
   expect(r.afterBDestroyed).toEqual({ indent: r.afterA.indent, aManaged: 1 });
   expect(r.finalStyle).toBeNull();
 });
-
-/** Settled: two frames for queued slices to start, then no DOM change across
- * one sampling interval. */
-async function waitForQuiescence(page: Page, selector = "#host"): Promise<void> {
-  await page.evaluate(async (sel) => {
-    const el = document.querySelector(sel);
-    if (el === null) return;
-    await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
-    const deadline = performance.now() + 2000;
-    let prev = el.innerHTML;
-    while (performance.now() < deadline) {
-      await new Promise((r) => setTimeout(r, 120));
-      const cur = el.innerHTML;
-      if (cur === prev) return;
-      prev = cur;
-    }
-  }, selector);
-}
 
 /** Every visual line of each `#host` paragraph, as its words. */
 async function lineTexts(page: Page): Promise<string[][]> {

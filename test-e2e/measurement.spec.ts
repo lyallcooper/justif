@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { openFixture } from "./helpers/fixture.js";
 
 /**
  * Measurement fidelity: properties that change what the browser renders for a
@@ -9,12 +10,7 @@ import { expect, type Page, test } from "@playwright/test";
  */
 
 // `window.__justif` and the fixture's line readers are typed by the global
-// declaration in justif.spec.ts.
-
-async function openFixture(page: Page): Promise<void> {
-  await page.goto("/test-e2e/fixture.html");
-  await page.waitForFunction(() => window.__ready === true);
-}
+// declaration in helpers/fixture.ts.
 
 test.beforeEach(async ({ page }) => {
   await openFixture(page);

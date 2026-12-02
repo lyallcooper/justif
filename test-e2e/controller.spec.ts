@@ -1,6 +1,7 @@
 // `window.__justif` and friends are typed by the global declaration in
-// justif.spec.ts.
+// helpers/fixture.ts.
 import { expect, type Page, test } from "@playwright/test";
+import { openFixture, waitForQuiescence } from "./helpers/fixture.js";
 
 /**
  * What one controller does that others can see: the measurement caches every
@@ -8,31 +9,9 @@ import { expect, type Page, test } from "@playwright/test";
  * the late arrivals (fonts, images) a controller reacts to.
  */
 
-async function openFixture(page: Page): Promise<void> {
-  await page.goto("/test-e2e/fixture.html");
-  await page.waitForFunction(() => window.__ready === true);
-}
-
 test.beforeEach(async ({ page }) => {
   await openFixture(page);
 });
-
-/** Resolve once `selector`'s subtree has stopped mutating. */
-async function waitForQuiescence(page: Page, selector = "#host"): Promise<void> {
-  await page.evaluate(async (sel) => {
-    const el = document.querySelector(sel);
-    if (el === null) return;
-    await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
-    const deadline = performance.now() + 2000;
-    let prev = el.innerHTML;
-    while (performance.now() < deadline) {
-      await new Promise((r) => setTimeout(r, 120));
-      const cur = el.innerHTML;
-      if (cur === prev) return;
-      prev = cur;
-    }
-  }, selector);
-}
 
 /**
  * Hold every request for `tag` (a query string on a font file) until the

@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { openFixture } from "./helpers/fixture.js";
 
 /**
  * Which paragraphs justif takes on, and which it leaves to the browser.
@@ -11,12 +12,7 @@ import { expect, type Page, test } from "@playwright/test";
  */
 
 // The `window.__justif` and `window.__justifLines` types are declared once for
-// every spec, in justif.spec.ts.
-
-async function openFixture(page: Page): Promise<void> {
-  await page.goto("/test-e2e/fixture.html");
-  await page.waitForFunction(() => window.__ready === true);
-}
+// every spec, in helpers/fixture.ts.
 
 /** What justif decided for one case, and how the result renders. */
 interface Verdict {

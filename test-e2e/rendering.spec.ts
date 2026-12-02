@@ -1,46 +1,7 @@
 // `window.__justif` and friends are typed by the global declaration in
-// justif.spec.ts.
+// helpers/fixture.ts.
 import { expect, type Page, test } from "@playwright/test";
-
-async function openFixture(page: Page): Promise<void> {
-  await page.goto("/test-e2e/fixture.html");
-  await page.waitForFunction(() => window.__ready === true);
-}
-
-async function enhance(page: Page, options: object, selector = "#host p"): Promise<void> {
-  await page.evaluate(
-    async ([opts, sel]) => {
-      const j = window.__justif;
-      j.controller?.destroy();
-      j.controller = j.justify(document.querySelectorAll(sel as string), {
-        ...(opts as object),
-        hyphenate: (opts as { hyphenate?: boolean }).hyphenate ? j.hyphenateEnUS : undefined,
-      });
-      await j.controller.ready;
-    },
-    [options, selector] as const,
-  );
-}
-
-/**
- * Resolve once `selector`'s subtree has stopped mutating: its innerHTML is
- * unchanged across two samples ~120ms apart, bounded at ~2s.
- */
-async function waitForQuiescence(page: Page, selector = "#host"): Promise<void> {
-  await page.evaluate(async (sel) => {
-    const el = document.querySelector(sel);
-    if (el === null) return;
-    await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
-    const deadline = performance.now() + 2000;
-    let prev = el.innerHTML;
-    while (performance.now() < deadline) {
-      await new Promise((r) => setTimeout(r, 120));
-      const cur = el.innerHTML;
-      if (cur === prev) return;
-      prev = cur;
-    }
-  }, selector);
-}
+import { enhance, openFixture, waitForQuiescence } from "./helpers/fixture.js";
 
 test.beforeEach(async ({ page }) => {
   await openFixture(page);

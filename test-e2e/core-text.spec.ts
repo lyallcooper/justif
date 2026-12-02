@@ -1,11 +1,7 @@
-// `window.__justif` and `window.__ready` are typed by justif.spec.ts's global
-// declaration, as in generated-content.spec.ts.
+// `window.__justif` and `window.__ready` are typed by the global declaration
+// in helpers/fixture.ts.
 import { expect, type Page, test } from "@playwright/test";
-
-async function openFixture(page: Page): Promise<void> {
-  await page.goto("/test-e2e/fixture.html");
-  await page.waitForFunction(() => window.__ready === true);
-}
+import { openFixture } from "./helpers/fixture.js";
 
 test.beforeEach(async ({ page }) => {
   await openFixture(page);

@@ -1,11 +1,12 @@
 import { expect, type Page, test } from "@playwright/test";
+import { openFixture } from "./helpers/fixture.js";
 
 /**
  * Paragraphs set beside a leading floated element, as their geometry moves
  * after enhancement: the paragraph resizes, and the float with it.
  *
  * The `window.__justif` and `window.__justifLines` types are declared once for
- * every spec, in justif.spec.ts.
+ * every spec, in helpers/fixture.ts.
  */
 
 declare global {
@@ -16,9 +17,8 @@ declare global {
   }
 }
 
-async function openFixture(page: Page): Promise<void> {
-  await page.goto("/test-e2e/fixture.html");
-  await page.waitForFunction(() => window.__ready === true);
+/** Puts `window.__floatFaults` on the open fixture. */
+async function installFloatFaults(page: Page): Promise<void> {
   await page.evaluate(() => {
     window.__floatFaults = (p, tolerance) => {
       const float = p.querySelector<HTMLElement>(".float")!;
@@ -59,6 +59,7 @@ async function openFixture(page: Page): Promise<void> {
 
 test.beforeEach(async ({ page }) => {
   await openFixture(page);
+  await installFloatFaults(page);
 });
 
 /** A paragraph opening with a box floated to `--side`, `--float-width` wide. */

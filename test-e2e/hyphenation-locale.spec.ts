@@ -1,5 +1,5 @@
 // `window.__justif`, `window.__ready` and `window.__justifLines` are typed by
-// justif.spec.ts's global declaration, as in core-text.spec.ts.
+// the global declaration in helpers/fixture.ts.
 import { expect, test } from "@playwright/test";
 
 /** A page served from the fixture server's origin, so that the drop-in's
