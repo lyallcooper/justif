@@ -13,7 +13,7 @@
  * during a continuous drag superseded corrections are simply dropped.
  */
 
-import type { CorrectionPass, PatchEntry } from "./corrections.js";
+import type { CorrectionPass, PatchEntry } from "./correction-pass.js";
 import type { FloatTracking } from "./floats.js";
 import type { ParaState } from "./paragraph-state.js";
 import type { PatchPass } from "./patch.js";

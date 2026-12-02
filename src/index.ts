@@ -16,7 +16,7 @@ import { clearOpticalCache } from "./dom/optical.js";
 import { clearMeasureCache } from "./dom/measure.js";
 import { joinClipboardCleanup } from "./dom/clipboard.js";
 import { createControllerContext, layoutSettingsOf } from "./dom/context.js";
-import type { PatchEntry } from "./dom/corrections.js";
+import type { PatchEntry } from "./dom/correction-pass.js";
 import {
   collectFontProbes,
   type FontProbe,

@@ -24,7 +24,7 @@ import {
   type Correction,
   measureCorrections,
   type ParagraphOutcome,
-} from "./line-corrections.js";
+} from "./line-measure.js";
 import type { PatchPass } from "./patch.js";
 import { refreshAtomicWidths } from "./read.js";
 import type { PendingParagraph } from "./write.js";

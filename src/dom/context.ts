@@ -22,7 +22,7 @@
  */
 
 import type { JustifyOptions, ResolvedOptions } from "../options.js";
-import { createCorrectionPass, type CorrectionPass } from "./corrections.js";
+import { createCorrectionPass, type CorrectionPass } from "./correction-pass.js";
 import { createDrain, createDrainQueues, type Drain, type DrainQueues } from "./drain.js";
 import { createFloatTracking, type FloatTracking } from "./floats.js";
 import { createMetricsPass, type MetricsPass } from "./metrics.js";

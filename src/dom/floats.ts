@@ -25,7 +25,7 @@
  * being rendered.
  */
 
-import type { PatchEntry } from "./corrections.js";
+import type { PatchEntry } from "./correction-pass.js";
 import type { Drain, DrainQueues } from "./drain.js";
 import { type ParaState, restoreManagedOutput, states } from "./paragraph-state.js";
 import {
