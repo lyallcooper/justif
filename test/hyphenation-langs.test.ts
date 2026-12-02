@@ -4,6 +4,7 @@ import { hyphenateDa } from "../src/hyphenation/da.js";
 import { hyphenateDe } from "../src/hyphenation/de.js";
 import { hyphenateEl } from "../src/hyphenation/el.js";
 import { hyphenateEnGB } from "../src/hyphenation/en-gb.js";
+import { hyphenateEnUS } from "../src/hyphenation/en-us.js";
 import { hyphenateEs } from "../src/hyphenation/es.js";
 import { hyphenateFi } from "../src/hyphenation/fi.js";
 import { hyphenateFr } from "../src/hyphenation/fr.js";
@@ -82,6 +83,40 @@ describe("bundled hyph-utf8 languages", () => {
     expect(hyphenateSk("metóda")).toEqual(["me", "tóda"]);
     expect(hyphenateSk("metódy")).toEqual(["me", "tódy"]);
     expect(hyphenateSk("nedostatkami")).toEqual(["ne", "do", "stat", "kami"]);
+  });
+
+  // Current output for a handful of words per language, pinned so that a
+  // change to the engine cannot shift any language's breaks unnoticed. These
+  // record what the patterns produce, not dictionary-approved hyphenation.
+  const PINNED: Array<[string, (w: string) => string[], string]> = [
+    ["ca", hyphenateCa, "desen-vo-lu-pa-ment co-mu-ni-ca-ció bi-bli-o-te-ca elec-tri-ci-tat"],
+    ["da", hyphenateDa, "sam-men-sæt-ning ord-de-ling kø-ben-havn ud-vik-lin-gen"],
+    ["de", hyphenateDe, "do-nau-dampf-schiff-fahrt stra-ßen-bahn ös-ter-rei-chisch"],
+    ["el", hyphenateEl, "τυ-πο-γρα-φί-α πα-νε-πι-στή-μιο αρ-χι-τε-κτο-νι-κή ε-πι-κοι-νω-νί-α"],
+    ["en-gb", hyphenateEnGB, "hy-phen-a-tion col-our or-gan-isa-tion char-ac-ter-ist-ic-ally"],
+    ["en-us", hyphenateEnUS, "char-ac-ter-is-ti-cally project ac-knowl-edg-ment"],
+    ["es", hyphenateEs, "jus-ti-fi-ca-ción elec-tri-ci-dad uni-ver-si-dad de-sa-rro-llo"],
+    ["fi", hyphenateFi, "kir-joit-ta-mi-nen yli-opis-to kan-sain-vä-li-nen jär-jes-tel-mä"],
+    ["fr", hyphenateFr, "dé-ve-lop-pe-ment an-ti-cons-ti-tu-tion-nel-le-ment bi-blio-thèque œuvre"],
+    ["hr", hyphenateHr, "ti-po-gra-fi-ja sve-uči-li-šte knji-žev-nost za-jed-ni-ca"],
+    ["hu", hyphenateHu, "el-vá-lasz-tás egész-ség-ügyi meg-szent-ség-te-le-nít-he-tet-len-ség"],
+    ["it", hyphenateIt, "pre-ci-pi-te-vo-lis-si-me-vol-men-te uni-ver-si-tà bi-blio-te-ca"],
+    ["nb", hyphenateNb, "skrive-ma-skin ord-de-ling uni-ver-si-te-tet kjær-lig-het"],
+    ["nl", hyphenateNl, "let-ter-gre-pen woord-af-bre-king ont-wik-ke-ling zie-ken-huis"],
+    ["pl", hyphenatePl, "ty-po-gra-fia przed-się-bior-stwo rze-czy-wi-stość źdźbło"],
+    ["pt", hyphenatePt, "ti-po-gra-fia de-sen-vol-vi-mento uni-ver-si-dade co-mu-ni-ca-ção"],
+    ["ru", hyphenateRu, "ти-по-гра-фи-ка до-сто-при-ме-ча-тель-ность элек-три-че-ство"],
+    ["sk", hyphenateSk, "ty-po-gra-fia uni-ver-zita spo-loč-nosť"],
+    ["sl", hyphenateSl, "ti-po-gra-fi-ja uni-ver-za ra-ču-nal-nik sku-pnost"],
+    ["sv", hyphenateSv, "av-stav-ning uni-ver-si-te-tet ut-veck-ling sjuk-hu-set"],
+    ["tr", hyphenateTr, "kü-tüp-ha-ne üni-ver-si-te bil-gi-sa-yar"],
+    ["uk", hyphenateUk, "ви-дав-ни-цтво уні-вер-си-тет не-за-ле-жність про-гра-му-ва-н-ня"],
+  ];
+
+  it.each(PINNED)("%s: pinned splits", (_id, h, splits) => {
+    for (const split of splits.split(" ")) {
+      expect(h(split.replace(/-/g, "")).join("-")).toBe(split);
+    }
   });
 
   it("nb and nn share one pattern-data module", () => {

@@ -31,19 +31,11 @@ export interface PatternData {
   rightmin?: number;
 }
 
-interface TrieNode {
-  /**
-   * Keyed by character code rather than a one-character string: the match
-   * loop below probes one transition per (start, length) pair, and a numeric
-   * key avoids materializing (and hashing) a substring on every probe.
-   */
-  children: Map<number, TrieNode> | null;
-  /** Inter-letter digit values (0-9) for a pattern ending at this node. */
-  points: Uint8Array | null;
-}
-
 /** Character code of the "." word-boundary sentinel. */
 const DOT = 46;
+
+/** Terminates each point vector in a trie's point data. */
+const END = 255;
 
 /** Whether a break before word[c] would fall inside a surrogate pair. */
 function splitsPair(word: string, c: number): boolean {
@@ -56,38 +48,100 @@ function splitsPair(word: string, c: number): boolean {
 export function createHyphenator(data: PatternData): (word: string) => string[] {
   const leftmin = data.leftmin ?? 2;
   const rightmin = data.rightmin ?? 3;
-  let root: TrieNode | null = null;
   /** Each exception word mapped to its break offsets, ascending. */
   let exceptionMap: Map<string, number[]> | null = null;
 
-  function add(pattern: string): void {
-    const codes: number[] = [];
-    const points: number[] = [0];
-    // UTF-16 code units, the same unit the match loop reads words in: a
-    // character outside the BMP becomes two transitions, one per surrogate.
-    for (let i = 0; i < pattern.length; i++) {
-      const code = pattern.charCodeAt(i);
-      if (code >= 48 && code <= 57) points[points.length - 1] = code - 48;
-      else {
-        codes.push(code);
-        points.push(0);
+  // The pattern trie, held in typed arrays rather than one object per node
+  // (which takes about ten times the memory). Node 0 is the root. Any other
+  // node c is nodes[3c..3c+2]: its parent, the code unit on the edge from
+  // that parent, and the offset in pointData of the point vector for the
+  // pattern ending at c (0 if none). A point vector lists the digit for each
+  // gap from the pattern's first up to its last nonzero one, then END.
+  // Edges are found by hashing (parent, code unit) into `slots`, an
+  // open-addressing table of child node numbers in which 0 marks a free slot;
+  // it stays empty until the first word long enough to hyphenate compiles it.
+  let nodes = new Int32Array(0);
+  let pointData = new Uint8Array(0);
+  let slots = new Int32Array(0);
+  /** 32 minus log2(slots.length): the hash keeps its top bits. */
+  let shift = 0;
+
+  /** The slot holding the edge from `parent` on `code`, or else the free
+   * slot where that edge would go. */
+  function slot(parent: number, code: number): number {
+    let s = (Math.imul(parent, 0x9e3779b1) ^ Math.imul(code, 0x85ebca77)) >>> shift;
+    for (;;) {
+      const child = slots[s]!;
+      if (child === 0 || (nodes[3 * child] === parent && nodes[3 * child + 1] === code)) {
+        return s;
       }
+      s = (s + 1) & (slots.length - 1);
     }
-    let node = root!;
-    for (const code of codes) {
-      node.children ??= new Map();
-      let next = node.children.get(code);
-      if (next === undefined) {
-        next = { children: null, points: null };
-        node.children.set(code, next);
-      }
-      node = next;
-    }
-    node.points = Uint8Array.from(points);
   }
 
   function compile(): void {
-    root = { children: new Map(), points: null };
+    let count = 1;
+    // Offset 0 stays unused so that 0 can mean "no point vector".
+    let used = 1;
+    // Each node but the root is created by a distinct character of the source
+    // (a packed token's shared prefix only revisits its predecessor's nodes),
+    // so `nodes` never has to grow. The bundled data makes about one node per
+    // three characters and one point byte per character; the point data and
+    // the hash table (kept at most half full) start sized for that and so
+    // rarely grow either.
+    const size = (data.packed ?? data.patterns ?? "").length;
+    nodes = new Int32Array(3 * size + 3);
+    pointData = new Uint8Array(size + (size >> 1) + 64);
+    shift = Math.clz32(size | 64) + 1;
+    slots = new Int32Array(2 ** (32 - shift));
+
+    function add(pattern: string): void {
+      // The pattern's point vector is written in place at `used`, and kept
+      // only if it has a nonzero digit: pointData[used + g] is the digit for
+      // the gap before the pattern's letter g.
+      if (pointData.length < used + pattern.length + 2) {
+        const grown = new Uint8Array(2 * (used + pattern.length + 2));
+        grown.set(pointData);
+        pointData = grown;
+      }
+      let node = 0;
+      let letters = 0;
+      pointData[used] = 0;
+      // UTF-16 code units, the same unit the match loop reads words in: a
+      // character outside the BMP becomes two edges, one per surrogate.
+      for (let i = 0; i < pattern.length; i++) {
+        const code = pattern.charCodeAt(i);
+        if (code >= 48 && code <= 57) {
+          pointData[used + letters] = code - 48;
+          continue;
+        }
+        const s = slot(node, code);
+        let child = slots[s]!;
+        if (child === 0) {
+          child = count++;
+          nodes[3 * child] = node;
+          nodes[3 * child + 1] = code;
+          slots[s] = child;
+          // Keep the table at most half full so that probe runs stay short.
+          if (2 * count > slots.length) {
+            slots = new Int32Array(2 * slots.length);
+            shift--;
+            for (let c = 1; c < count; c++) slots[slot(nodes[3 * c]!, nodes[3 * c + 1]!)] = c;
+          }
+        }
+        node = child;
+        pointData[used + ++letters] = 0;
+      }
+      let last = letters;
+      while (last >= 0 && pointData[used + last] === 0) last--;
+      // A later pattern with the same letters replaces an earlier one.
+      nodes[3 * node + 2] = last < 0 ? 0 : used;
+      if (last >= 0) {
+        used += last + 1;
+        pointData[used++] = END;
+      }
+    }
+
     if (data.packed !== undefined) {
       // Rebuild each pattern from the tail the token carries plus the number
       // of leading characters it reuses from its predecessor. The patterns
@@ -104,6 +158,9 @@ export function createHyphenator(data: PatternData): (word: string) => string[] 
         if (pattern.length !== 0) add(pattern);
       }
     }
+    // Keep only the capacity actually used.
+    nodes = nodes.slice(0, 3 * count);
+    pointData = pointData.slice(0, used);
     exceptionMap = new Map();
     if (data.exceptions !== undefined) {
       for (const entry of data.exceptions.split(/\s+/)) {
@@ -130,7 +187,7 @@ export function createHyphenator(data: PatternData): (word: string) => string[] 
 
   return function hyphenate(word: string): string[] {
     if (word.length < leftmin + rightmin) return [word];
-    if (root === null) compile();
+    if (slots.length === 0) compile();
 
     // Walk ".word." without materializing the sentinel string: index j
     // addresses the sentinels at j===0 and j===n-1, and word[j-1] between.
@@ -145,15 +202,17 @@ export function createHyphenator(data: PatternData): (word: string) => string[] 
       for (const c of exception) points[c + 1] = 1;
     } else {
       for (let i = 0; i < n; i++) {
-        let node: TrieNode | null | undefined = root;
+        let node = 0;
         for (let j = i; j < n; j++) {
           const code = j === 0 || j === n - 1 ? DOT : word.charCodeAt(j - 1);
-          node = node!.children?.get(code);
-          if (node === undefined) break;
-          const pts = node.points;
-          if (pts !== null) {
-            for (let k = 0; k < pts.length; k++) {
-              if (pts[k]! > points[i + k]!) points[i + k] = pts[k]!;
+          node = slots[slot(node, code)]!;
+          if (node === 0) break;
+          let at = nodes[3 * node + 2]!;
+          if (at !== 0) {
+            for (let g = i; ; g++) {
+              const digit = pointData[at++]!;
+              if (digit === END) break;
+              if (digit > points[g]!) points[g] = digit;
             }
           }
         }
