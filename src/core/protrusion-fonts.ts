@@ -6,6 +6,10 @@
 // fall back to the generic `latinProtrusion`, as TeX itself does.
 import type { ProtrusionTable } from './types.js';
 
+// The entries stay exactly as tools/gen-font-protrusion.mjs prints them
+// (each key as JSON.stringify writes it), so Prettier leaves this table
+// alone.
+// prettier-ignore
 const TABLES: Record<string, ProtrusionTable> = {
   // EB Garamond (Duffner/Pardo; mt-ebg by R. Schlicht et al.)
   ebg: {

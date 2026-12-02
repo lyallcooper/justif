@@ -41,6 +41,9 @@ jobs:
       # Reads only the committed WOFF2 files; nothing is downloaded but the
       # script's own Python dependencies.
       - run: npm run check:fonts
+      # Last, so that unformatted code never hides a failure in the checks
+      # above.
+      - run: npm run format:check
 
   # One job per engine, so a failure names its browser and the others still
   # report. Each job runs its browser's whole suite: the parallel project and,

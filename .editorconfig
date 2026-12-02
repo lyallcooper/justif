@@ -1,0 +1,27 @@
+# Matches .prettierrc.json, so that an editor without Prettier stays close
+# to what npm run format writes.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 2
+max_line_length = 100
+
+[*.py]
+indent_size = 4
+
+# Prettier skips Markdown; two trailing spaces are a line break there.
+[*.md]
+trim_trailing_whitespace = false
+max_line_length = off
+
+# Upstream texts kept byte for byte: the fonts' licences, and the licence
+# headers tools/gen-hyphenation.mjs copies into the pattern modules.
+[{demo/fonts/*.txt,src/hyphenation/*.ts}]
+end_of_line = unset
+insert_final_newline = unset
+trim_trailing_whitespace = unset

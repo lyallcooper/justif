@@ -88,7 +88,14 @@ async function moduleSpecifiers(code, file) {
  * @returns {value is import("@babel/core").types.Node}
  */
 function isAstNode(value) {
-  return value !== null && typeof value === "object" && typeof (/** @type {{ type?: unknown }} */ (value)).type === "string";
+  // Prettier moves the parentheses of a JSDoc cast after typeof, and moves
+  // them again on its next run, so this keeps the usual form by hand.
+  // prettier-ignore
+  return (
+    value !== null &&
+    typeof value === "object" &&
+    typeof (/** @type {{ type?: unknown }} */ (value)).type === "string"
+  );
 }
 
 /**

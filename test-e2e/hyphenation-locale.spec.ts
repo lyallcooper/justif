@@ -169,7 +169,10 @@ test.describe("text-transform in the paragraph's own language", () => {
       // Report, rather than require, whether this font makes the two
       // languages' renderings differ: where they do not, the paragraph
       // cannot show the error at all.
-      test.info().annotations.push({ type: "language gap", description: `${result.languageGap.toFixed(2)}px` });
+      test.info().annotations.push({
+        type: "language gap",
+        description: `${result.languageGap.toFixed(2)}px`,
+      });
     });
   }
 });

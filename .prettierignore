@@ -1,0 +1,37 @@
+# What npm run format and npm run format:check leave alone. Prettier also
+# skips everything .gitignore lists, and any file type it has no parser
+# for: the fonts, images, licence texts, _headers and the Python font build.
+
+# Build output: the package (npm run build) and the demo site
+# (npm run build:demo).
+dist/
+build/
+
+# Installed dependencies and Playwright's reports.
+node_modules/
+test-results/
+playwright-report/
+
+# npm writes the lockfile in its own layout.
+package-lock.json
+
+# Documentation is formatted by hand.
+*.md
+
+# Formatting HTML moves the whitespace inside and between inline elements,
+# which is text the demo and the e2e fixtures lay out, and re-indents only
+# the first line of each multi-line comment.
+*.html
+
+# Generated, and written in their generator's own layout. The pattern
+# modules come from tools/gen-hyphenation.mjs (en-us.ts is packed by hand
+# in the same layout); tags.generated.ts comes from tools/sync-languages.mjs,
+# whose --check compares it byte for byte. liang.ts and manifest.ts are
+# hand-written, so they are formatted.
+src/hyphenation/*.ts
+!src/hyphenation/liang.ts
+!src/hyphenation/manifest.ts
+
+# Written by tools/fonts/build.py; npm run check:fonts compares it byte for
+# byte.
+demo/fonts/manifest.js
