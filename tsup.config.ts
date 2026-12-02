@@ -29,6 +29,10 @@ export default defineConfig([
     // bundle after its compatibility transforms have run.
     ...shared,
     entry: { auto: "src/auto.ts" },
+    // The bundled declarations keep the `Window` augmentation but none of the
+    // imports or exports that made src/auto.ts a module, and `declare global`
+    // is an error outside one. The empty export restores module status.
+    dts: { footer: "export {};" },
     sourcemap: false,
     clean: false,
   },
