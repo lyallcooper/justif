@@ -5,6 +5,20 @@
  */
 
 /**
+ * What follows one planned fragment of a token (see TokenPlan): nothing, a
+ * hyphenation penalty, an ordinary dash break, a near-prohibitive dash break
+ * (NEAR_PROHIBITIVE_PENALTY), or the break a zero-width space opens.
+ */
+export const JunctionBreak = {
+  None: 0,
+  Hyphen: 1,
+  Dash: 2,
+  NearProhibitiveDash: 3,
+  ZeroWidthSpace: 4,
+} as const;
+export type JunctionBreak = (typeof JunctionBreak)[keyof typeof JunctionBreak];
+
+/**
  * Dash characters a line may break AFTER: hyphen-minus, U+2010 HYPHEN, en
  * dash, em dash. Absent on purpose: U+2011 NON-BREAKING HYPHEN exists to
  * forbid the break, and no browser engine breaks at U+2012 FIGURE DASH's
@@ -136,9 +150,9 @@ function beforeTrailingDashes(chunk: string): string {
 
 /**
  * What kind of break, if any, the junction between two chunks of one token
- * carries — that is, the break after the dash `before` ends with. The `after`
- * codes pushWord uses: 2 an ordinary dash break, 3 a near-prohibitive one, 0
- * no break point at all.
+ * carries — that is, the break after the dash `before` ends with: Dash for
+ * an ordinary dash break, NearProhibitiveDash for a near-prohibitive one,
+ * None for no break point at all.
  *
  * Two junctions are split for hyphenation but refuse the break outright,
  * both of them bounded in the text they weld together, so neither can
@@ -159,10 +173,12 @@ function beforeTrailingDashes(chunk: string): string {
  * would otherwise become one unbreakable 17-character unit; at
  * NEAR_PROHIBITIVE_PENALTY it splits only when nothing else fits.
  */
-export function dashJunctionClass(before: string, after: string): number {
+export function dashJunctionClass(before: string, after: string): JunctionBreak {
   const stem = beforeTrailingDashes(before);
-  if (stem === "" || NO_LINE_END.test(stem)) return 0;
+  if (stem === "" || NO_LINE_END.test(stem)) return JunctionBreak.None;
   const next = after[0]!;
-  if (NO_LINE_START.test(next)) return 0;
-  return DIGIT.test(next) && DIGIT.test(stem) ? 3 : 2;
+  if (NO_LINE_START.test(next)) return JunctionBreak.None;
+  return DIGIT.test(next) && DIGIT.test(stem)
+    ? JunctionBreak.NearProhibitiveDash
+    : JunctionBreak.Dash;
 }

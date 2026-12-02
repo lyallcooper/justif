@@ -1,13 +1,12 @@
 import { INF_PENALTY } from "./badness.js";
 import {
   ATOMIC_BREAK_PENALTY,
-  dashJunctionClass,
   FIXED_SPACE_BREAK_PENALTY,
   isAnyDash,
+  JunctionBreak,
   NEAR_PROHIBITIVE_PENALTY,
   NO_LINE_END,
   NO_LINE_START,
-  splitAtDashes,
 } from "./break-rules.js";
 import {
   CJK_CHAR,
@@ -17,12 +16,6 @@ import {
   graphemes,
 } from "./cjk.js";
 import { clipExclusion, type Exclusion, excludeFlow } from "./flow-exclusion.js";
-import {
-  hyphenationBreaks,
-  isApostrophe,
-  MIN_HYPHENATION_LENGTH,
-  WORD_CORE,
-} from "./hyphenation-points.js";
 import { withSums } from "./paragraph-items.js";
 import {
   leadingProtrusion,
@@ -38,8 +31,8 @@ import {
   SOFT_HYPHEN,
   TEXT_SEPARATOR_SPLIT,
   ZERO_WIDTH_SPACE,
-  zeroWidthSegmentEnd,
 } from "./text-scan.js";
+import { TokenPlan } from "./token-plan.js";
 import {
   type Box,
   type BuildOptions,
@@ -253,87 +246,8 @@ export function buildItems(
     } satisfies Penalty);
   };
 
-  /**
-   * The fragments of the token being emitted, as scratch arrays reused for the
-   * whole paragraph. They are safe to reuse because a token is fully planned
-   * and then fully emitted before the next one is touched: `pieceCount` is the
-   * only live extent, so stale entries past it are unreachable. `pieceAfter`
-   * says what follows fragment q — 0 nothing, 1 a hyphenation penalty, 2 an
-   * dash penalty, 3 a near-prohibitive dash penalty, 4 a zero-width-space
-   * break — and `pieceFromHyphenator` is meaningful only
-   * where `pieceAfter` is 1.
-   */
-  const pieceText: string[] = [];
-  const pieceAfter: number[] = [];
-  const pieceFromHyphenator: boolean[] = [];
-  let pieceCount = 0;
-  /** Scratch break offsets for one hyphenated part, reused like the above. */
-  const partBreaks: number[] = [];
-
-  /**
-   * Split one chunk (no dashes) at soft hyphens or hyphenator
-   * points, APPENDING the fragments to the scratch arrays. Returns whether
-   * they came from the hyphenator, which decides the penalty's `hyphen` flag
-   * (and so whether pass 1 may break there).
-   */
-  const chunkPieces = (chunk: string, noHyphens: boolean): boolean => {
-    if (noHyphens) {
-      // CSS hyphens:none — strip soft hyphens instead of honoring them.
-      const text = chunk.includes(SOFT_HYPHEN)
-        ? chunk.split(SOFT_HYPHEN).join("")
-        : chunk;
-      if (text.length > 0) pieceText[pieceCount++] = text;
-      return false;
-    }
-    if (chunk.includes(SOFT_HYPHEN)) {
-      for (const part of chunk.split(SOFT_HYPHEN)) {
-        if (part.length > 0) pieceText[pieceCount++] = part;
-      }
-      return false;
-    }
-    // The letter core WORD_CORE finds is a substring of the chunk, so a chunk
-    // shorter than the minimum cannot contain a long enough core — a length
-    // test settles it before the \p{L}-class regex, which would otherwise be
-    // matched against every short token in the document (roughly 40% of
-    // English tokens are under five characters).
-    if (opts.hyphenate && chunk.length >= MIN_HYPHENATION_LENGTH) {
-      const m = WORD_CORE.exec(chunk);
-      if (m && m[2]!.length >= MIN_HYPHENATION_LENGTH) {
-        const prefix = m[1]!;
-        const core = m[2]!;
-        const suffix = m[3]!;
-        const first = pieceCount;
-        // Start of the core text not yet emitted as a fragment.
-        let from = 0;
-        for (let partStart = 0; partStart < core.length; ) {
-          let partEnd = partStart;
-          while (partEnd < core.length && !isApostrophe(core.charCodeAt(partEnd))) partEnd++;
-          if (partEnd - partStart >= MIN_HYPHENATION_LENGTH) {
-            const part =
-              partStart === 0 && partEnd === core.length ? core : core.slice(partStart, partEnd);
-            partBreaks.length = 0;
-            hyphenationBreaks(part, opts.hyphenate, partBreaks);
-            // Slice the original (cased, as-written) core at the offsets.
-            for (const offset of partBreaks) {
-              pieceText[pieceCount++] = core.slice(from, partStart + offset);
-              from = partStart + offset;
-            }
-          }
-          partStart = partEnd + 1;
-        }
-        if (pieceCount > first) {
-          pieceText[pieceCount++] = core.slice(from);
-          if (prefix.length > 0) pieceText[first] = prefix + pieceText[first]!;
-          if (suffix.length > 0) {
-            pieceText[pieceCount - 1] = pieceText[pieceCount - 1]! + suffix;
-          }
-          return true;
-        }
-      }
-    }
-    pieceText[pieceCount++] = chunk;
-    return false;
-  };
+  /** The fragments of the token pushWord is emitting, reused for every token. */
+  const plan = new TokenPlan();
 
   /**
    * Emit the word-space glue a previous whitespace run left pending, knowing
@@ -447,54 +361,9 @@ export function buildItems(
   ): void => {
     const run = runs[runIndex]!;
 
-    // Plan all fragments: dash junctions ("self-made" → "self-" | "made"),
-    // then soft-hyphen/hyphenator splits within each chunk.
-    pieceCount = 0;
-    if (pieceKey !== undefined) {
-      // Inside a nowrap element nothing may break, so the token stays one box
-      // (soft hyphens stripped like the noHyphens path) with no penalty after.
-      chunkPieces(token, true);
-      if (pieceCount > 0) pieceAfter[pieceCount - 1] = 0;
-    } else {
-      const noHyphens = run.noHyphens === true;
-      // A zero-width space opens a break after itself (UAX #14 LB8), so the
-      // token is planned as segments that each end just after an interior
-      // run of them. Each segment keeps its zero-width spaces as box text and
-      // is dashed and hyphenated on its own, so no hyphenator ever sees a
-      // word that spans one. Runs at the token's edges open no break here:
-      // the token's own neighbors decide those (see zeroWidthBreakPending).
-      for (let segStart = 0; segStart < token.length; ) {
-        const segEnd = zeroWidthSegmentEnd(token, segStart);
-        const segment =
-          segStart === 0 && segEnd === token.length ? token : token.slice(segStart, segEnd);
-        const segmentBoundary = pieceCount - 1;
-        const chunks = splitAtDashes(segment);
-        for (let c = 0; c < chunks.length; c++) {
-          const first = pieceCount;
-          const fromHyphenator = chunkPieces(chunks[c]!, noHyphens);
-          for (let q = first; q < pieceCount - 1; q++) {
-            pieceAfter[q] = 1;
-            pieceFromHyphenator[q] = fromHyphenator;
-          }
-          // A chunk that yielded NO fragments (a lone soft hyphen) has no last
-          // fragment to hang the dash penalty on, and must not steal the
-          // previous chunk's. A junction the dash rules forbid takes class 0:
-          // with no penalty item between the two boxes the breaker has no
-          // break point there at all, which is exactly the intent.
-          if (pieceCount > first) {
-            pieceAfter[pieceCount - 1] =
-              c < chunks.length - 1 ? dashJunctionClass(chunks[c]!, chunks[c + 1]!) : 0;
-          }
-        }
-        // The zero-width break joins two segments only when both produced
-        // fragments; a segment that was nothing but soft hyphens has no box
-        // to break in front of.
-        if (segmentBoundary >= 0 && pieceCount - 1 > segmentBoundary) {
-          pieceAfter[segmentBoundary] = 4;
-        }
-        segStart = segEnd;
-      }
-    }
+    plan.plan(token, pieceKey !== undefined, run.noHyphens === true, opts.hyphenate);
+    const { text: pieceText, after: pieceAfter, fromHyphenator: pieceFromHyphenator } = plan;
+    const pieceCount = plan.count;
     // A token with no measurable pieces (e.g. a lone soft hyphen) emits
     // nothing — and must not consume the pending space, or the next word
     // would get a doubled glue.
@@ -514,7 +383,7 @@ export function buildItems(
     // The shape almost every prose token has — one unbreakable fragment with
     // nothing withdrawn from flow — is the whole token measured once. The
     // prefix bookkeeping below degenerates to exactly this for it.
-    if (pieceCount === 1 && pieceAfter[0] === 0 && exclusion === null) {
+    if (pieceCount === 1 && pieceAfter[0] === JunctionBreak.None && exclusion === null) {
       const only = pieceText[0]!;
       emitBox(makeBox(only, runIndex, measure.width(only, run)), runIndex);
       return;
@@ -546,7 +415,7 @@ export function buildItems(
       accWidth = prefixWidth;
       emitBox(box, runIndex);
       const after = pieceAfter[q]!;
-      if (after === 1) {
+      if (after === JunctionBreak.Hyphen) {
         pushPenalty(
           opts.hyphenPenalty,
           run.hyphenWidth,
@@ -555,18 +424,20 @@ export function buildItems(
           hyphenRp(run),
           runIndex,
         );
-      } else if (after === 2 || after === 3) {
+      } else if (after === JunctionBreak.Dash || after === JunctionBreak.NearProhibitiveDash) {
         // The dash is box text, so the break inherits the box's own
         // right protrusion rather than a materialized hyphen's.
         pushPenalty(
-          after === 3 ? NEAR_PROHIBITIVE_PENALTY : opts.exHyphenPenalty,
+          after === JunctionBreak.NearProhibitiveDash
+            ? NEAR_PROHIBITIVE_PENALTY
+            : opts.exHyphenPenalty,
           0,
           true,
           false,
           box.rp,
           runIndex,
         );
-      } else if (after === 4) {
+      } else if (after === JunctionBreak.ZeroWidthSpace) {
         pushZeroWidthBreak(runIndex);
       }
     }
