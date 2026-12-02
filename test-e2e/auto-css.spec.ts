@@ -104,9 +104,7 @@ test("auto drop-in: configures typography from CSS custom properties", async ({ 
  * serialization on the way back to us, and that a non-interpolable property
  * still carries the live-update signal under `allow-discrete`.
  */
-test("auto drop-in: --justif-hanging-characters-* selects which marks hang", async ({
-  page,
-}) => {
+test("auto drop-in: --justif-hanging-characters-* selects which marks hang", async ({ page }) => {
   await page.goto("/test-e2e/fixture-auto-css.html");
   await page.waitForFunction(() => (window as Window & { justif?: unknown }).justif !== undefined);
   await page.evaluate(async () => {
@@ -297,9 +295,7 @@ test("auto drop-in: --justif-protrusion accepts false for none", async ({ page }
   expect(asNone.starts).toEqual(off.starts);
 });
 
-test('auto drop-in: "first-line-and-line-ends" is part of the CSS surface', async ({
-  page,
-}) => {
+test('auto drop-in: "first-line-and-line-ends" is part of the CSS surface', async ({ page }) => {
   // Registration is the thing only a browser can check: a keyword missing from
   // the `@property` syntax is substituted away before our parser ever sees it,
   // so the declaration would silently do nothing.
@@ -478,9 +474,8 @@ test("auto drop-in: re-reading does not feed itself", async ({ page }) => {
       answered,
       afterwards: passes,
       hyphens: document.getElementById("plain")!.style.getPropertyValue("hyphens"),
-      letterSpacing: getComputedStyle(
-        document.querySelector("#as-default .justif-seg")!,
-      ).letterSpacing,
+      letterSpacing: getComputedStyle(document.querySelector("#as-default .justif-seg")!)
+        .letterSpacing,
     };
   });
 
@@ -505,9 +500,7 @@ test("auto drop-in: re-reading does not feed itself", async ({ page }) => {
  * interpolating; unless the watcher waits for the transition to end, the
  * paragraph stays laid out for a letter-spacing the text only passed through.
  */
-test("auto drop-in: a transitioned CSS change is read at its settled value", async ({
-  page,
-}) => {
+test("auto drop-in: a transitioned CSS change is read at its settled value", async ({ page }) => {
   await page.goto("/test-e2e/fixture-auto-css.html");
   await page.waitForFunction(() => (window as Window & { justif?: unknown }).justif !== undefined);
   await page.evaluate(async () => {
@@ -525,8 +518,7 @@ test("auto drop-in: a transitioned CSS change is read at its settled value", asy
   await page.evaluate(() => {
     const style = document.createElement("style");
     style.id = "authored";
-    style.textContent =
-      ".col { width: 200px } .col p { transition: letter-spacing 150ms linear }";
+    style.textContent = ".col { width: 200px } .col p { transition: letter-spacing 150ms linear }";
     document.head.append(style);
   });
   // This fixture is the drop-in's, without the line reader; distinct segment tops
@@ -556,7 +548,9 @@ test("auto drop-in: a transitioned CSS change is read at its settled value", asy
   // left to do: that equality IS the invariant. Sampling mid-transition leaves a
   // layout only the manual call can correct.
   await page.evaluate(async () => {
-    await (window as Window & { justif?: { reconfigure: () => Promise<void> } }).justif!.reconfigure();
+    await (
+      window as Window & { justif?: { reconfigure: () => Promise<void> } }
+    ).justif!.reconfigure();
   });
   await page.waitForTimeout(300);
   const afterManual = await layout();

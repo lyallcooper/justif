@@ -120,7 +120,8 @@ describe("jointAfterLine", () => {
     box("t"),
   ];
   const para = paraOf(items);
-  const after = (end: number, hyphenated = false) => jointAfterLine(para, lineOver(0, end, { hyphenated }));
+  const after = (end: number, hyphenated = false) =>
+    jointAfterLine(para, lineOver(0, end, { hyphenated }));
 
   it("renders a break at a word space as a space", () => {
     expect(after(1)).toEqual({ joint: "space", void: false });
@@ -275,7 +276,12 @@ describe("terminalSplit and hangCarrierShed", () => {
       terminal: ",",
       after: " ",
     });
-    expect(terminalSplit("")).toEqual({ before: "", prev: undefined, terminal: undefined, after: "" });
+    expect(terminalSplit("")).toEqual({
+      before: "",
+      prev: undefined,
+      terminal: undefined,
+      after: "",
+    });
   });
 
   it("sheds the hang and pad from the terminal cluster", () => {
@@ -332,11 +338,7 @@ describe("buildRenderSegments", () => {
     );
     // The first space continues the segment it follows; the last opens the
     // next run's segment, where it must not become a break opportunity.
-    expect(segments.map((s) => s.text)).toEqual([
-      "a link to ",
-      "another page",
-      "\u00A0and back",
-    ]);
+    expect(segments.map((s) => s.text)).toEqual(["a link to ", "another page", "\u00A0and back"]);
     expect(segments.map((s) => s.adjustableSpaceCount)).toEqual([3, 1, 2]);
   });
 
@@ -413,7 +415,12 @@ describe("buildRenderSegments", () => {
           text: "word",
           ancestors: [b],
           ...(decorated
-            ? { padStartPx: 3, boxStartProtrusionPx: 3, boxStartProtrusionOwner: b, boxEndProtrusionOwner: b }
+            ? {
+                padStartPx: 3,
+                boxStartProtrusionPx: 3,
+                boxStartProtrusionOwner: b,
+                boxEndProtrusionOwner: b,
+              }
             : {}),
         },
         {
@@ -506,11 +513,9 @@ describe("buildRenderSegments", () => {
   });
 
   it("shaves a wide no-break space back to the space the model priced", () => {
-    const scan = scanOf(
-      [{ text: "plain" }, { text: " linked", ancestors: [element("a")] }],
-      {},
-      [fontSpec("widenbsp")],
-    );
+    const scan = scanOf([{ text: "plain" }, { text: " linked", ancestors: [element("a")] }], {}, [
+      fontSpec("widenbsp"),
+    ]);
     const { segments } = segment(scan, 1000);
     expect(segments[1]!.text).toBe("\u00A0linked");
     expect(segments[1]!.marginStartPx).toBe(-4);
@@ -519,10 +524,9 @@ describe("buildRenderSegments", () => {
 
   it("renders a floated first letter as the first segment's prefix", () => {
     const style = [["float", "left"]] as const;
-    const scan = scanOf(
-      [{ text: `O${PROSE}`, flowExclusion: { start: 0, end: 1 } }],
-      { floatIntrusion: { kind: "first-letter", lines: 2, inlineSize: 30, style } as never },
-    );
+    const scan = scanOf([{ text: `O${PROSE}`, flowExclusion: { start: 0, end: 1 } }], {
+      floatIntrusion: { kind: "first-letter", lines: 2, inlineSize: 30, style } as never,
+    });
     const { segments } = segment(scan, [130, 130, 160]);
     expect(segments[0]!.floatedPrefix).toBe("O");
     expect(segments[0]!.floatedStyle).toBe(style);
@@ -532,10 +536,17 @@ describe("buildRenderSegments", () => {
 
   it("hangs a hyphen beside a float from its own advance", () => {
     const scan = scanOf([{ text: "extraordinary circumstances" }], {
-      floatIntrusion: { kind: "element", lines: 1, inlineSize: 40, source: element("img") } as never,
+      floatIntrusion: {
+        kind: "element",
+        lines: 1,
+        inlineSize: 40,
+        source: element("img"),
+      } as never,
     });
     const { metrics, edges, para } = itemsOf(scan, { hyphenate: hyphenateEnUS });
-    const hyphenAt = para.items.findIndex((item) => item.type === ItemType.Penalty && item.width > 0);
+    const hyphenAt = para.items.findIndex(
+      (item) => item.type === ItemType.Penalty && item.width > 0,
+    );
     expect(hyphenAt).toBeGreaterThan(0);
     const lines = [
       lineOver(0, hyphenAt, { hyphenated: true, rightHang: 2 }),

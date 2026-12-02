@@ -8,8 +8,7 @@ import { native, enhanced, panes, nativePane, enhancedPane } from "./dom.js";
 let stackAligned = false;
 /** Alignable blocks of a column: the deviation overlay appends .gapmark
  * divs as direct article children, which must not shift the pairing. */
-const blocksOf = (host) =>
-  [...host.children].filter((el) => !el.classList.contains("gapmark"));
+const blocksOf = (host) => [...host.children].filter((el) => !el.classList.contains("gapmark"));
 /** Each block's own stylesheet margin-bottom (a <pre> differs from a
  * <p>), captured by alignStack while inline margins are cleared. */
 const naturalGap = new WeakMap();
@@ -136,10 +135,7 @@ function alignVisiblePairs() {
 /** Re-pins the paragraphs near the viewport once per frame while justif
  * re-lays out in the flicker view. */
 export function queueVisibleAlignment() {
-  if (
-    document.body.classList.contains("flicker-mode") &&
-    !visibleAlignQueued
-  ) {
+  if (document.body.classList.contains("flicker-mode") && !visibleAlignQueued) {
     visibleAlignQueued = true;
     // Anchored: the alignment pins enhanced paragraphs to NATIVE
     // tops, and the (hidden) native layer reflows wholesale on every

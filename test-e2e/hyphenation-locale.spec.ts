@@ -14,7 +14,7 @@ function dropInPage(body: string): string {
   );
 }
 
-test("the drop-in hyphenates İ words in a lang=\"tr\" paragraph", async ({ page }) => {
+test('the drop-in hyphenates İ words in a lang="tr" paragraph', async ({ page }) => {
   // Every word holds an İ, which the default lowercase mapping turns into
   // i + U+0307: a hyphenator handed that form offers no usable break, so
   // without Turkish folding this paragraph could not hyphenate at all.
@@ -22,7 +22,10 @@ test("the drop-in hyphenates İ words in a lang=\"tr\" paragraph", async ({ page
     "İstanbul İngilizce İstatistikleri İlkokullarında İşletmecilerin İhracatçılarının " +
     "İnsanlığın İlerlemesindeki İzmirlilerin İletişimcilerinin İSTANBULLULAR BİLGİSAYARCILAR";
   await page.route(`**${PAGE}`, (route) =>
-    route.fulfill({ contentType: "text/html", body: dropInPage(`<p id="tr" lang="tr">${words}</p>`) }),
+    route.fulfill({
+      contentType: "text/html",
+      body: dropInPage(`<p id="tr" lang="tr">${words}</p>`),
+    }),
   );
   await page.goto(PAGE);
   await page.waitForFunction(() => (window as Window & { justif?: unknown }).justif !== undefined);

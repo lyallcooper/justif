@@ -188,7 +188,10 @@ const HEADS = ["onon", "esea"];
  * vertical stem. Their mean centroid defines where an ordinary letter's ink
  * sits, and their mean side bearing defines the ink line a glyph may indent
  * back to. */
-const STEM_REFERENCE = { l: ["n", "h", "m", "u", "r", "b", "p", "k"], r: ["d", "h", "n", "m", "u", "l", "k", "q"] };
+const STEM_REFERENCE = {
+  l: ["n", "h", "m", "u", "r", "b", "p", "k"],
+  r: ["d", "h", "n", "m", "u", "l", "k", "q"],
+};
 /** The letters that actually begin and end lines: their scatter is the
  * measurement's own noise on this face. */
 const POPULATION = {
@@ -374,8 +377,7 @@ function measure(spec: Required<OpticalFontSpec>): ProtrusionTable | undefined {
     applyFont();
   }
   const monoAdvances = ["i", "W", ".", "m"].map(advance);
-  const monospace =
-    Math.max(...monoAdvances) - Math.min(...monoAdvances) <= 0.01;
+  const monospace = Math.max(...monoAdvances) - Math.min(...monoAdvances) <= 0.01;
 
   // Only the leading window is rasterized and read back.
   const pad = Math.round(RASTER_PX * 0.5); // ink hanging before the pen still counts
@@ -383,9 +385,7 @@ function measure(spec: Required<OpticalFontSpec>): ProtrusionTable | undefined {
   const strip = pad + win;
   const asc = Math.round(RASTER_PX * 1.05);
   const cellH = asc + Math.round(RASTER_PX * 0.4);
-  const gridFor = (
-    count: number,
-  ): { columns: number; width: number; height: number } => {
+  const gridFor = (count: number): { columns: number; width: number; height: number } => {
     const columns = Math.min(RASTER_COLUMNS, Math.max(1, count));
     return {
       columns,
@@ -488,7 +488,9 @@ function measure(spec: Required<OpticalFontSpec>): ProtrusionTable | undefined {
     geometry = new Map(
       glyphs.flatMap((g, i) => {
         const m = measured[i];
-        return m === null || m === undefined ? [] : [[g, { centre: m.centre, mass: m.mass / nMass }] as const];
+        return m === null || m === undefined
+          ? []
+          : [[g, { centre: m.centre, mass: m.mass / nMass }] as const];
       }),
     );
   } catch {
@@ -514,10 +516,7 @@ function measure(spec: Required<OpticalFontSpec>): ProtrusionTable | undefined {
     strings.forEach((s, i) => {
       const cellX = (i % grid.columns) * strip;
       const cellY = Math.floor(i / grid.columns) * cellH;
-      const x =
-        side === "l"
-          ? cellX + pad
-          : cellX + strip - pad - advance(s);
+      const x = side === "l" ? cellX + pad : cellX + strip - pad - advance(s);
       fillClippedToColumn(s, x, cellY + asc, cellX, grid.height);
     });
     const img = draw.getImageData(0, 0, grid.width, grid.height);
@@ -615,7 +614,8 @@ function measure(spec: Required<OpticalFontSpec>): ProtrusionTable | undefined {
     const noise =
       pop.length < 2
         ? 0
-        : NOISE_K * Math.sqrt(pop.reduce((sum, v) => sum + (v - popMean) ** 2, 0) / (pop.length - 1));
+        : NOISE_K *
+          Math.sqrt(pop.reduce((sum, v) => sum + (v - popMean) ** 2, 0) / (pop.length - 1));
     for (const ch of CANDIDATES) {
       const mu = meanOf(ch);
       if (mu === null) continue;

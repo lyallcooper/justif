@@ -34,17 +34,33 @@ const FONTS = /** @type {const} */ (["ebg", "ppl", "ptm", "bch", "pmn", "ugm"]);
 // skipped (encoding-specific slots, accent commands).
 /** @type {Record<string, string>} */
 const NAME_MAP = {
-  "\\AE": "Æ", "\\OE": "Œ", "\\%": "%", "\\#": "#", "{,}": ",", "{=}": "=",
-  "\\textendash": "–", "\\textemdash": "—",
-  "\\textquoteleft": "‘", "\\textquoteright": "’",
-  "\\textquotedblleft": "“", "\\textquotedblright": "”",
-  "\\quotesinglbase": "‚", "\\quotedblbase": "„",
-  "\\guilsinglleft": "‹", "\\guilsinglright": "›",
-  "\\guillemotleft": "«", "\\guillemotright": "»",
-  "\\textexclamdown": "¡", "\\textquestiondown": "¿",
-  "\\textbraceleft": "{", "\\textbraceright": "}",
-  "\\textless": "<", "\\textgreater": ">",
-  "\\textbackslash": "\\", "\\textbar": "|", "\\textquotedbl": '"',
+  "\\AE": "Æ",
+  "\\OE": "Œ",
+  "\\%": "%",
+  "\\#": "#",
+  "{,}": ",",
+  "{=}": "=",
+  "\\textendash": "–",
+  "\\textemdash": "—",
+  "\\textquoteleft": "‘",
+  "\\textquoteright": "’",
+  "\\textquotedblleft": "“",
+  "\\textquotedblright": "”",
+  "\\quotesinglbase": "‚",
+  "\\quotedblbase": "„",
+  "\\guilsinglleft": "‹",
+  "\\guilsinglright": "›",
+  "\\guillemotleft": "«",
+  "\\guillemotright": "»",
+  "\\textexclamdown": "¡",
+  "\\textquestiondown": "¿",
+  "\\textbraceleft": "{",
+  "\\textbraceright": "}",
+  "\\textless": "<",
+  "\\textgreater": ">",
+  "\\textbackslash": "\\",
+  "\\textbar": "|",
+  "\\textquotedbl": '"',
 };
 
 /** @type {string} */
@@ -108,8 +124,10 @@ function parseInto(table, block, font) {
     // One or more `token = {l, r}` assignments per line.
     for (const m of content.matchAll(/([^\s=,{}]+|\{,\}|\{=\})\s*=\s*\{([^{}]*)\}/g)) {
       const token = m[1] ?? "";
-      if (token === "name" || token === "load" || token === "encoding" || token === "family") continue;
-      const ch = NAME_MAP[token] ?? (/^[^\\%]$|^[^\\]$/.test(token) && token.length === 1 ? token : null);
+      if (token === "name" || token === "load" || token === "encoding" || token === "family")
+        continue;
+      const ch =
+        NAME_MAP[token] ?? (/^[^\\%]$|^[^\\]$/.test(token) && token.length === 1 ? token : null);
       if (ch === null || ch === undefined) continue;
       const [l, r] = (m[2] ?? "").split(",").map((s) => parseInt(s.trim(), 10));
       /** @type {Protrusion} */

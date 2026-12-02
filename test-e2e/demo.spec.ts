@@ -8,9 +8,7 @@ import { expect, type Page, test } from "@playwright/test";
  */
 async function freshVisit(page: Page): Promise<void> {
   await page.goto("/demo/");
-  await page.waitForFunction(
-    () => !document.documentElement.classList.contains("fonts-loading"),
-  );
+  await page.waitForFunction(() => !document.documentElement.classList.contains("fonts-loading"));
 }
 
 /**
@@ -55,7 +53,7 @@ interface DemoFace {
 /** Every face the demo serves, from the manifest the font build writes. */
 async function fontFaces(): Promise<DemoFace[]> {
   const module = new URL("../demo/fonts/manifest.js", import.meta.url).href;
-  const { FAMILIES } = await import(module) as { FAMILIES: Array<{ faces: DemoFace[] }> };
+  const { FAMILIES } = (await import(module)) as { FAMILIES: Array<{ faces: DemoFace[] }> };
   return FAMILIES.flatMap((family) => family.faces);
 }
 
@@ -75,10 +73,11 @@ test("favicon SVG adapts to the preferred color scheme", async ({ page }) => {
   await expect(icon).toHaveCount(1);
   await expect(icon).toHaveAttribute("href", "./favicon.svg?v=2");
 
-  const renderedColors = () => page.evaluate(() => ({
-    background: getComputedStyle(document.getElementById("Rounded-Rectangle")!).fill,
-    mark: getComputedStyle(document.getElementById("J")!).fill,
-  }));
+  const renderedColors = () =>
+    page.evaluate(() => ({
+      background: getComputedStyle(document.getElementById("Rounded-Rectangle")!).fill,
+      mark: getComputedStyle(document.getElementById("J")!).fill,
+    }));
 
   await page.emulateMedia({ colorScheme: "light" });
   await page.goto("/demo/favicon.svg?v=2");
@@ -128,22 +127,29 @@ test("appearance control supports system, light, and dark modes", async ({ page 
 
 test("the browser's theme colour matches the page in every appearance", async ({ page }) => {
   // The colour a browser would tint its chrome with, next to the page's own.
-  const colours = () => page.evaluate(() => {
-    const active = [...document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')]
-      .filter((meta) => matchMedia(meta.media || "all").matches);
-    const probe = document.createElement("i");
-    document.body.append(probe);
-    const resolved = active.map((meta) => {
-      probe.style.color = meta.content;
-      return getComputedStyle(probe).color;
+  const colours = () =>
+    page.evaluate(() => {
+      const active = [
+        ...document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'),
+      ].filter((meta) => matchMedia(meta.media || "all").matches);
+      const probe = document.createElement("i");
+      document.body.append(probe);
+      const resolved = active.map((meta) => {
+        probe.style.color = meta.content;
+        return getComputedStyle(probe).color;
+      });
+      probe.remove();
+      return { theme: resolved, page: getComputedStyle(document.documentElement).backgroundColor };
     });
-    probe.remove();
-    return { theme: resolved, page: getComputedStyle(document.documentElement).backgroundColor };
-  });
-  const expectMatch = () => expect.poll(async () => {
-    const { theme, page: background } = await colours();
-    return theme.length === 1 && theme[0] === background ? "match" : JSON.stringify({ theme, background });
-  }).toBe("match");
+  const expectMatch = () =>
+    expect
+      .poll(async () => {
+        const { theme, page: background } = await colours();
+        return theme.length === 1 && theme[0] === background
+          ? "match"
+          : JSON.stringify({ theme, background });
+      })
+      .toBe("match");
 
   await page.emulateMedia({ colorScheme: "light" });
   await page.goto("/demo/");
@@ -369,9 +375,7 @@ test("the drop cap sinks three to five lines with the measure", async ({ page })
 
 test("the drop cap keeps its step when the text is re-justified", async ({ page }) => {
   await page.goto("/demo/");
-  await page.waitForFunction(
-    () => !document.documentElement.classList.contains("fonts-loading"),
-  );
+  await page.waitForFunction(() => !document.documentElement.classList.contains("fonts-loading"));
   await page.click("#dock-toggle");
   // Install the sample at the five-line step, then step DOWN to three: the
   // justified column renders a CLONE of the authored float, so the narrower
@@ -421,12 +425,12 @@ test("long-paragraph stress sample is one very long paragraph", async ({ page })
     timeout: 15_000,
   });
   await expect(page.locator("#native br")).toHaveCount(0);
-  await expect(page.locator("#native > p")).toContainText(
-    "theyre all so different Boylan",
-  );
-  expect(await page.locator("#native").evaluate((element) =>
-    (element.textContent ?? "").trim().split(/\s+/).length,
-  )).toBe(4_401);
+  await expect(page.locator("#native > p")).toContainText("theyre all so different Boylan");
+  expect(
+    await page
+      .locator("#native")
+      .evaluate((element) => (element.textContent ?? "").trim().split(/\s+/).length),
+  ).toBe(4_401);
 });
 
 test("flicker mode places the fleuron below both text layers", async ({ page }) => {
@@ -458,9 +462,9 @@ test("flicker mode places the fleuron below both text layers", async ({ page }) 
   ).toBeGreaterThan(0);
 
   await page.click("#view-side");
-  expect(await page.locator(".panes").evaluate((element: HTMLElement) =>
-    element.style.minHeight,
-  )).toBe("");
+  expect(
+    await page.locator(".panes").evaluate((element: HTMLElement) => element.style.minHeight),
+  ).toBe("");
 });
 
 test("each sample's text is fetched only when it is shown", async ({ page }) => {
@@ -500,9 +504,9 @@ test("a sample that cannot be fetched leaves the shown one in place", async ({ p
   await expect(page.locator("#enhanced > p").first()).toContainText(
     "Perhaps it doesn’t understand English",
   );
-  expect(await page.evaluate(() =>
-    JSON.parse(localStorage.getItem("justif-demo-params")!).sample,
-  )).toBe("aliceExcerpt");
+  expect(
+    await page.evaluate(() => JSON.parse(localStorage.getItem("justif-demo-params")!).sample),
+  ).toBe("aliceExcerpt");
   expect(errors.length).toBeGreaterThan(0);
 });
 
@@ -519,9 +523,9 @@ test("a saved sample that cannot be fetched opens the default one", async ({ pag
     "Perhaps it doesn’t understand English",
   );
   // The saved choice is kept for a visit that can fetch it.
-  expect(await page.evaluate(() =>
-    JSON.parse(localStorage.getItem("justif-demo-params")!).sample,
-  )).toBe("tale");
+  expect(
+    await page.evaluate(() => JSON.parse(localStorage.getItem("justif-demo-params")!).sample),
+  ).toBe("tale");
 });
 
 test("Frankenstein excerpt is available as a sample", async ({ page }) => {
@@ -555,14 +559,11 @@ test("RFC 2324 is available as a quoted technical sample", async ({ page }) => {
 test("sample menu groups entries by type", async ({ page }) => {
   await page.goto("/demo/");
 
-  expect(await page.locator("#sample optgroup").evaluateAll((groups) =>
-    groups.map((group) => group.getAttribute("label")),
-  )).toEqual([
-    "Prose",
-    "Technical",
-    "Typography",
-    "Other scripts",
-  ]);
+  expect(
+    await page
+      .locator("#sample optgroup")
+      .evaluateAll((groups) => groups.map((group) => group.getAttribute("label"))),
+  ).toEqual(["Prose", "Technical", "Typography", "Other scripts"]);
   await expect(page.locator('#sample optgroup[label="Prose"] option')).toHaveCount(5);
   await expect(page.locator('#sample optgroup[label="Technical"] option')).toHaveCount(3);
   await expect(page.locator('#sample optgroup[label="Typography"] option')).toHaveCount(1);
@@ -709,27 +710,31 @@ test("gap highlights use a symmetric grayscale ramp", async ({ page }) => {
   await page.click("#dock-toggle");
 
   // Loose and tight spaces share one mark; only its opacity varies.
-  const palette = () => page.evaluate(() => {
-    const swatch = document.createElement("span");
-    swatch.className = "gapmark";
-    document.body.append(swatch);
-    const background = getComputedStyle(swatch, "::after").backgroundColor;
-    swatch.remove();
-    return background;
-  });
+  const palette = () =>
+    page.evaluate(() => {
+      const swatch = document.createElement("span");
+      swatch.className = "gapmark";
+      document.body.append(swatch);
+      const background = getComputedStyle(swatch, "::after").backgroundColor;
+      swatch.remove();
+      return background;
+    });
 
   await page.click("#theme-light");
   expect(await palette()).toBe("rgb(0, 0, 0)");
 
   await page.check("#deviation");
   await page.locator(".gapmark").first().waitFor();
-  const ramp = await page.locator(".gapmark").first().evaluate((mark: HTMLElement) => ({
-    opacity: Number(mark.style.opacity),
-    deviation: Number(mark.title.match(/([+-]?\d+)%/)![1]) / 100,
-    hostHeight: mark.getBoundingClientRect().height,
-    boxHeight: parseFloat(getComputedStyle(mark, "::after").height),
-    boxTop: parseFloat(getComputedStyle(mark, "::after").top),
-  }));
+  const ramp = await page
+    .locator(".gapmark")
+    .first()
+    .evaluate((mark: HTMLElement) => ({
+      opacity: Number(mark.style.opacity),
+      deviation: Number(mark.title.match(/([+-]?\d+)%/)![1]) / 100,
+      hostHeight: mark.getBoundingClientRect().height,
+      boxHeight: parseFloat(getComputedStyle(mark, "::after").height),
+      boxTop: parseFloat(getComputedStyle(mark, "::after").top),
+    }));
   const ratio = 1 + ramp.deviation;
   const magnitude = ratio > 0 ? Math.max(ratio, 1 / ratio) : Infinity;
   const expectedOpacity = Math.min(1, (magnitude - 1.3) / (3 - 1.3));
@@ -772,8 +777,12 @@ test("metrics read the drop cap as neither a word space nor a line", async ({ pa
     const float = article.querySelector(".dropcap-group")!.getBoundingClientRect();
     return [...article.querySelectorAll(".gapmark")].filter((mark) => {
       const r = mark.getBoundingClientRect();
-      return r.right > float.left + 1 && r.left < float.right - 1 &&
-        r.bottom > float.top + 1 && r.top < float.bottom - 1;
+      return (
+        r.right > float.left + 1 &&
+        r.left < float.right - 1 &&
+        r.bottom > float.top + 1 &&
+        r.top < float.bottom - 1
+      );
     }).length;
   });
   expect(marksOverFloat).toBe(0);
@@ -783,48 +792,52 @@ test("metrics read the drop cap as neither a word space nor a line", async ({ pa
   // Retried until it holds: the table is re-analysed a moment after the text
   // changes, and until then it still describes the sample shown before.
   await expect(async () => {
-  const counts = await page.evaluate(() => {
-    const bodyLines = (article: Element) => {
-      const range = document.createRange();
-      let total = 0;
-      for (const p of article.querySelectorAll("p")) {
-        const tops: number[] = [];
-        const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
-        for (let n = walker.nextNode(); n !== null; n = walker.nextNode()) {
-          const parent = n.parentElement!;
-          if (parent.closest(".dropcap-group") !== null) continue;
-          const re = /\S+/g;
-          let m;
-          while ((m = re.exec(n.nodeValue ?? "")) !== null) {
-            range.setStart(n, m.index);
-            range.setEnd(n, m.index + m[0].length);
-            for (const r of range.getClientRects()) {
-              if (r.width > 0) tops.push(r.top);
+    const counts = await page.evaluate(() => {
+      const bodyLines = (article: Element) => {
+        const range = document.createRange();
+        let total = 0;
+        for (const p of article.querySelectorAll("p")) {
+          const tops: number[] = [];
+          const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+          for (let n = walker.nextNode(); n !== null; n = walker.nextNode()) {
+            const parent = n.parentElement!;
+            if (parent.closest(".dropcap-group") !== null) continue;
+            const re = /\S+/g;
+            let m;
+            while ((m = re.exec(n.nodeValue ?? "")) !== null) {
+              range.setStart(n, m.index);
+              range.setEnd(n, m.index + m[0].length);
+              for (const r of range.getClientRects()) {
+                if (r.width > 0) tops.push(r.top);
+              }
             }
           }
+          tops.sort((a, b) => a - b);
+          total += tops.filter((top, i) => i === 0 || top - tops[i - 1]! >= 10).length;
         }
-        tops.sort((a, b) => a - b);
-        total += tops.filter((top, i) => i === 0 || top - tops[i - 1]! >= 10).length;
-      }
-      return total;
-    };
-    const reported = document.querySelector("#metrics table")!
-      .querySelector("tbody tr")!.querySelectorAll("td");
-    return {
-      native: { measured: bodyLines(document.getElementById("native")!),
-        reported: parseFloat(reported[0]!.textContent ?? "") },
-      enhanced: { measured: bodyLines(document.getElementById("enhanced")!),
-        reported: parseFloat(reported[1]!.textContent ?? "") },
-    };
-  });
-  expect(counts.native.reported).toBe(counts.native.measured);
-  expect(counts.enhanced.reported).toBe(counts.enhanced.measured);
+        return total;
+      };
+      const reported = document
+        .querySelector("#metrics table")!
+        .querySelector("tbody tr")!
+        .querySelectorAll("td");
+      return {
+        native: {
+          measured: bodyLines(document.getElementById("native")!),
+          reported: parseFloat(reported[0]!.textContent ?? ""),
+        },
+        enhanced: {
+          measured: bodyLines(document.getElementById("enhanced")!),
+          reported: parseFloat(reported[1]!.textContent ?? ""),
+        },
+      };
+    });
+    expect(counts.native.reported).toBe(counts.native.measured);
+    expect(counts.enhanced.reported).toBe(counts.enhanced.measured);
   }).toPass({ timeout: 15_000 });
 });
 
-test("metrics that do not apply to unspaced text are left out and unranked", async ({
-  page,
-}) => {
+test("metrics that do not apply to unspaced text are left out and unranked", async ({ page }) => {
   await page.goto("/demo/");
   await page.click("#dock-toggle");
   await selectSample(page, "soseki");
@@ -926,9 +939,7 @@ test("hyphenated breaks count lines ending in a hyphen, alike in both columns", 
 test("comparison controls stay stable and explain flicker once", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/demo/");
-  await page.waitForFunction(
-    () => !document.documentElement.classList.contains("fonts-loading"),
-  );
+  await page.waitForFunction(() => !document.documentElement.classList.contains("fonts-loading"));
 
   await expect(page.locator("#dock-bar > .view-toggle")).toBeVisible();
   await expect(page.locator("#dock-body")).toBeHidden();
@@ -1027,9 +1038,7 @@ test("flicker toast uses touch wording on coarse pointers", async ({ browser }) 
 test("narrow windows use Alice in the flicker view", async ({ page }) => {
   await page.setViewportSize({ width: 455, height: 844 });
   await page.goto("/demo/");
-  await page.waitForFunction(
-    () => !document.documentElement.classList.contains("fonts-loading"),
-  );
+  await page.waitForFunction(() => !document.documentElement.classList.contains("fonts-loading"));
 
   const sample = page.locator("#sample");
   const measure = page.locator("#measure");
@@ -1069,15 +1078,14 @@ test("narrow windows use Alice in the flicker view", async ({ page }) => {
 test("comparison views retain independent widths", async ({ page }) => {
   await page.setViewportSize({ width: 500, height: 844 });
   await page.goto("/demo/");
-  await page.waitForFunction(
-    () => !document.documentElement.classList.contains("fonts-loading"),
-  );
+  await page.waitForFunction(() => !document.documentElement.classList.contains("fonts-loading"));
 
   const measure = page.locator("#measure");
-  const setMeasure = (value: string) => measure.evaluate((el: HTMLInputElement, next) => {
-    el.value = next;
-    el.dispatchEvent(new Event("input", { bubbles: true }));
-  }, value);
+  const setMeasure = (value: string) =>
+    measure.evaluate((el: HTMLInputElement, next) => {
+      el.value = next;
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    }, value);
 
   await expect(measure).toHaveValue("13");
   await page.click("#view-flicker");
@@ -1092,10 +1100,12 @@ test("comparison views retain independent widths", async ({ page }) => {
   await page.click("#view-side");
   await expect(measure).toHaveValue("15");
 
-  expect(await page.evaluate(() => {
-    const saved = JSON.parse(localStorage.getItem("justif-demo-params")!);
-    return saved.measureByView;
-  })).toEqual({ side: 15, flicker: 18 });
+  expect(
+    await page.evaluate(() => {
+      const saved = JSON.parse(localStorage.getItem("justif-demo-params")!);
+      return saved.measureByView;
+    }),
+  ).toEqual({ side: 15, flicker: 18 });
 
   await page.reload();
   await expect(measure).toHaveValue("15");
@@ -1114,9 +1124,7 @@ test("line-start inline code halo protrudes while its text aligns to the measure
   page,
 }) => {
   await page.goto("/demo/");
-  await page.waitForFunction(
-    () => !document.documentElement.classList.contains("fonts-loading"),
-  );
+  await page.waitForFunction(() => !document.documentElement.classList.contains("fonts-loading"));
   await page.click("#dock-toggle");
   await selectSample(page, "tech");
   await page.locator("#measure").evaluate((el: HTMLInputElement) => {
@@ -1171,9 +1179,7 @@ test("punctuation protrudes at an internal slice of the technical code halo", as
   browserName,
 }) => {
   await page.goto("/demo/");
-  await page.waitForFunction(
-    () => !document.documentElement.classList.contains("fonts-loading"),
-  );
+  await page.waitForFunction(() => !document.documentElement.classList.contains("fonts-loading"));
   await page.click("#dock-toggle");
   await selectSample(page, "tech");
   await page.locator("#measure").evaluate((el: HTMLInputElement) => {
@@ -1203,9 +1209,7 @@ test("punctuation protrudes at an internal slice of the technical code halo", as
     };
     // Two frames head start: lets already-queued observer/rAF slices begin,
     // so the first sample doesn't read a pre-correction DOM as "settled".
-    await new Promise<void>((r) =>
-      requestAnimationFrame(() => requestAnimationFrame(() => r())),
-    );
+    await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
     const deadline = performance.now() + 2000;
     let previous: string | null = null;
     for (;;) {
@@ -1242,9 +1246,7 @@ test("punctuation protrudes at an internal slice of the technical code halo", as
 
 test("protrusion off keeps the technical sample's 13em code halo inside", async ({ page }) => {
   await page.goto("/demo/");
-  await page.waitForFunction(
-    () => !document.documentElement.classList.contains("fonts-loading"),
-  );
+  await page.waitForFunction(() => !document.documentElement.classList.contains("fonts-loading"));
   await page.click("#dock-toggle");
   await selectSample(page, "tech");
   await page.locator("#measure").evaluate((el: HTMLInputElement) => {
@@ -1295,19 +1297,14 @@ test("protrusion off keeps the technical sample's 13em code halo inside", async 
 
   expect(geometry.codeMarginStart).toBe(0);
   expect(geometry.haloLeft).toBeGreaterThanOrEqual(geometry.contentLeft - 0.5);
-  expect(
-    geometry.haloRight - geometry.contentRight,
-    JSON.stringify(geometry),
-  ).toBeLessThanOrEqual(0.5);
+  expect(geometry.haloRight - geometry.contentRight, JSON.stringify(geometry)).toBeLessThanOrEqual(
+    0.5,
+  );
 });
 
-test("a code chip continuing across a line repaints its internal slice edge", async ({
-  page,
-}) => {
+test("a code chip continuing across a line repaints its internal slice edge", async ({ page }) => {
   await page.goto("/demo/");
-  await page.waitForFunction(
-    () => !document.documentElement.classList.contains("fonts-loading"),
-  );
+  await page.waitForFunction(() => !document.documentElement.classList.contains("fonts-loading"));
   await page.click("#dock-toggle");
   await selectSample(page, "rfc2324");
   await page.locator("#measure").evaluate((el: HTMLInputElement) => {
@@ -1366,18 +1363,25 @@ test("a touch scroll in flicker view never reveals the browser rendering", async
       if (document.body.classList.contains("show-browser")) w.revealed++;
     }).observe(document.body, { attributes: true, attributeFilter: ["class"] });
   });
-  const revealed = () =>
-    page.evaluate(() => (window as unknown as { revealed: number }).revealed);
+  const revealed = () => page.evaluate(() => (window as unknown as { revealed: number }).revealed);
 
   // The pointer stream a scroll produces: a touch that moves straight away and
   // is then cancelled when the browser takes over the pan.
   await page.evaluate(async () => {
     const target = document.querySelector("#enhanced p")!;
     const fire = (type: string, y: number) =>
-      target.dispatchEvent(new PointerEvent(type, {
-        bubbles: true, cancelable: true, pointerType: "touch", pointerId: 7,
-        isPrimary: true, button: type === "pointermove" ? -1 : 0, clientX: 200, clientY: y,
-      }));
+      target.dispatchEvent(
+        new PointerEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          pointerType: "touch",
+          pointerId: 7,
+          isPrimary: true,
+          button: type === "pointermove" ? -1 : 0,
+          clientX: 200,
+          clientY: y,
+        }),
+      );
     const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
     fire("pointerdown", 500);
     for (let y = 490; y >= 440; y -= 10) {
@@ -1394,10 +1398,16 @@ test("a touch scroll in flicker view never reveals the browser rendering", async
     // And a real one, through the browser's own gesture handling.
     const cdp = await context.newCDPSession(page);
     let y = 600;
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 200, y }] });
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x: 200, y }],
+    });
     for (let i = 0; i < 10; i++) {
       y -= 25;
-      await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: 200, y }] });
+      await cdp.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: [{ x: 200, y }],
+      });
     }
     await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     await page.waitForTimeout(300);
@@ -1407,10 +1417,18 @@ test("a touch scroll in flicker view never reveals the browser rendering", async
 
   // A deliberate press still reveals it, and releasing restores justif.
   await page.evaluate(() => {
-    document.querySelector("#enhanced p")!.dispatchEvent(new PointerEvent("pointerdown", {
-      bubbles: true, cancelable: true, pointerType: "touch", pointerId: 8,
-      isPrimary: true, button: 0, clientX: 200, clientY: 400,
-    }));
+    document.querySelector("#enhanced p")!.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        bubbles: true,
+        cancelable: true,
+        pointerType: "touch",
+        pointerId: 8,
+        isPrimary: true,
+        button: 0,
+        clientX: 200,
+        clientY: 400,
+      }),
+    );
   });
   await expect(page.locator("body")).toHaveClass(/show-browser/, { timeout: 1000 });
   await page.evaluate(() => {
@@ -1449,9 +1467,7 @@ test("the flicker reveal works from the keyboard", async ({ page }) => {
   await page.keyboard.up("Space");
 });
 
-test("info popovers are placed beside their button before they first paint", async ({
-  page,
-}) => {
+test("info popovers are placed beside their button before they first paint", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await freshVisit(page);
   await page.click("#dock-toggle");
@@ -1528,9 +1544,12 @@ test("a failed re-justification is reported, not left unhandled", async ({ page 
     } as unknown as typeof ResizeObserver;
   });
   const outcome = Promise.race([
-    page.waitForEvent("console", (message) =>
-      message.type() === "error" && message.text().includes("observer unavailable"),
-    ).then(() => "logged"),
+    page
+      .waitForEvent(
+        "console",
+        (message) => message.type() === "error" && message.text().includes("observer unavailable"),
+      )
+      .then(() => "logged"),
     page.waitForEvent("pageerror").then((error) => error.message),
   ]);
   await page.click("#dock-toggle");
@@ -1598,16 +1617,14 @@ test("landmarks, groups and controls have clean accessible names", async ({ page
   const toggle = page.locator("#dock-toggle");
   await expect(toggle).toHaveAccessibleName("controls & metrics");
   await expect(toggle).toHaveAttribute("aria-controls", "dock-body");
-  await expect(page.getByRole("complementary", { name: "controls & metrics" }))
-    .toHaveCount(1);
+  await expect(page.getByRole("complementary", { name: "controls & metrics" })).toHaveCount(1);
 
   await toggle.click();
   await expect(toggle).toHaveAccessibleName("controls & metrics");
   for (const name of ["text", "features", "compare", "display"]) {
     await expect(page.getByRole("group", { name, exact: true })).toHaveCount(1);
   }
-  await expect(page.getByRole("group", { name: "features" }).locator("#expansion"))
-    .toHaveCount(1);
+  await expect(page.getByRole("group", { name: "features" }).locator("#expansion")).toHaveCount(1);
 
   const width = page.getByRole("slider", { name: "width", exact: true });
   await width.fill("13");
@@ -1621,10 +1638,14 @@ test("landmarks, groups and controls have clean accessible names", async ({ page
   await expect(page.getByRole("table", { name: "lines" })).toHaveCount(1);
   await expect(spacing.getByRole("rowheader", { name: "loosest space" })).toHaveCount(1);
   // Bold alone marks the better value; each one also says so in words.
-  await expect.poll(() => page.locator("#metrics td.better").count(), { timeout: 15_000 })
+  await expect
+    .poll(() => page.locator("#metrics td.better").count(), { timeout: 15_000 })
     .toBeGreaterThan(0);
-  const unspoken = await page.locator("#metrics td.better").evaluateAll((cells) =>
-    cells.filter((cell) => !/\(better\)$/.test(cell.textContent ?? "")).length);
+  const unspoken = await page
+    .locator("#metrics td.better")
+    .evaluateAll(
+      (cells) => cells.filter((cell) => !/\(better\)$/.test(cell.textContent ?? "")).length,
+    );
   expect(unspoken).toBe(0);
 
   await expect(page.locator('#sample option[value="soseki"]')).toHaveAttribute("lang", "ja");
@@ -1670,8 +1691,12 @@ test("info buttons offer a 24px target", async ({ page }) => {
       const r = el.getBoundingClientRect();
       const cx = r.left + r.width / 2;
       const cy = r.top + r.height / 2;
-      return [[-11.5, 0], [11.5, 0], [0, -11.5], [0, 11.5]].filter(([dx, dy]) =>
-        document.elementFromPoint(cx + dx!, cy + dy!) !== el).length;
+      return [
+        [-11.5, 0],
+        [11.5, 0],
+        [0, -11.5],
+        [0, 11.5],
+      ].filter(([dx, dy]) => document.elementFromPoint(cx + dx!, cy + dy!) !== el).length;
     });
     expect(missed, id).toBe(0);
   }
@@ -1697,8 +1722,7 @@ test("forced colours keep pressed toggles and uneven spaces visible", async ({ p
     document.body.append(probe);
     const canvas = getComputedStyle(probe).backgroundColor;
     probe.remove();
-    const opaque = (color: string) =>
-      color.replace(/^rgba?\(([^,]+,[^,]+,[^,)]+).*$/, "rgb($1)");
+    const opaque = (color: string) => color.replace(/^rgba?\(([^,]+,[^,]+,[^,)]+).*$/, "rgb($1)");
     const painted = (el: Element, pseudo?: string) => {
       const color = getComputedStyle(el, pseudo).backgroundColor;
       return opaque(/^rgba\(.*, 0\)$|^transparent$/.test(color) ? canvas : color);
@@ -1796,11 +1820,13 @@ test("layout controls re-lay out exactly as a fresh justify would", async ({ pag
   const steps: Array<[string, () => Promise<void>]> = [
     ["protrusion off", () => page.uncheck("#protrusion")],
     ["protrusion on", () => page.check("#protrusion")],
-    ["hang none", async () => void await page.selectOption("#hangpunct", "none")],
-    ["hang first line", async () =>
-      void await page.selectOption("#hangpunct", "first-line-and-line-ends")],
-    ["hang all edges", async () => void await page.selectOption("#hangpunct", "all-line-edges")],
-    ["hang line ends", async () => void await page.selectOption("#hangpunct", "line-end-only")],
+    ["hang none", async () => void (await page.selectOption("#hangpunct", "none"))],
+    [
+      "hang first line",
+      async () => void (await page.selectOption("#hangpunct", "first-line-and-line-ends")),
+    ],
+    ["hang all edges", async () => void (await page.selectOption("#hangpunct", "all-line-edges"))],
+    ["hang line ends", async () => void (await page.selectOption("#hangpunct", "line-end-only"))],
     ["expansion off", () => page.uncheck("#expansion")],
     ["expansion on", () => page.check("#expansion")],
     ["tracking off", () => page.uncheck("#tracking")],
@@ -1828,26 +1854,30 @@ test("layout controls re-lay out exactly as a fresh justify would", async ({ pag
   }
 });
 
-test("inline code fonts are ready before any sample with code is justified", async ({
-  page,
-}) => {
+test("inline code fonts are ready before any sample with code is justified", async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 800 });
   await freshVisit(page);
   await page.click("#dock-toggle");
   for (const sample of ["rfc2324", "showcase", "tech"]) {
     // Record the code face's state at the moment the new text is enhanced.
-    const status = page.evaluate(() => new Promise<string>((resolve) => {
-      const column = document.getElementById("enhanced")!;
-      const observer = new MutationObserver(() => {
-        if (column.querySelector("code .justif-seg") === null) return;
-        observer.disconnect();
-        const face = [...document.fonts].find((f) =>
-          f.family.replace(/"/g, "") === "Courier Prime" && f.style === "normal" &&
-          f.weight === "400");
-        resolve(face?.status ?? "missing");
-      });
-      observer.observe(column, { childList: true, subtree: true });
-    }));
+    const status = page.evaluate(
+      () =>
+        new Promise<string>((resolve) => {
+          const column = document.getElementById("enhanced")!;
+          const observer = new MutationObserver(() => {
+            if (column.querySelector("code .justif-seg") === null) return;
+            observer.disconnect();
+            const face = [...document.fonts].find(
+              (f) =>
+                f.family.replace(/"/g, "") === "Courier Prime" &&
+                f.style === "normal" &&
+                f.weight === "400",
+            );
+            resolve(face?.status ?? "missing");
+          });
+          observer.observe(column, { childList: true, subtree: true });
+        }),
+    );
     await selectSample(page, sample);
     expect(await status, sample).toBe("loaded");
   }
@@ -1855,8 +1885,10 @@ test("inline code fonts are ready before any sample with code is justified", asy
 
 test("a sample fetches only the faces its text is set in", async ({ page }) => {
   await page.addInitScript(() => {
-    localStorage.setItem("justif-demo-params",
-      JSON.stringify({ sample: "frankenstein", font: "'Coelacanth'" }));
+    localStorage.setItem(
+      "justif-demo-params",
+      JSON.stringify({ sample: "frankenstein", font: "'Coelacanth'" }),
+    );
   });
   const faces = await fontFaces();
   const files = (family: string) =>
@@ -1872,8 +1904,9 @@ test("a sample fetches only the faces its text is set in", async ({ page }) => {
   await expect(page.locator("#enhanced .justif-seg").first()).toBeAttached();
   await page.waitForTimeout(500);
   // Frankenstein is set in roman alone: no code, italics or bold.
-  const roman = faces.filter((face) =>
-    face.family === "Coelacanth" && face.style === "normal" && face.weight === "400");
+  const roman = faces.filter(
+    (face) => face.family === "Coelacanth" && face.style === "normal" && face.weight === "400",
+  );
   expect(roman).toHaveLength(1);
   expect(fetched.sort()).toEqual([roman[0]!.file]);
 });
@@ -1914,8 +1947,8 @@ test("the expansion box shows what is in effect and keeps the reader's choice", 
   await freshVisit(page);
   await page.click("#dock-toggle");
   const expansion = page.locator("#expansion");
-  const saved = () => page.evaluate(() =>
-    JSON.parse(localStorage.getItem("justif-demo-params") ?? "{}").expansion);
+  const saved = () =>
+    page.evaluate(() => JSON.parse(localStorage.getItem("justif-demo-params") ?? "{}").expansion);
 
   await page.selectOption("#font", "'Courier Prime'");
   await expect(expansion).toBeDisabled();

@@ -9,16 +9,63 @@ import type { ProtrusionCodes, ProtrusionTable } from "./types.js";
  */
 const SHAPE_BASE: Record<string, string> = {
   // Latin, not decomposable.
-  Ł: "L", ł: "l", Đ: "D", đ: "d", Ð: "D", Ø: "O", ø: "o",
-  Ŧ: "T", ŧ: "t", Ħ: "H", ħ: "h", Œ: "O", œ: "o", ı: "i", ȷ: "j",
+  Ł: "L",
+  ł: "l",
+  Đ: "D",
+  đ: "d",
+  Ð: "D",
+  Ø: "O",
+  ø: "o",
+  Ŧ: "T",
+  ŧ: "t",
+  Ħ: "H",
+  ħ: "h",
+  Œ: "O",
+  œ: "o",
+  ı: "i",
+  ȷ: "j",
   // Cyrillic capitals sharing Latin edge shapes.
-  А: "A", В: "B", С: "C", Е: "E", Ѕ: "S", І: "I", Ј: "J", К: "K",
-  М: "M", Н: "H", О: "O", Р: "P", Т: "T", Х: "X", У: "Y",
+  А: "A",
+  В: "B",
+  С: "C",
+  Е: "E",
+  Ѕ: "S",
+  І: "I",
+  Ј: "J",
+  К: "K",
+  М: "M",
+  Н: "H",
+  О: "O",
+  Р: "P",
+  Т: "T",
+  Х: "X",
+  У: "Y",
   // Cyrillic lowercase homoglyphs.
-  а: "a", с: "c", е: "e", о: "o", р: "p", х: "x", у: "y", ѕ: "s", і: "i", ј: "j",
+  а: "a",
+  с: "c",
+  е: "e",
+  о: "o",
+  р: "p",
+  х: "x",
+  у: "y",
+  ѕ: "s",
+  і: "i",
+  ј: "j",
   // Greek capitals sharing Latin edge shapes.
-  Α: "A", Β: "B", Ε: "E", Ζ: "Z", Η: "H", Ι: "I", Κ: "K", Μ: "M",
-  Ν: "N", Ο: "O", Ρ: "P", Τ: "T", Υ: "Y", Χ: "X",
+  Α: "A",
+  Β: "B",
+  Ε: "E",
+  Ζ: "Z",
+  Η: "H",
+  Ι: "I",
+  Κ: "K",
+  Μ: "M",
+  Ν: "N",
+  Ο: "O",
+  Ρ: "P",
+  Τ: "T",
+  Υ: "Y",
+  Χ: "X",
   // Greek lowercase homoglyph.
   ο: "o",
 };
@@ -162,7 +209,6 @@ export const latinProtrusion: ProtrusionTable = {
   G: { l: 50 },
   Q: { l: 50, r: 70 },
 };
-
 
 /**
  * The characters hanging punctuation treats as MARGINAL — not part of the

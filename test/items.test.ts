@@ -81,9 +81,7 @@ describe("buildItems", () => {
 
   it("hangs fixed-width spaces independently of optical protrusion", () => {
     const para = build("one\u2003two", { protrusion: false });
-    const space = para.items.find(
-      (item) => item.type === ItemType.Box && item.otherSpace === true,
-    );
+    const space = para.items.find((item) => item.type === ItemType.Box && item.otherSpace === true);
     expect(space).toMatchObject({ text: "\u2003", width: 16, rp: 16 });
   });
 
@@ -95,9 +93,7 @@ describe("buildItems", () => {
     const glue = para.items.find(
       (item) => item.type === ItemType.Glue && item.fixedSpaceInitial === true,
     );
-    const space = para.items.find(
-      (item) => item.type === ItemType.Box && item.otherSpace === true,
-    );
+    const space = para.items.find((item) => item.type === ItemType.Box && item.otherSpace === true);
     expect(glue).toMatchObject({ width: 4, stretch: 2, shrink: 4 / 3 });
     expect(space).toMatchObject({ rp: 20, hangStretch: 2, hangShrink: 4 / 3 });
   });
@@ -164,9 +160,7 @@ describe("buildItems", () => {
 
   it("keeps engine-divergent control whitespace inside measured boxes", () => {
     const para = build("one\u000Btwo\u000Cthree");
-    expect(shape(para.items)).toBe(
-      "box(one\u000Btwo\u000Cthree) pen(10000) fil pen(-10000)",
-    );
+    expect(shape(para.items)).toBe("box(one\u000Btwo\u000Cthree) pen(10000) fil pen(-10000)");
   });
 
   it("joins words split across runs without glue", () => {
@@ -278,16 +272,12 @@ describe("buildItems", () => {
 
     it("breaks around a run of dashes but never inside one", () => {
       const para = build("soft——hard");
-      expect(shape(para.items)).toBe(
-        "box(soft——) pen(50) box(hard) pen(10000) fil pen(-10000)",
-      );
+      expect(shape(para.items)).toBe("box(soft——) pen(50) box(hard) pen(10000) fil pen(-10000)");
     });
 
     it("takes the dash break penalty from exHyphenPenalty", () => {
       const para = build("soft—hard", { exHyphenPenalty: 77 });
-      expect(shape(para.items)).toBe(
-        "box(soft—) pen(77) box(hard) pen(10000) fil pen(-10000)",
-      );
+      expect(shape(para.items)).toBe("box(soft—) pen(77) box(hard) pen(10000) fil pen(-10000)");
     });
 
     it("credits the dash's own protrusion to the break", () => {
@@ -318,21 +308,17 @@ describe("buildItems", () => {
 
     it("still breaks a dash between a digit and a letter", () => {
       const para = build("1914–style");
-      expect(shape(para.items)).toBe(
-        "box(1914–) pen(50) box(style) pen(10000) fil pen(-10000)",
-      );
+      expect(shape(para.items)).toBe("box(1914–) pen(50) box(style) pen(10000) fil pen(-10000)");
     });
 
     it("offers no dash break in front of punctuation that cannot open a line", () => {
       const para = build("soft—, hard");
-      expect(shape(para.items)).toBe(
-        "box(soft—) box(,) glue box(hard) pen(10000) fil pen(-10000)",
-      );
+      expect(shape(para.items)).toBe("box(soft—) box(,) glue box(hard) pen(10000) fil pen(-10000)");
     });
 
     // A CLOSING bracket or quote can end a line, so the break survives there.
     it.each([
-      ["a closing quote", 'said\u201d\u2014then', 'box(said\u201d\u2014) pen(50) box(then)'],
+      ["a closing quote", "said\u201d\u2014then", "box(said\u201d\u2014) pen(50) box(then)"],
       ["a closing paren", "(aside)—then", "box((aside)—) pen(50) box(then)"],
     ])("keeps the dash break after %s", (_name, text, expected) => {
       expect(shape(build(text).items)).toBe(`${expected} pen(10000) fil pen(-10000)`);
@@ -376,9 +362,17 @@ describe("buildItems", () => {
     // where "-5" is not.
     it.each([
       ["a sign", "down -5 degrees", "box(down) pen(9999) glue box(-) box(5) glue box(degrees)"],
-      ["a CLI flag", "run --verbose now", "box(run) pen(9999) glue box(--) box(verbose) glue box(now)"],
+      [
+        "a CLI flag",
+        "run --verbose now",
+        "box(run) pen(9999) glue box(--) box(verbose) glue box(now)",
+      ],
       ["a dialogue dash", "—Yes", "box(—) box(Yes)"],
-      ["a parenthesized negative", "loss (-5) here", "box(loss) glue box((-) box(5)) glue box(here)"],
+      [
+        "a parenthesized negative",
+        "loss (-5) here",
+        "box(loss) glue box((-) box(5)) glue box(here)",
+      ],
       ["interval notation", "over [-1,1] now", "box(over) glue box([-) box(1,1]) glue box(now)"],
       ["a quoted dialogue dash", "“—Yes”", "box(“—) box(Yes”)"],
       ["a guillemet", "«—Oui", "box(«—) box(Oui)"],
@@ -428,7 +422,11 @@ describe("buildItems", () => {
       ["L'organisation", hyphenateFr, ["L'or", "ga", "ni", "sa", "tion"]],
       ["dell'amministrazione", hyphenateIt, ["dell'am", "mi", "ni", "stra", "zio", "ne"]],
       ["l\u2019administració", hyphenateCa, ["l\u2019ad", "mi", "nis", "tra", "ció"]],
-      ["«\u00A0l\u2019organisation\u00A0»", hyphenateFr, ["«\u00A0l\u2019or", "ga", "ni", "sa", "tion\u00A0»"]],
+      [
+        "«\u00A0l\u2019organisation\u00A0»",
+        hyphenateFr,
+        ["«\u00A0l\u2019or", "ga", "ni", "sa", "tion\u00A0»"],
+      ],
       // Both sides, when the part before the apostrophe is long enough.
       ["quelqu\u2019organisation", hyphenateFr, ["quel", "qu\u2019or", "ga", "ni", "sa", "tion"]],
     ])("hyphenates %s after the elision, never at it", (text, hyphenate, expected) => {
@@ -447,9 +445,20 @@ describe("buildItems", () => {
     });
 
     it("leaves English possessives and contractions with ordinary breaks only", () => {
-      expect(fragments("typography\u2019s", hyphenateEnUS)).toEqual(["ty", "pog", "ra", "phy\u2019s"]);
+      expect(fragments("typography\u2019s", hyphenateEnUS)).toEqual([
+        "ty",
+        "pog",
+        "ra",
+        "phy\u2019s",
+      ]);
       expect(fragments("typography's", hyphenateEnUS)).toEqual(["ty", "pog", "ra", "phy's"]);
-      for (const word of ["don\u2019t", "shouldn\u2019t", "couldn't", "o\u2019clock", "rock\u2019n\u2019roll"]) {
+      for (const word of [
+        "don\u2019t",
+        "shouldn\u2019t",
+        "couldn't",
+        "o\u2019clock",
+        "rock\u2019n\u2019roll",
+      ]) {
         expect(fragments(word, hyphenateEnUS)).toEqual([word]);
       }
     });
@@ -491,7 +500,10 @@ describe("buildItems", () => {
       // "nghiêng" + "người" with two stacked marks on several vowels.
       const word = "nghiêngngười".normalize("NFD");
       const split = (w: string) => [w.slice(0, 7), w.slice(7)];
-      expect(fragments(word, split)).toEqual(["nghiêng".normalize("NFD"), "người".normalize("NFD")]);
+      expect(fragments(word, split)).toEqual([
+        "nghiêng".normalize("NFD"),
+        "người".normalize("NFD"),
+      ]);
     });
 
     it("drops a break that would separate a base letter from a mark NFC keeps apart", () => {
@@ -803,7 +815,6 @@ describe("buildItems", () => {
     });
   });
 
-
   it("keeps no-break spaces inside boxes (unbreakable, unstretchable)", () => {
     const para = build("Fig.\u00A03 shows");
     expect(shape(para.items)).toBe("box(Fig.\u00A03) glue box(shows) pen(10000) fil pen(-10000)");
@@ -957,9 +968,7 @@ describe("inline box extras (padding/border)", () => {
       mockMeasure,
     );
     const boxes = para.items.filter((it) => it.type === ItemType.Box);
-    const hyphen = para.items.find(
-      (it) => it.type === ItemType.Penalty && it.width > 0,
-    );
+    const hyphen = para.items.find((it) => it.type === ItemType.Penalty && it.width > 0);
     expect(boxes[0]!.lp).toBe(0);
     expect(boxes[0]!.lpFirst).toBe(0);
     expect(boxes[boxes.length - 1]!.rp).toBe(0);
@@ -1147,7 +1156,6 @@ describe("atomic (nowrap) scopes", () => {
       "box(self-made) pen(10000) glue box(beautiful) pen(10000) fil pen(-10000)",
     );
   });
-
 });
 
 describe("zero-width space break opportunities", () => {
@@ -1172,9 +1180,7 @@ describe("zero-width space break opportunities", () => {
       expect(brk).toMatchObject({ width: 0, flagged: false, hyphen: false, zeroWidthSpace: true });
     }
     // The source characters, zero-width spaces included, stay in the boxes.
-    const text = para.items
-      .map((it) => (it.type === ItemType.Box ? it.text : ""))
-      .join("");
+    const text = para.items.map((it) => (it.type === ItemType.Box ? it.text : "")).join("");
     expect(text).toBe(url);
   });
 
@@ -1305,9 +1311,10 @@ describe("atomic object boxes", () => {
       expansion: { max: 0.02, shrink: 0.02, step: 0.005 },
       tracking: { max: 0.03, shrink: 0.03 },
     });
-    const box = para.items.find(
-      (it) => it.type === ItemType.Box && it.atomic === true,
-    ) as Extract<Item, { type: typeof ItemType.Box }>;
+    const box = para.items.find((it) => it.type === ItemType.Box && it.atomic === true) as Extract<
+      Item,
+      { type: typeof ItemType.Box }
+    >;
     expect(box.width).toBe(OBJECT_WIDTH);
     expect([box.lp, box.lpFirst, box.rp]).toEqual([0, 0, 0]);
     expect([box.expStretch, box.expShrink]).toEqual([0, 0]);
@@ -1316,16 +1323,12 @@ describe("atomic object boxes", () => {
 
   it("keeps punctuation that may not start a line with the object", () => {
     const para = buildWith([object(0), { text: ", and", run: 0 }]);
-    expect(objShape(para.items)).toBe(
-      "obj(40) box(,) glue box(and) pen(10000) fil pen(-10000)",
-    );
+    expect(objShape(para.items)).toBe("obj(40) box(,) glue box(and) pen(10000) fil pen(-10000)");
   });
 
   it("keeps an opening bracket from ending a line before one", () => {
     const para = buildWith([{ text: "see (", run: 0 }, object(0)]);
-    expect(objShape(para.items)).toBe(
-      "box(see) glue box(() obj(40) pen(10000) fil pen(-10000)",
-    );
+    expect(objShape(para.items)).toBe("box(see) glue box(() obj(40) pen(10000) fil pen(-10000)");
   });
 
   it("forbids both junctions inside a nowrap element", () => {
@@ -1334,9 +1337,7 @@ describe("atomic object boxes", () => {
       { ...object(0), atomicKey: 4 },
       { text: "rest", run: 0, atomicKey: 4 },
     ]);
-    expect(objShape(para.items)).toBe(
-      "box(at) obj(40) box(rest) pen(10000) fil pen(-10000)",
-    );
+    expect(objShape(para.items)).toBe("box(at) obj(40) box(rest) pen(10000) fil pen(-10000)");
   });
 
   it("offers no junction of its own beside a zero-width object", () => {
@@ -1360,9 +1361,7 @@ describe("atomic object boxes", () => {
     // space and creates no break: offering one there would split the word
     // across lines with nothing to show for it.
     const para = buildWith([{ text: "wo", run: 0 }, object(0, 0), { text: "rd", run: 0 }]);
-    expect(objShape(para.items)).toBe(
-      "box(wo) obj(0) box(rd) pen(10000) fil pen(-10000)",
-    );
+    expect(objShape(para.items)).toBe("box(wo) obj(0) box(rd) pen(10000) fil pen(-10000)");
   });
 
   it("breaks at an object junction with a zero-width joint, never a space", () => {
@@ -1384,9 +1383,10 @@ describe("atomic object boxes", () => {
 
   it("folds an enclosing inline's padding into the object's box", () => {
     const para = buildWith([{ ...object(0), padStartPx: 6, padEndPx: 4 }]);
-    const box = para.items.find(
-      (it) => it.type === ItemType.Box,
-    ) as Extract<Item, { type: typeof ItemType.Box }>;
+    const box = para.items.find((it) => it.type === ItemType.Box) as Extract<
+      Item,
+      { type: typeof ItemType.Box }
+    >;
     expect(box.width).toBe(OBJECT_WIDTH + 10);
     expect(box.padPx).toBe(10);
   });

@@ -285,7 +285,12 @@ test("under a strict CSP the author's inline declarations come back live", async
       managed: controller.managed.length,
     };
     controller.destroy();
-    return { before, during, after: { p: read(p), em: read(em), declined: read(declined) }, violations };
+    return {
+      before,
+      during,
+      after: { p: read(p), em: read(em), declined: read(declined) },
+      violations,
+    };
   });
   expect(r.during.enhanced).toBe(true);
   expect(r.during.managed).toBe(1);
@@ -308,8 +313,7 @@ test("an author's inline edit survives every transition and teardown", async ({ 
     // so the native state carries justif's inline `text-indent`.
     const make = () => {
       const p = document.createElement("p");
-      p.textContent =
-        "“The careful setting of every line makes the relationship visible.”";
+      p.textContent = "“The careful setting of every line makes the relationship visible.”";
       host.append(p);
       return p;
     };
@@ -468,17 +472,15 @@ test("applyLayoutOptions() leaves the options outside its subset as constructed"
   });
   await waitForQuiescence(page);
   // An untyped caller handing over a whole option object.
-  await page.evaluate(
-    (config) => window.__justif.controller!.applyLayoutOptions(config as never),
-    { ...forced, tracking: true },
-  );
+  await page.evaluate((config) => window.__justif.controller!.applyLayoutOptions(config as never), {
+    ...forced,
+    tracking: true,
+  });
   await waitForQuiescence(page);
   expect(await lineTexts(page)).toEqual(constructed);
 });
 
-test("applyLayoutOptions re-lays out in place, keeping what it does not own", async ({
-  page,
-}) => {
+test("applyLayoutOptions re-lays out in place, keeping what it does not own", async ({ page }) => {
   // Same configuration as the rectangular-endings test: a roomier stretch pool
   // keeps a flush ending reachable at the fixture's own measure.
   await page.evaluate(async () => {
@@ -526,7 +528,12 @@ test("applyLayoutOptions re-lays out in place, keeping what it does not own", as
   });
   await waitForQuiescence(page);
   const after = await readState();
-  const result = { before, after, relayoutsBefore: before.relayouts, relayoutsAfter: after.relayouts };
+  const result = {
+    before,
+    after,
+    relayoutsBefore: before.relayouts,
+    relayoutsAfter: after.relayouts,
+  };
 
   // Rectangular endings before; the default 0.33 floor lets it be ragged after.
   expect(result.before.endingGap).toBeLessThan(1);
@@ -591,8 +598,7 @@ test("applyLayoutOptions keeps the hyphenator it was constructed with", async ({
     // A measure too narrow for the long word: hyphenation is not merely
     // preferred here, it is the only way to set the paragraph.
     p.style.cssText = "width: 120px; text-align: justify; font: 17px Georgia, serif";
-    p.textContent =
-      "Alpha beta antidisestablishmentarianism gamma delta epsilon zeta eta theta.";
+    p.textContent = "Alpha beta antidisestablishmentarianism gamma delta epsilon zeta eta theta.";
     host.append(p);
     const skips: string[] = [];
     const controller = window.__justif.justify(p, {

@@ -8,7 +8,12 @@ export function applyTheme(value) {
   // Browser chrome follows the chosen palette, not only the system one.
   for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
     const scheme = meta.dataset.scheme;
-    meta.media = theme === "system" ? `(prefers-color-scheme: ${scheme})` : theme === scheme ? "all" : "not all";
+    meta.media =
+      theme === "system"
+        ? `(prefers-color-scheme: ${scheme})`
+        : theme === scheme
+          ? "all"
+          : "not all";
   }
   for (const option of ["system", "light", "dark"]) {
     $("theme-" + option).setAttribute("aria-pressed", String(theme === option));

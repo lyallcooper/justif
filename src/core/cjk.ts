@@ -91,9 +91,7 @@ let segmenter: GraphemeSegmenter | null | undefined;
 export function graphemes(text: string): string[] {
   if (segmenter === undefined) {
     const ctor =
-      typeof Intl !== "undefined"
-        ? (Intl as { Segmenter?: SegmenterCtor }).Segmenter
-        : undefined;
+      typeof Intl !== "undefined" ? (Intl as { Segmenter?: SegmenterCtor }).Segmenter : undefined;
     segmenter = ctor === undefined ? null : new ctor(undefined, { granularity: "grapheme" });
   }
   if (segmenter !== null) {

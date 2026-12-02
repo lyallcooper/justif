@@ -121,9 +121,7 @@ test("reconfigure() keeps a declined paragraph eligible and its controller intac
   expect(result.enhancedLater).toBe(true);
 });
 
-test("reconfigure() while a pattern module loads does not drop that language", async ({
-  page,
-}) => {
+test("reconfigure() while a pattern module loads does not drop that language", async ({ page }) => {
   await page.route("**/dist/hyphenate/de.js", async (route) => {
     await new Promise((r) => setTimeout(r, 800));
     await route.continue();
@@ -146,8 +144,10 @@ test("reconfigure() while a pattern module loads does not drop that language", a
     await loaded;
     await window.justif!.reconfigure();
     await window.justif!.booted;
-    return window.justif!.controllers
-      .map((c) => c.managed.map((p) => p.closest("[lang]")!.getAttribute("lang")))
+    return window
+      .justif!.controllers.map((c) =>
+        c.managed.map((p) => p.closest("[lang]")!.getAttribute("lang")),
+      )
       .sort();
   });
   expect(languages).toEqual([["de"], ["en"]]);
@@ -343,9 +343,9 @@ for (const change of ["splits the group", "moves a paragraph to another language
       const b = document.getElementById("b")!;
       if (relang) b.lang = "fr";
       else b.style.setProperty("--justif-tracking", "none");
-      const reconfigured = window.justif!.reconfigure().then(() =>
-        window.justif!.controllers.flatMap((c) => c.managed.map((p) => p.id)).sort(),
-      );
+      const reconfigured = window
+        .justif!.reconfigure()
+        .then(() => window.justif!.controllers.flatMap((c) => c.managed.map((p) => p.id)).sort());
       await window.justif!.booted;
       return {
         atBoot: window.justif!.controllers.flatMap((c) => c.managed.map((p) => p.id)).sort(),
@@ -356,9 +356,7 @@ for (const change of ["splits the group", "moves a paragraph to another language
   });
 }
 
-test("an explicitly empty lang turns hyphenation off; no lang keeps English", async ({
-  page,
-}) => {
+test("an explicitly empty lang turns hyphenation off; no lang keeps English", async ({ page }) => {
   const requested: string[] = [];
   page.on("request", (request) => requested.push(new URL(request.url()).pathname));
   await open(

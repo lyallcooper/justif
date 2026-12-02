@@ -176,12 +176,10 @@ describe("option resolution", () => {
     expect(resolve({ hangingPunctuation: "first-line" }).protrusionCtx.hang).toBe(
       "first-line-and-line-ends",
     );
-    expect(resolve({ hangingPunctuation: "all-lines" }).protrusionCtx.hang).toBe(
+    expect(resolve({ hangingPunctuation: "all-lines" }).protrusionCtx.hang).toBe("all-line-edges");
+    expect(resolve({ hangingPunctuation: { edges: "all-line-edges" } }).protrusionCtx.hang).toBe(
       "all-line-edges",
     );
-    expect(
-      resolve({ hangingPunctuation: { edges: "all-line-edges" } }).protrusionCtx.hang,
-    ).toBe("all-line-edges");
   });
 
   it("keeps the default characters for a side that is not a string", () => {
@@ -190,9 +188,9 @@ describe("option resolution", () => {
       start: hangingCharacters.start,
       end: ".",
     });
-    expect(
-      resolve({ hangingPunctuation: { characters: null } }).protrusionCtx.characters,
-    ).toEqual(hangingCharacters);
+    expect(resolve({ hangingPunctuation: { characters: null } }).protrusionCtx.characters).toEqual(
+      hangingCharacters,
+    );
   });
 
   it("freezes the defaults all the way down", () => {

@@ -11,11 +11,7 @@ export function lineAdjustmentRatio(
   hasInfiniteStretch: boolean,
 ): number {
   if (naturalWidth < targetWidth) {
-    return hasInfiniteStretch
-      ? 0
-      : stretch > 0
-        ? (targetWidth - naturalWidth) / stretch
-        : Infinity;
+    return hasInfiniteStretch ? 0 : stretch > 0 ? (targetWidth - naturalWidth) / stretch : Infinity;
   }
   if (naturalWidth > targetWidth) {
     return shrink > 0 ? (naturalWidth - targetWidth) / -shrink : -Infinity;

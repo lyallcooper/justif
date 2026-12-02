@@ -37,8 +37,7 @@ test("measured protrusion converges on the webfont after a late load", async ({ 
       const FACE = "JunicodeLateProtrusion";
       const late = new FontFace(FACE, 'url("/demo/fonts/Junicode-Roman.ttf")');
       const host = document.createElement("div");
-      host.style.cssText =
-        `width:300px;font:16px/1.6 "${FACE}", monospace;position:absolute;left:-9999px`;
+      host.style.cssText = `width:300px;font:16px/1.6 "${FACE}", monospace;position:absolute;left:-9999px`;
       const p = document.createElement("p");
       p.style.cssText = "margin:0;text-align:justify";
       p.textContent = "them the that this then they there their theme thence thermal took";
@@ -76,7 +75,9 @@ test("measured protrusion converges on the webfont after a late load", async ({ 
   expect(converged, "protrusion did not converge on the late-loaded face").toEqual(groundTruth);
 });
 
-test("a paragraph's measured protrusion doesn't depend on its siblings' variants", async ({ page }) => {
+test("a paragraph's measured protrusion doesn't depend on its siblings' variants", async ({
+  page,
+}) => {
   // Regression: measured tables describe a GLYPH SET, but the per-controller
   // cache of composed tables was keyed on family+weight+style only. Small caps
   // and lowercase share all three, so whichever variant a controller measured
@@ -92,8 +93,7 @@ test("a paragraph's measured protrusion doesn't depend on its siblings' variants
     const TEXT = "them the that this then they there their theme thence thermal";
     const make = (smallCaps: boolean): HTMLParagraphElement => {
       const p = document.createElement("p");
-      p.style.cssText =
-        `margin:0;text-align:justify${smallCaps ? ";font-variant-caps:small-caps" : ""}`;
+      p.style.cssText = `margin:0;text-align:justify${smallCaps ? ";font-variant-caps:small-caps" : ""}`;
       p.textContent = TEXT;
       return p;
     };
@@ -126,10 +126,14 @@ test("a paragraph's measured protrusion doesn't depend on its siblings' variants
       normalWith: await outdents(false, true),
     };
   });
-  expect(r.scWith, "small-caps protrusion changed when a normal sibling shared the controller")
-    .toEqual(r.scAlone);
-  expect(r.normalWith, "normal protrusion changed when a small-caps sibling shared the controller")
-    .toEqual(r.normalAlone);
+  expect(
+    r.scWith,
+    "small-caps protrusion changed when a normal sibling shared the controller",
+  ).toEqual(r.scAlone);
+  expect(
+    r.normalWith,
+    "normal protrusion changed when a small-caps sibling shared the controller",
+  ).toEqual(r.normalAlone);
 });
 
 test("measured protrusion keeps the table's non-Latin punctuation", async ({ page }) => {
@@ -211,8 +215,7 @@ test("a custom protrusion table bypasses canvas pixel readback", async ({ page }
     };
     try {
       const p = document.createElement("p");
-      p.style.cssText =
-        "width:240px;text-align:justify;font:17px Georgia,serif";
+      p.style.cssText = "width:240px;text-align:justify;font:17px Georgia,serif";
       p.textContent =
         "A table-backed paragraph ends with punctuation, and carries enough text " +
         "to wrap onto several measured lines.";
@@ -239,10 +242,7 @@ test("measured serif protrusion retains its calibrated absolute anchors", async 
   browserName,
 }) => {
   const table = await page.evaluate(async () => {
-    const face = new FontFace(
-      "Junicode",
-      'url("/demo/fonts/Junicode-Roman.ttf")',
-    );
+    const face = new FontFace("Junicode", 'url("/demo/fonts/Junicode-Roman.ttf")');
     document.fonts.add(await face.load());
     return window.__justif.opticalProtrusion({ family: '"Junicode"' });
   });
@@ -364,10 +364,9 @@ test("protrusion off still hangs marks, with ordinary glyphs flush", async ({ pa
   // Letters get NO optical protrusion: with the model off they are flush, which
   // is what distinguishes this from the default configuration.
   for (const line of lettered) {
-    expect(
-      Math.abs(line.right - line.contentRight),
-      `"${line.text.slice(0, 40)}"`,
-    ).toBeLessThan(0.5);
+    expect(Math.abs(line.right - line.contentRight), `"${line.text.slice(0, 40)}"`).toBeLessThan(
+      0.5,
+    );
   }
 });
 
@@ -472,9 +471,7 @@ test("protrusion and hanging policies resolve with their compatibility aliases",
  * hung fully on one line and by optical alignment on the next reads as a
  * misaligned edge instead of as either style.
  */
-test('a wrapped-line quote sets flush in "first-line-and-line-ends"', async ({
-  page,
-}) => {
+test('a wrapped-line quote sets flush in "first-line-and-line-ends"', async ({ page }) => {
   const edges = await page.evaluate(async () => {
     const host = document.getElementById("host")!;
     const p = document.createElement("p");
@@ -740,8 +737,7 @@ test("a first-line hang composes with the author's own text-indent", async ({ pa
 test("an unchanged native hang does not report or mutate a relayout", async ({ page }) => {
   const result = await page.evaluate(async () => {
     const p = document.createElement("p");
-    p.style.cssText =
-      "width:340px;text-align:justify;font:17px Georgia,serif";
+    p.style.cssText = "width:340px;text-align:justify;font:17px Georgia,serif";
     p.textContent = "“A short native line.”";
     document.getElementById("host")!.replaceChildren(p);
     let relayouts = 0;

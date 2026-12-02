@@ -33,7 +33,8 @@ export function tarballIntegrity(bytes) {
   return `sha512-${createHash("sha512").update(bytes).digest("base64")}`;
 }
 
-const SPEC_RE = /^(?:@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*@\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
+const SPEC_RE =
+  /^(?:@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*@\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 
 /**
  * Runs npm and returns its trimmed stdout, or null for a missing package
@@ -53,9 +54,7 @@ function runNpm(args, { allowMissing = false, inherit = false } = {}) {
   if (allowMissing && /\bE404\b|is not in this registry/i.test(output)) {
     return null;
   }
-  throw new Error(
-    `npm ${args[0]} failed with exit code ${result.status}\n${output.trim()}`,
-  );
+  throw new Error(`npm ${args[0]} failed with exit code ${result.status}\n${output.trim()}`);
 }
 
 /** @param {string} spec */
@@ -126,9 +125,7 @@ function main() {
   const state = comparePublishedIntegrity(before, options.integrity);
 
   if (state === "conflict") {
-    throw new Error(
-      `${spec} already exists with integrity ${before}, not ${options.integrity}`,
-    );
+    throw new Error(`${spec} already exists with integrity ${before}, not ${options.integrity}`);
   }
   if (state === "matching") {
     console.log(`${spec} is already published with the expected integrity`);
@@ -149,9 +146,7 @@ function main() {
       return;
     }
     if (visibility === "conflict") {
-      throw new Error(
-        `${spec} became visible with integrity ${visible}, not ${options.integrity}`,
-      );
+      throw new Error(`${spec} became visible with integrity ${visible}, not ${options.integrity}`);
     }
     const remaining = deadline - Date.now();
     if (remaining <= 0) break;
@@ -163,8 +158,7 @@ function main() {
 }
 
 const isMain =
-  process.argv[1] &&
-  resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
+  process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
 if (isMain) {
   try {
     main();

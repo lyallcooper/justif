@@ -319,8 +319,7 @@ function holdsSheet(node: Node): boolean {
 function transitioning(): Set<Element> {
   const found = new Set<Element>();
   for (const animation of document.getAnimations()) {
-    const property = (animation as Animation & { transitionProperty?: string })
-      .transitionProperty;
+    const property = (animation as Animation & { transitionProperty?: string }).transitionProperty;
     const effect = animation.effect as KeyframeEffect | null;
     if (property === undefined || effect?.target == null || effect.pseudoElement != null) continue;
     if (animation.playState === "running" && isScanProperty(property)) found.add(effect.target);
@@ -643,7 +642,10 @@ export function createWatcher(host: WatchHost): Watcher | null {
     if (next !== null) baselines.set(el, next);
     if (watcherViable(style)) {
       // The same declaration the grouping was just read from.
-      configurations.set(el, CSS_PROPERTIES.map((property) => style.getPropertyValue(property)));
+      configurations.set(
+        el,
+        CSS_PROPERTIES.map((property) => style.getPropertyValue(property)),
+      );
       el.setAttribute(WATCH_ATTRIBUTE, "");
       for (const type of TRANSITION_EVENTS) el.addEventListener(type, onSignal);
       return;

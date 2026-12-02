@@ -108,8 +108,11 @@ function hyphenatedBreaksIn(p, inFlow) {
           const rect = [...sharedRange.getClientRects()].find((r) => r.width > 0);
           if (rect === undefined) continue;
           const char = node.nodeValue[i];
-          if (prev !== null && rect.top - prev.top >= 10 &&
-              (HYPHEN_CHAR.test(prev.char) || (LETTER.test(prev.char) && LETTER.test(char)))) {
+          if (
+            prev !== null &&
+            rect.top - prev.top >= 10 &&
+            (HYPHEN_CHAR.test(prev.char) || (LETTER.test(prev.char) && LETTER.test(char)))
+          ) {
             breaks++;
           }
           prev = { char, top: rect.top };
@@ -176,8 +179,13 @@ function paragraphGeometry(p) {
   // Cluster rects into lines by vertical position.
   const boxes = words.flatMap((w) =>
     w.rects.map((r) => ({
-      left: r.left, right: r.right, top: r.top, bottom: r.bottom,
-      natural: w.natural, text: w.text, el: w.el,
+      left: r.left,
+      right: r.right,
+      top: r.top,
+      bottom: r.bottom,
+      natural: w.natural,
+      text: w.text,
+      el: w.el,
     })),
   );
   boxes.sort((a, b) => a.top - b.top || a.left - b.left);
@@ -231,7 +239,7 @@ function markRivers(lines) {
     const overlap = Math.min(a.right, b.right) - Math.max(a.left, b.left);
     return overlap > 0.5 && overlap > 0.2 * Math.min(a.width, b.width);
   };
-  for (const line of lines) for (const gap of line.gaps) (gap.up = 1), (gap.down = 1);
+  for (const line of lines) for (const gap of line.gaps) ((gap.up = 1), (gap.down = 1));
   for (let i = lines.length - 2; i >= 0; i--) {
     for (const gap of lines[i].gaps) {
       for (const next of lines[i + 1].gaps) {
@@ -309,9 +317,7 @@ export function analyze(article) {
   const rightAllowance = (box, paragraph) => {
     if (!enhancedColumn) return 0;
     const property =
-      getComputedStyle(paragraph).direction === "rtl"
-        ? "marginInlineStart"
-        : "marginInlineEnd";
+      getComputedStyle(paragraph).direction === "rtl" ? "marginInlineStart" : "marginInlineEnd";
     let allowance = 0;
     for (let el = box.el; el !== null && el !== paragraph; el = el.parentElement) {
       allowance += Math.max(0, -(parseFloat(el.style[property]) || 0));
@@ -343,15 +349,16 @@ export function analyze(article) {
     shortLastLines,
     paragraphs,
     lineCount: paragraphs.reduce((a, p) => a + p.lines.length, 0),
-    hyphenatedBreaks: counted.length === 0
+    hyphenatedBreaks:
+      counted.length === 0 ? null : counted.reduce((a, p) => a + p.hyphenatedBreaks, 0),
+    stats: noGaps
       ? null
-      : counted.reduce((a, p) => a + p.hyphenatedBreaks, 0),
-    stats: noGaps ? null : {
-      mean,
-      sd: Math.sqrt(variance),
-      deviation,
-      max: Math.max(...ratios),
-    },
+      : {
+          mean,
+          sd: Math.sqrt(variance),
+          deviation,
+          max: Math.max(...ratios),
+        },
     rivers: allGaps.length === 0 ? null : rivers,
   };
 }

@@ -125,9 +125,7 @@ test("rescan() picks up author CSS changes and leaves the rest alone", async ({ 
   expect(result.managed).toEqual(["rescan-subject", "rescan-declined"]);
 });
 
-test("managed plus data-justif discriminates justified, idle, and declined", async ({
-  page,
-}) => {
+test("managed plus data-justif discriminates justified, idle, and declined", async ({ page }) => {
   // The documented contract: `managed` answers "is the controller still
   // watching this paragraph?", the data-justif attribute answers "is
   // justif's rendering on the page right now?", and a managed paragraph
@@ -195,9 +193,7 @@ test("managed plus data-justif discriminates justified, idle, and declined", asy
  *   no later author rule may move the metrics measurement was taken from;
  * - the `onRelayout` report when a paragraph loses its rendered output.
  */
-test("rescan() costs neither the author's style attribute nor its guarantees", async ({
-  page,
-}) => {
+test("rescan() costs neither the author's style attribute nor its guarantees", async ({ page }) => {
   const result = await page.evaluate(async () => {
     const host = document.getElementById("host")!;
     const text =
@@ -379,9 +375,7 @@ test("rescan() gives an adopted paragraph the wrap guarantee", async ({ page }) 
  * still re-measures the paragraphs waiting for it. Replacing the probe set with
  * the rescanned subset left them on their fallback line breaks for good.
  */
-test("rescan() keeps font convergence for the paragraphs it did not read", async ({
-  page,
-}) => {
+test("rescan() keeps font convergence for the paragraphs it did not read", async ({ page }) => {
   const result = await page.evaluate(async () => {
     const FACE = "JunicodeAfterRescan";
     const host = document.getElementById("host")!;
@@ -399,9 +393,7 @@ test("rescan() keeps font convergence for the paragraphs it did not read", async
     const waiting = make("probe-waiting", `"${FACE}", monospace`);
     const other = make("probe-other", "Georgia, serif");
     const lines = (p: HTMLElement) =>
-      [...p.querySelectorAll<HTMLElement>(".justif-seg")].map((s) =>
-        (s.textContent ?? "").trim(),
-      );
+      [...p.querySelectorAll<HTMLElement>(".justif-seg")].map((s) => (s.textContent ?? "").trim());
 
     const controller = window.__justif.justify([waiting, other], { hyphenate: undefined });
     await controller.ready;

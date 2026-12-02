@@ -12,9 +12,7 @@ test.beforeEach(async ({ page }) => {
   await openFixture(page);
 });
 
-test("nowrap lines do not widen a paragraph in a fit-content grid column", async ({
-  page,
-}) => {
+test("nowrap lines do not widen a paragraph in a fit-content grid column", async ({ page }) => {
   await openFixture(page);
   const r = await page.evaluate(async () => {
     const host = document.getElementById("host")!;
@@ -423,9 +421,7 @@ test("repatches a sibling resized by an intrinsic-size guard", async ({ page }) 
   expect(r.sibling.width).toBeCloseTo(420, 1);
 });
 
-test("a cascade past the settling budget keeps every paragraph justified", async ({
-  page,
-}) => {
+test("a cascade past the settling budget keeps every paragraph justified", async ({ page }) => {
   await openFixture(page);
   const r = await page.evaluate(async () => {
     const host = document.getElementById("host")!;
@@ -487,9 +483,7 @@ test("a cascade past the settling budget keeps every paragraph justified", async
   expect(r.widths[5]).toBeCloseTo(620, 1);
 });
 
-test("a paragraph narrowed by enhancement is re-broken without a guard probe", async ({
-  page,
-}) => {
+test("a paragraph narrowed by enhancement is re-broken without a guard probe", async ({ page }) => {
   await openFixture(page);
   const r = await page.evaluate(async () => {
     const host = document.getElementById("host")!;
@@ -536,9 +530,7 @@ test("a paragraph narrowed by enhancement is re-broken without a guard probe", a
   expect(r.probed).toBe(false);
 });
 
-test("repatches far-offscreen output when author CSS changes its width", async ({
-  page,
-}) => {
+test("repatches far-offscreen output when author CSS changes its width", async ({ page }) => {
   await openFixture(page);
   const r = await page.evaluate(async () => {
     const host = document.getElementById("host")!;

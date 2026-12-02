@@ -11,11 +11,17 @@ test.beforeEach(async ({ page }) => {
   await openFixture(page);
 });
 
-test("Japanese: multiple flush lines, bare zero-width joints, space-free copies", async ({ page }) => {
+test("Japanese: multiple flush lines, bare zero-width joints, space-free copies", async ({
+  page,
+}) => {
   const r = await page.evaluate(async () => {
     const p = document.getElementById("pja")!;
     const original = p.textContent!;
-    const ctl = window.__justif.justify(p, { protrusion: false, hangingPunctuation: "none", expansion: false });
+    const ctl = window.__justif.justify(p, {
+      protrusion: false,
+      hangingPunctuation: "none",
+      expansion: false,
+    });
     await ctl.ready;
     const enhanced = p.hasAttribute("data-justif");
     const g = window.__justifLines(p);
@@ -61,7 +67,11 @@ test("Japanese: multiple flush lines, bare zero-width joints, space-free copies"
 test("Japanese: kinsoku characters never start or end a rendered line", async ({ page }) => {
   const lines = await page.evaluate(async () => {
     const p = document.getElementById("pja")!;
-    const ctl = window.__justif.justify(p, { protrusion: false, hangingPunctuation: "none", expansion: false });
+    const ctl = window.__justif.justify(p, {
+      protrusion: false,
+      hangingPunctuation: "none",
+      expansion: false,
+    });
     await ctl.ready;
     return window.__justifLines(p).lines.map((l) => l.texts.join(""));
   });
@@ -70,8 +80,13 @@ test("Japanese: kinsoku characters never start or end a rendered line", async ({
   const notEnd = new Set(kinsokuNotAtLineEnd);
   for (const line of lines) {
     const chars = [...line];
-    expect(notStart.has(chars[0]!), `line starts with "${chars[0]}": "${line.slice(0, 14)}"`).toBe(false);
-    expect(notEnd.has(chars[chars.length - 1]!), `line ends with "${chars[chars.length - 1]}"`).toBe(false);
+    expect(notStart.has(chars[0]!), `line starts with "${chars[0]}": "${line.slice(0, 14)}"`).toBe(
+      false,
+    );
+    expect(
+      notEnd.has(chars[chars.length - 1]!),
+      `line ends with "${chars[chars.length - 1]}"`,
+    ).toBe(false);
   }
 });
 
@@ -100,9 +115,7 @@ async function readRtlGeometry(page: Page, id: string) {
     const p = document.getElementById(pid)!;
     const cs = getComputedStyle(p);
     const contentLeft =
-      p.getBoundingClientRect().left +
-      parseFloat(cs.paddingLeft) +
-      parseFloat(cs.borderLeftWidth);
+      p.getBoundingClientRect().left + parseFloat(cs.paddingLeft) + parseFloat(cs.borderLeftWidth);
     const g = window.__justifLines(p);
     return {
       enhanced: p.hasAttribute("data-justif"),
@@ -119,8 +132,7 @@ test("RTL hard-break paragraphs preserve direction and forced endings", async ({
     p.id = "rtl-hard-break";
     p.dir = "rtl";
     p.lang = "he";
-    p.style.cssText =
-      "width:280px;text-align:justify;text-align-last:justify";
+    p.style.cssText = "width:280px;text-align:justify;text-align-last:justify";
     p.innerHTML =
       "בראשית ברא אלהים את השמים ואת הארץ והארץ היתה תהו ובהו וחשך על פני תהום" +
       "<br data-hard>" +
@@ -191,7 +203,9 @@ test("RTL paragraphs justify with lines flush at both edges", async ({ page }) =
   expect(he.lines[0]!.texts.at(-1)).toBe("בראשית");
 });
 
-test("expansion self-disables on RTL fallback glyphs (script-aware calibration)", async ({ page }) => {
+test("expansion self-disables on RTL fallback glyphs (script-aware calibration)", async ({
+  page,
+}) => {
   // #rtl-vf's primary font is Junicode — a wdth-variable Latin font with
   // no Hebrew glyphs, so the text renders in a fallback that ignores
   // font-stretch. Latin-calibrated expansion would make every expanded
@@ -293,7 +307,9 @@ test("destroy() restores RTL paragraphs byte-identically", async ({ page }) => {
   expect(after).toBe(before);
 });
 
-test("canvas measureText advances are direction-independent (cache-key guard)", async ({ page }) => {
+test("canvas measureText advances are direction-independent (cache-key guard)", async ({
+  page,
+}) => {
   // measure.ts deliberately keeps `direction` OUT of the width-cache key:
   // words are measured whole, so joining/reordering stay internal to the
   // string. This guards that assumption in every engine — if it ever
@@ -301,7 +317,17 @@ test("canvas measureText advances are direction-independent (cache-key guard)", 
   const diffs = await page.evaluate(() => {
     const ctx = document.createElement("canvas").getContext("2d")!;
     ctx.font = "17px Georgia, serif";
-    const words = ["בראשית", "וּבְרָכָה", "העולם.", "السلام", "العربية،", "مرحبا", "ב12", "١٢٣", "(שלום)"];
+    const words = [
+      "בראשית",
+      "וּבְרָכָה",
+      "העולם.",
+      "السلام",
+      "العربية،",
+      "مرحبا",
+      "ב12",
+      "١٢٣",
+      "(שלום)",
+    ];
     const out: Array<{ word: string; ltr: number; rtl: number }> = [];
     for (const word of words) {
       ctx.direction = "ltr";

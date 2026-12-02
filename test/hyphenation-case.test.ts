@@ -17,7 +17,12 @@ import { mockMeasure, mockRun } from "./helpers/mock.js";
 
 /** The box texts buildItems makes of `text`: the fragments a word is cut into. */
 function fragments(text: string, hyphenate: Hyphenate): string[] {
-  return buildItems([{ text, run: 0 }], [mockRun()], { ...defaultBuildOptions, hyphenate }, mockMeasure)
+  return buildItems(
+    [{ text, run: 0 }],
+    [mockRun()],
+    { ...defaultBuildOptions, hyphenate },
+    mockMeasure,
+  )
     .items.filter((it) => it.type === ItemType.Box)
     .map((it) => (it as Extract<Item, { type: typeof ItemType.Box }>).text);
 }
@@ -56,7 +61,13 @@ describe("Turkish case folding", () => {
   it("looks I up as dotless ı and İ as dotted i, in patterns and exceptions alike", () => {
     // Exceptions make the lookup key observable: "ılık" and "ilik" are
     // different Turkish words, and only the dotless one is listed here.
-    const h = createHyphenator({ patterns: "", exceptions: "ı-lık İ-lik-ler", leftmin: 1, rightmin: 1, locale: "tr" });
+    const h = createHyphenator({
+      patterns: "",
+      exceptions: "ı-lık İ-lik-ler",
+      leftmin: 1,
+      rightmin: 1,
+      locale: "tr",
+    });
     expect(h("ILIK")).toEqual(["I", "LIK"]);
     expect(h("Ilık")).toEqual(["I", "lık"]);
     expect(h("ılık")).toEqual(["ı", "lık"]);
@@ -67,7 +78,12 @@ describe("Turkish case folding", () => {
     expect(h("ilik")).toEqual(["ilik"]);
     expect(h("ılıkler")).toEqual(["ılıkler"]);
     // Default folding takes I to i, so the dotless entry cannot match it.
-    const neutral = createHyphenator({ patterns: "", exceptions: "ı-lık", leftmin: 1, rightmin: 1 });
+    const neutral = createHyphenator({
+      patterns: "",
+      exceptions: "ı-lık",
+      leftmin: 1,
+      rightmin: 1,
+    });
     expect(neutral("ILIK")).toEqual(["ILIK"]);
   });
 });
@@ -164,7 +180,11 @@ describe("languages without special casing are unaffected", () => {
   // item builder takes its lowercase path: the language's results must not
   // depend on which side does the folding.
   const casings = (words: readonly string[]) =>
-    words.flatMap((w) => [w.toLowerCase(), w[0]!.toUpperCase() + w.slice(1).toLowerCase(), w.toUpperCase()]);
+    words.flatMap((w) => [
+      w.toLowerCase(),
+      w[0]!.toUpperCase() + w.slice(1).toLowerCase(),
+      w.toUpperCase(),
+    ]);
   // Shorter words are never offered to a hyphenator at all.
   const english = frogKing.split(/[^A-Za-z]+/).filter((w) => w.length >= 5);
   // Words beyond each language's manifest samples, kept for the letters or
@@ -179,8 +199,9 @@ describe("languages without special casing are unaffected", () => {
   };
   // A language that names a locale lowercases by its own rules (Turkish
   // dotted and dotless i), and is covered word by word above.
-  const LANGS = LANGUAGES.filter((language) => !("locale" in language.source && language.source.locale))
-    .map((language) => [language.id, language.samples] as const);
+  const LANGS = LANGUAGES.filter(
+    (language) => !("locale" in language.source && language.source.locale),
+  ).map((language) => [language.id, language.samples] as const);
 
   it("covers every bundled language but Turkish", () => {
     // A new language with casing rules of its own needs explicit cases like
@@ -193,7 +214,10 @@ describe("languages without special casing are unaffected", () => {
   it.each(LANGS)("%s", async (id, samples) => {
     const module: Record<string, unknown> = await import(`../src/hyphenation/${id}.ts`);
     const h = module[exportName(id)] as Hyphenate;
-    const words = casings([...samples.map((sample) => sample.replace(/-/g, "")), ...(EXTRA_WORDS[id] ?? [])]);
+    const words = casings([
+      ...samples.map((sample) => sample.replace(/-/g, "")),
+      ...(EXTRA_WORDS[id] ?? []),
+    ]);
     const legacy = (word: string) => h(word);
     let hyphenated = 0;
     for (const word of words) {

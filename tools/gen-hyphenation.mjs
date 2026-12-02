@@ -33,7 +33,14 @@ const OUT = join(dirname(dirname(fileURLToPath(import.meta.url))), "src", "hyphe
 /** @type {Candidate[]} */
 const LANGS = LANGUAGES.flatMap(({ id, name, source }) =>
   source.kind === "hyph-utf8"
-    ? [{ id, name, file: source.file, ...(source.locale === undefined ? {} : { locale: source.locale }) }]
+    ? [
+        {
+          id,
+          name,
+          file: source.file,
+          ...(source.locale === undefined ? {} : { locale: source.locale }),
+        },
+      ]
     : [],
 );
 
@@ -141,8 +148,7 @@ const packPatterns = (patterns) => {
  * @param {string} header
  */
 const licenceOf = (header) => {
-  const licBlock =
-    /licen[cs]e:\s*\n((?:[ \t-].*\n?)*)/i.exec(header)?.[1] ?? "";
+  const licBlock = /licen[cs]e:\s*\n((?:[ \t-].*\n?)*)/i.exec(header)?.[1] ?? "";
   const names = [...licBlock.matchAll(/name:\s*([^\n]+)/g)].map((m) => (m[1] ?? "").trim());
   const licence = names.join(" / ") || licBlock.trim().split("\n")[0] || "unstated";
   const permissive =
@@ -202,7 +208,9 @@ export { ${exportName(shared.id)} as ${exportName(lang.id)} } from "./${shared.i
 
   const { licence, permissive } = licenceOf(header);
   if (!permissive) {
-    refused.push(`${lang.id}: licence "${licence}" is not on the permissive list; remove it from the manifest`);
+    refused.push(
+      `${lang.id}: licence "${licence}" is not on the permissive list; remove it from the manifest`,
+    );
     continue;
   }
   const minsBlock = /typesetting:\s*\n\s*left:\s*(\d+)\s*\n\s*right:\s*(\d+)/.exec(header);

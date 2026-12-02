@@ -5,14 +5,26 @@ import { justify } from "../../dist/index.js";
 import { hyphenateEnUS } from "../../dist/hyphenate/en-us.js";
 import { $, native, enhanced } from "./dom.js";
 import { hasSample, loadSample } from "./samples.js";
-import { PARAM_IDS, restoreSavedParams, saveParams as storeParams, clearSavedParams } from "./state.js";
 import {
-  DEFAULT_SAMPLE, DEFAULT_FLICKER_MEASURE, defaultMeasureForWindow, defaultViewForWindow,
+  PARAM_IDS,
+  restoreSavedParams,
+  saveParams as storeParams,
+  clearSavedParams,
+} from "./state.js";
+import {
+  DEFAULT_SAMPLE,
+  DEFAULT_FLICKER_MEASURE,
+  defaultMeasureForWindow,
+  defaultViewForWindow,
   storedMeasure,
 } from "./defaults.js";
 import { syncMeasureLimit, applyMeasure, applyDropCapScale } from "./measure.js";
 import {
-  SC_FAMILIES, OLDSTYLE_FIGURES, PAGE_FACES, hasRealSmallCaps, syncFamilySelection,
+  SC_FAMILIES,
+  OLDSTYLE_FIGURES,
+  PAGE_FACES,
+  hasRealSmallCaps,
+  syncFamilySelection,
   loadFontsForState,
 } from "./fonts.js";
 import { alignStack, queueVisibleAlignment } from "./alignment.js";
@@ -30,13 +42,11 @@ let currentView = "side";
 let currentTheme = "system";
 const savedParams = restoreSavedParams();
 
-const hasSavedSample =
-  typeof savedParams?.sample === "string" && hasSample(savedParams.sample);
+const hasSavedSample = typeof savedParams?.sample === "string" && hasSample(savedParams.sample);
 if (!hasSavedSample) {
   document.getElementById("sample").value = DEFAULT_SAMPLE;
 }
-const hasSavedView =
-  savedParams?.view === "side" || savedParams?.view === "flicker";
+const hasSavedView = savedParams?.view === "side" || savedParams?.view === "flicker";
 currentView = hasSavedView ? savedParams.view : defaultViewForWindow();
 if (["system", "light", "dark"].includes(savedParams?.theme)) currentTheme = savedParams.theme;
 
@@ -44,12 +54,14 @@ const initialView = currentView;
 const sideDefault = defaultMeasureForWindow();
 const legacyMeasure = storedMeasure(savedParams?.measure);
 const viewMeasures = {
-  side: storedMeasure(savedParams?.measureByView?.side)
-    ?? (initialView === "side" ? legacyMeasure : null)
-    ?? sideDefault,
-  flicker: storedMeasure(savedParams?.measureByView?.flicker)
-    ?? (initialView === "flicker" ? legacyMeasure : null)
-    ?? DEFAULT_FLICKER_MEASURE,
+  side:
+    storedMeasure(savedParams?.measureByView?.side) ??
+    (initialView === "side" ? legacyMeasure : null) ??
+    sideDefault,
+  flicker:
+    storedMeasure(savedParams?.measureByView?.flicker) ??
+    (initialView === "flicker" ? legacyMeasure : null) ??
+    DEFAULT_FLICKER_MEASURE,
 };
 document.getElementById("measure").value = String(viewMeasures[initialView]);
 
@@ -138,10 +150,7 @@ async function apply() {
   const scFamily = SC_FAMILIES[family];
   document.body.classList.toggle("oldstyle-figures", OLDSTYLE_FIGURES.has(family));
   // A companion caps family is a real design and needs no compensation.
-  document.body.classList.toggle(
-    "synth-smcp",
-    scFamily === undefined && !hasRealSmallCaps(family),
-  );
+  document.body.classList.toggle("synth-smcp", scFamily === undefined && !hasRealSmallCaps(family));
 
   controller?.destroy();
   controller = justify(enhanced.querySelectorAll("p"), {
@@ -215,18 +224,9 @@ for (const event of ["input", "change"]) {
 // off and hanging on, ordinary glyphs sit flush and only the marks hang.
 function syncHangPunct() {
   const mode = $("hangpunct").value;
-  document.body.classList.toggle(
-    "native-hang-end",
-    mode === "line-end-only",
-  );
-  document.body.classList.toggle(
-    "native-hang-first",
-    mode === "first-line-and-line-ends",
-  );
-  document.body.classList.toggle(
-    "native-hang-all",
-    mode === "all-line-edges",
-  );
+  document.body.classList.toggle("native-hang-end", mode === "line-end-only");
+  document.body.classList.toggle("native-hang-first", mode === "first-line-and-line-ends");
+  document.body.classList.toggle("native-hang-all", mode === "all-line-edges");
 }
 // New content needs a fresh controller: the old one is torn down before
 // the markup it manages is replaced. Shared by the sample menu and reset.
@@ -294,7 +294,10 @@ function setView(v) {
   alignStack();
   scheduleUpdate();
 }
-for (const [btn, v] of [["view-side", "side"], ["view-flicker", "flicker"]]) {
+for (const [btn, v] of [
+  ["view-side", "side"],
+  ["view-flicker", "flicker"],
+]) {
   $(btn).addEventListener("click", () => {
     if (currentView === v) return;
     setView(v);
@@ -422,7 +425,10 @@ installDock();
 async function loadInitialSample() {
   const sample = $("sample").value;
   try {
-    const [html] = await Promise.all([loadSample(sample), loadFontsForState($("font").value, sample)]);
+    const [html] = await Promise.all([
+      loadSample(sample),
+      loadFontsForState($("font").value, sample),
+    ]);
     return [sample, html];
   } catch (error) {
     if (sample === DEFAULT_SAMPLE) throw error;
@@ -438,8 +444,9 @@ async function loadInitialSample() {
 
 async function initialize() {
   // The page's own text is set in its page font's (preloaded) files.
-  const uiLoad = Promise.all(PAGE_FACES.map((font) => document.fonts.load(font)))
-    .catch((error) => console.warn("Could not load the page font", error));
+  const uiLoad = Promise.all(PAGE_FACES.map((font) => document.fonts.load(font))).catch((error) =>
+    console.warn("Could not load the page font", error),
+  );
   const [[sample, html]] = await Promise.all([loadInitialSample(), uiLoad]);
   setSample(sample, html);
   await apply();

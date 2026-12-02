@@ -37,12 +37,7 @@ export class TokenPlan {
    * suppresses hyphenation. A token with no measurable text (a lone soft
    * hyphen) plans no fragments at all.
    */
-  plan(
-    token: string,
-    nowrap: boolean,
-    noHyphens: boolean,
-    hyphenate: Hyphenate | undefined,
-  ): void {
+  plan(token: string, nowrap: boolean, noHyphens: boolean, hyphenate: Hyphenate | undefined): void {
     this.count = 0;
     if (nowrap) {
       // Inside a nowrap element nothing may break, so the token stays one box
@@ -58,7 +53,7 @@ export class TokenPlan {
     // is dashed and hyphenated on its own, so no hyphenator ever sees a
     // word that spans one. Runs at the token's edges open no break here:
     // the token's own neighbors decide those (see zeroWidthBreakPending).
-    for (let segStart = 0; segStart < token.length; ) {
+    for (let segStart = 0; segStart < token.length;) {
       const segEnd = zeroWidthSegmentEnd(token, segStart);
       const segment =
         segStart === 0 && segEnd === token.length ? token : token.slice(segStart, segEnd);
@@ -107,9 +102,7 @@ export class TokenPlan {
     const pieceText = this.text;
     if (noHyphens) {
       // CSS hyphens:none — strip soft hyphens instead of honoring them.
-      const text = chunk.includes(SOFT_HYPHEN)
-        ? chunk.split(SOFT_HYPHEN).join("")
-        : chunk;
+      const text = chunk.includes(SOFT_HYPHEN) ? chunk.split(SOFT_HYPHEN).join("") : chunk;
       if (text.length > 0) pieceText[this.count++] = text;
       return false;
     }
@@ -134,7 +127,7 @@ export class TokenPlan {
         const partBreaks = this.partBreaks;
         // Start of the core text not yet emitted as a fragment.
         let from = 0;
-        for (let partStart = 0; partStart < core.length; ) {
+        for (let partStart = 0; partStart < core.length;) {
           let partEnd = partStart;
           while (partEnd < core.length && !isApostrophe(core.charCodeAt(partEnd))) partEnd++;
           if (partEnd - partStart >= MIN_HYPHENATION_LENGTH) {

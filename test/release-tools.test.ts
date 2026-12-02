@@ -34,34 +34,25 @@ describe("release changelog metadata", () => {
     expect(promoted).toContain(
       "## Unreleased\n\n## 1.2.4 (2026-07-25)\n\n- Fixed a release problem.",
     );
-    expect(extractReleaseNotes(promoted, "1.2.4")).toBe(
-      "- Fixed a release problem.",
-    );
-    expect(() => getUnreleasedNotes(promoted)).toThrow(
-      "no notes under “Unreleased”",
-    );
+    expect(extractReleaseNotes(promoted, "1.2.4")).toBe("- Fixed a release problem.");
+    expect(() => getUnreleasedNotes(promoted)).toThrow("no notes under “Unreleased”");
   });
 
   it("rejects missing notes and duplicate release versions", () => {
     expect(() =>
       getUnreleasedNotes("# Changelog\n\n## Unreleased\n\n## 1.0.0 (2026-01-01)\n"),
     ).toThrow("no notes");
-    expect(() => promoteUnreleased(changelog, "1.2.3", "2026-07-25")).toThrow(
-      "already contains",
-    );
+    expect(() => promoteUnreleased(changelog, "1.2.3", "2026-07-25")).toThrow("already contains");
   });
 
   it("refuses to promote an Unreleased heading that carries a date", () => {
     const dated = changelog.replace("## Unreleased", "## Unreleased (2026-07-01)");
     expect(dated).not.toBe(changelog);
-    expect(() => promoteUnreleased(dated, "1.2.4", "2026-07-25")).toThrow(
-      "must not carry a date",
-    );
+    expect(() => promoteUnreleased(dated, "1.2.4", "2026-07-25")).toThrow("must not carry a date");
   });
 
   it("requires the tag, package, changelog, and README pin to agree", () => {
-    const readme =
-      '<script src="https://cdn.jsdelivr.net/npm/justif@1.2.3/dist/auto.js"></script>';
+    const readme = '<script src="https://cdn.jsdelivr.net/npm/justif@1.2.3/dist/auto.js"></script>';
     expect(
       validateReleaseMetadata({
         tag: "v1.2.3",
@@ -100,11 +91,9 @@ describe("release changelog metadata", () => {
       tag: "v1.2.3",
       packageVersion: "1.2.3",
       changelog: releaseChangelog,
-      readme:
-        '<script src="https://cdn.jsdelivr.net/npm/justif@1.2.3/dist/auto.js"></script>',
+      readme: '<script src="https://cdn.jsdelivr.net/npm/justif@1.2.3/dist/auto.js"></script>',
     }).notes;
-    const assetRoot =
-      "https://raw.githubusercontent.com/lyallcooper/justif/v1.2.3/docs/images/";
+    const assetRoot = "https://raw.githubusercontent.com/lyallcooper/justif/v1.2.3/docs/images/";
 
     expect(rewritten).toContain(`srcset="${assetRoot}example.avif"`);
     expect(rewritten).toContain(`src="${assetRoot}example.png"`);
@@ -126,9 +115,7 @@ describe("README release synchronization", () => {
     expect(first.updated).toContain("justif@1.2.4");
     expect(first.updated).toMatch(/integrity="sha384-[A-Za-z0-9+/]+=*"/);
     expect(first.updated).toContain('crossorigin="anonymous"');
-    expect(
-      synchronizeReadme(first.updated, "1.2.4", () => asset).updated,
-    ).toBe(first.updated);
+    expect(synchronizeReadme(first.updated, "1.2.4", () => asset).updated).toBe(first.updated);
   });
 });
 
@@ -175,9 +162,7 @@ describe("npm artifact validation", () => {
       validatePackResult(
         {
           ...packResult,
-          files: packResult.files.filter(
-            (file) => file.path !== "dist/index.js",
-          ),
+          files: packResult.files.filter((file) => file.path !== "dist/index.js"),
         },
         packageJson,
       ),
@@ -214,17 +199,15 @@ describe("npm artifact validation", () => {
       "dist/hyphenate/de.d.ts",
     );
     expect(legacyTypeResolutionProblems(typed)).toEqual([]);
-    expect(
-      legacyTypeResolutionProblems({ ...typed, types: undefined }),
-    ).toEqual(["types resolves . to nothing, not dist/index.d.ts"]);
+    expect(legacyTypeResolutionProblems({ ...typed, types: undefined })).toEqual([
+      "types resolves . to nothing, not dist/index.d.ts",
+    ]);
     expect(
       legacyTypeResolutionProblems({
         ...typed,
         typesVersions: { "*": { core: ["./dist/core.d.ts"] } },
       }),
-    ).toEqual([
-      "typesVersions resolves ./hyphenate/de to nothing, not dist/hyphenate/de.d.ts",
-    ]);
+    ).toEqual(["typesVersions resolves ./hyphenate/de to nothing, not dist/hyphenate/de.d.ts"]);
   });
 
   it("rejects a packed pattern module that exports does not publish", () => {
@@ -238,10 +221,17 @@ describe("npm artifact validation", () => {
         },
       },
     };
-    const files = new Set(["dist/hyphenate/de.js", "dist/hyphenate/de.d.ts", "dist/hyphenate/liang.js.map"]);
+    const files = new Set([
+      "dist/hyphenate/de.js",
+      "dist/hyphenate/de.d.ts",
+      "dist/hyphenate/liang.js.map",
+    ]);
     expect(unexportedModuleProblems(files, withModule)).toEqual([]);
     expect(
-      unexportedModuleProblems(new Set([...files, "dist/hyphenate/fr.js", "dist/hyphenate/fr.d.ts"]), withModule),
+      unexportedModuleProblems(
+        new Set([...files, "dist/hyphenate/fr.js", "dist/hyphenate/fr.d.ts"]),
+        withModule,
+      ),
     ).toEqual([
       'dist/hyphenate/fr.js is packed but exports ./hyphenate/fr does not publish it as "default"',
       'dist/hyphenate/fr.d.ts is packed but exports ./hyphenate/fr does not publish it as "types"',

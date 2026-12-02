@@ -60,7 +60,10 @@ async function sweep(page: Page, widths: number[], options: object): Promise<Wid
             range.setEnd(text, i + 1);
             const rect = [...range.getClientRects()].find((r) => r.width > 0);
             const last = lines[lines.length - 1];
-            if (rect === undefined || (last !== undefined && rect.top < last.top + rect.height / 2)) {
+            if (
+              rect === undefined ||
+              (last !== undefined && rect.top < last.top + rect.height / 2)
+            ) {
               if (last !== undefined) {
                 last.text += text.data[i];
                 if (rect !== undefined) last.right = Math.max(last.right, rect.right);
@@ -270,7 +273,7 @@ test("a white-space: nowrap run keeps its zero-width spaces unbroken", async ({ 
     const results: Array<{ width: number; native: number; justified: number }> = [];
     const host = document.getElementById("host")!;
     const html =
-      "Words before the address <span style=\"white-space: nowrap\">example.com/" +
+      'Words before the address <span style="white-space: nowrap">example.com/' +
       `${zw}very/${zw}long/${zw}path</span> and a good many words after it to wrap.`;
     const lineCount = (p: Element) => {
       const range = document.createRange();

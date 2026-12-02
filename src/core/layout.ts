@@ -177,8 +177,7 @@ export function layoutLines(
       if (opts.lastLineFit > 0 && priorLastLineFit.count + lines.length > 0) {
         let sum = priorLastLineFit.sum;
         for (const l of lines) sum += l.glueRatio;
-        fitTarget =
-          opts.lastLineFit * (sum / (priorLastLineFit.count + lines.length));
+        fitTarget = opts.lastLineFit * (sum / (priorLastLineFit.count + lines.length));
       }
       let floored = false;
       // The floor's threshold is the one the BREAKER's solution was found
@@ -238,10 +237,7 @@ export function layoutLines(
             if (rGlue <= maxR + 1e-9) {
               glueRatio =
                 glueOnly > 0
-                  ? Math.min(
-                      Math.max(rGlue, fitTarget),
-                      (delta - gain - rTrack * Yt) / glueOnly,
-                    )
+                  ? Math.min(Math.max(rGlue, fitTarget), (delta - gain - rTrack * Yt) / glueOnly)
                   : 0;
               filTrack = rTrack;
               floored = true;
@@ -288,11 +284,7 @@ export function layoutLines(
       // preferable to either violating the no-protrusion contract or
       // inventing a break inside code. Multi-box lines and tracking:false
       // retain ordinary TeX overfull behavior.
-      if (
-        overflowPx > 1e-6 &&
-        opts.protrusion === false &&
-        opts.tracking !== false
-      ) {
+      if (overflowPx > 1e-6 && opts.protrusion === false && opts.tracking !== false) {
         let soleBox: Box | null = null;
         for (let j = start; j < end; j++) {
           const candidate = items[j]!;

@@ -132,12 +132,13 @@ test("enhances under a strict Content-Security-Policy (no inline styles)", async
       supportsTextSizeAdjust:
         CSS.supports("text-size-adjust", "100%") ||
         CSS.supports("-webkit-text-size-adjust", "100%"),
-      textSizeAdjust: paragraphStyle === null
-        ? []
-        : [
-            paragraphStyle.getPropertyValue("text-size-adjust"),
-            paragraphStyle.getPropertyValue("-webkit-text-size-adjust"),
-          ],
+      textSizeAdjust:
+        paragraphStyle === null
+          ? []
+          : [
+              paragraphStyle.getPropertyValue("text-size-adjust"),
+              paragraphStyle.getPropertyValue("-webkit-text-size-adjust"),
+            ],
       adopted: document.adoptedStyleSheets.length,
     };
   });
@@ -166,7 +167,11 @@ test("enhances paragraphs inside shadow DOM (rules reach the shadow root)", asyn
     // Flush is asserted, so no protrusion/expansion (hangs are legitimate
     // deviations), and the deferred wrap-guarantee corrections must settle:
     // poll until the paragraph's DOM is stable across two 120ms samples.
-    const c = window.__justif.justify(p, { protrusion: false, hangingPunctuation: "none", expansion: false });
+    const c = window.__justif.justify(p, {
+      protrusion: false,
+      hangingPunctuation: "none",
+      expansion: false,
+    });
     await c.ready;
     let last = p.innerHTML;
     for (let i = 0; i < 16; i++) {
@@ -182,9 +187,7 @@ test("enhances paragraphs inside shadow DOM (rules reach the shadow root)", asyn
       whiteSpace: seg === null ? null : getComputedStyle(seg).whiteSpace,
       adoptedOnRoot: root.adoptedStyleSheets.length,
       lines: g.lines.length,
-      maxDev: Math.max(
-        ...g.lines.slice(0, -1).map((l) => Math.abs(l.right - g.contentRight)),
-      ),
+      maxDev: Math.max(...g.lines.slice(0, -1).map((l) => Math.abs(l.right - g.contentRight))),
     };
     c.destroy();
     host.remove();

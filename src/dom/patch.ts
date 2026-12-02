@@ -12,13 +12,7 @@
 import { breakParagraph } from "../core/breaker.js";
 import { describeError } from "../core/errors.js";
 import { layoutLines } from "../core/layout.js";
-import type {
-  BreakOptions,
-  BreakResult,
-  BuildOptions,
-  Line,
-  LineWidths,
-} from "../core/types.js";
+import type { BreakOptions, BreakResult, BuildOptions, Line, LineWidths } from "../core/types.js";
 import { buildRenderSegments } from "./segments.js";
 import {
   applyNativeHang,
@@ -316,8 +310,7 @@ export function createPatchPass(host: PatchHost) {
     // anchors, and scrollbars stay stable across reveals even in engines
     // whose remembered-size recording is unreliable (WebKit).
     if (state.scan.pinIntrinsicSize && state.scan.lineHeightPx !== null) {
-      const height =
-        Math.round(layout.visualLineCount * state.scan.lineHeightPx * 1000) / 1000;
+      const height = Math.round(layout.visualLineCount * state.scan.lineHeightPx * 1000) / 1000;
       maskAuthorStyle(p, state, "contain-intrinsic-block-size", `auto ${height}px`);
     }
     // This re-patch detaches any previous segment DOM: corrections queued

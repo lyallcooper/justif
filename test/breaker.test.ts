@@ -145,11 +145,7 @@ function lineDemerits(
  * feasible breakings, via memoized recursion over (breakpoint, line,
  * fitness, flagged). Written separately from the breaker on purpose.
  */
-function bruteForce(
-  para: ParagraphItems,
-  widths: LineWidths,
-  opts: BreakOptions,
-): number | null {
+function bruteForce(para: ParagraphItems, widths: LineWidths, opts: BreakOptions): number | null {
   const { items, firstBoxAfter } = para;
   const n = items.length;
   const memo = new Map<string, number | null>();
@@ -270,9 +266,7 @@ describe("breakParagraph vs brute-force oracle", () => {
           ).toBeCloseTo(oracle, 6);
           checked++;
         }
-        expect(checked, `minWidth ${minWidth} tracking ${tracking !== false}`).toBeGreaterThan(
-          0,
-        );
+        expect(checked, `minWidth ${minWidth} tracking ${tracking !== false}`).toBeGreaterThan(0);
       }
     }
   });
@@ -464,7 +458,16 @@ describe("line metrics: the breaker's inner loop evaluates lineMetrics", () => {
       if (!(otherPool * maxR < breakerPool * maxR)) continue;
       found++;
       const para = withSums(
-        [box(0), glue(g0), box(0), glue(g1), box(h), penalty(INF_PENALTY), glue(0, 1), penalty(-INF_PENALTY)],
+        [
+          box(0),
+          glue(g0),
+          box(0),
+          glue(g1),
+          box(h),
+          penalty(INF_PENALTY),
+          glue(0, 1),
+          penalty(-INF_PENALTY),
+        ],
         [mockRun()],
       );
       const W = breakerPool * maxR;
@@ -530,9 +533,12 @@ describe("three-pass behavior", () => {
     const result = breakParagraph(para, 30, defaultBreakOptions);
     expect(result.overfull.some(Boolean)).toBe(true);
     const lines = layoutLines(para, result, 30, defaultBuildOptions);
-    expect(lines.map((l) => lineText(para, l)).join(" ").trim()).toBe(
-      "supercalifragilistic expialidocious",
-    );
+    expect(
+      lines
+        .map((l) => lineText(para, l))
+        .join(" ")
+        .trim(),
+    ).toBe("supercalifragilistic expialidocious");
   });
 
   it("uses the normal soft-wrap boundary after a fixed-width space", () => {
@@ -553,10 +559,7 @@ describe("three-pass behavior", () => {
       }),
     ).toBe(true);
     const lines = layoutLines(para, narrow, 50, defaultBuildOptions);
-    expect(lines.map((line) => lineText(para, line))).toEqual([
-      "AAAA\u2003\u2002",
-      "BBBB",
-    ]);
+    expect(lines.map((line) => lineText(para, line))).toEqual(["AAAA\u2003\u2002", "BBBB"]);
     expect(lines[0]!.rightHang).toBe(24);
   });
 
@@ -565,10 +568,7 @@ describe("three-pass behavior", () => {
     const result = breakParagraph(para, 50, defaultBreakOptions);
     const lines = layoutLines(para, result, 50, defaultBuildOptions);
 
-    expect(lines.map((line) => lineText(para, line))).toEqual([
-      "AAAA \u2003",
-      "BBBB",
-    ]);
+    expect(lines.map((line) => lineText(para, line))).toEqual(["AAAA \u2003", "BBBB"]);
     expect(lines[0]).toMatchObject({ rightHang: 20, glueRatio: 0 });
   });
 
@@ -791,7 +791,6 @@ describe("hyphenation neutrality", () => {
 });
 
 describe("lastLineMinWidth break pressure (short-last-line avoidance)", () => {
-
   /** RENDERED last-line width fraction: natural plus the floor's stretch. */
   const renderedEnding = (width: number, minWidth: number, tracking = false): number => {
     const build = {
@@ -827,7 +826,6 @@ describe("lastLineMinWidth break pressure (short-last-line avoidance)", () => {
       width
     );
   };
-
 
   it("every setting renders endings at least as long as OFF, and lengthens some", () => {
     // Regression for the badness-saturation plateau (1.0 used to behave
@@ -904,8 +902,7 @@ describe("lastLineMinWidth break pressure (short-last-line avoidance)", () => {
         }
       }
       if (last.trackRatio > 1e-9) {
-        const rendered =
-          natural + Math.max(0, last.glueRatio) * glueY + last.trackRatio * trackY;
+        const rendered = natural + Math.max(0, last.glueRatio) * glueY + last.trackRatio * trackY;
         expect(rendered, `width ${width}`).toBeCloseTo(width, 6);
         // Count the cases the old glue-only floor could NOT complete.
         if ((width - natural) / glueY > maxEndingStretch(1)) recruited++;
@@ -1051,7 +1048,14 @@ describe("lastLineMinWidth rendering floor (ending widens to the threshold)", ()
       }
     }
     const set = natural + Math.max(0, last.glueRatio) * Yg;
-    return { set, natural, Yg, last, pass: result.pass, achieved: result.endingMinWidth ?? minWidth };
+    return {
+      set,
+      natural,
+      Yg,
+      last,
+      pass: result.pass,
+      achieved: result.endingMinWidth ?? minWidth,
+    };
   };
 
   it("widens endings below the threshold exactly to it, and leaves longer ones natural", () => {
@@ -1180,8 +1184,7 @@ describe("lastLineMinWidth rendering floor (ending widens to the threshold)", ()
       }
       if (Yg === 0 || natural >= width) continue;
       const set = natural + last.glueRatio * (last.glueRatio >= 0 ? Yg : Zg);
-      const reachable =
-        natural >= v * width || (v * width - natural) / Yg <= maxEndingStretch(v);
+      const reachable = natural >= v * width || (v * width - natural) / Yg <= maxEndingStretch(v);
       if (reachable) expect(set, `width ${width}`).toBeGreaterThanOrEqual(v * width - 1e-6);
       if (Math.abs(last.glueRatio) > 1e-9) fitActive++;
     }
@@ -1241,9 +1244,7 @@ describe("layout algebra", () => {
         const it = para.items[i]!;
         if (it.type === ItemType.Box) width += it.width;
         else if (it.type === ItemType.Glue) {
-          width +=
-            it.width +
-            line.glueRatio * (line.glueRatio >= 0 ? it.stretch : it.shrink);
+          width += it.width + line.glueRatio * (line.glueRatio >= 0 ? it.stretch : it.shrink);
         }
       }
       const brk = para.items[line.end]!;
@@ -1303,9 +1304,7 @@ describe("dash breaks", () => {
         const through = lines[i]!.start + 1;
         const natural = para.cumW[through]! - para.cumW[start]!;
         const shrink =
-          para.cumZ[through]! -
-          para.cumZ[start]! +
-          (para.cumExpZ[through]! - para.cumExpZ[start]!);
+          para.cumZ[through]! - para.cumZ[start]! + (para.cumExpZ[through]! - para.cumExpZ[start]!);
         expect(natural - shrink).toBeGreaterThan(width);
       }
     }
@@ -1351,9 +1350,7 @@ describe("dash breaks", () => {
       const through = lines[at + 1]!.start + 1;
       const natural = para.cumW[through]! - para.cumW[start]!;
       const shrink =
-        para.cumZ[through]! -
-        para.cumZ[start]! +
-        (para.cumExpZ[through]! - para.cumExpZ[start]!);
+        para.cumZ[through]! - para.cumZ[start]! + (para.cumExpZ[through]! - para.cumExpZ[start]!);
       expect(natural - shrink, `${width}px split a range that would have fit`).toBeGreaterThan(
         width,
       );

@@ -166,9 +166,7 @@ test("a later font load still drops what the first one measured", async ({ page 
   for (const right of r.rights) expect(Math.abs(right - r.contentRight)).toBeLessThan(0.5);
 });
 
-test("a face that loads between two controllers' handlers still invalidates", async ({
-  page,
-}) => {
+test("a face that loads between two controllers' handlers still invalidates", async ({ page }) => {
   // The first controller's handler drops the caches as its face arrives. The
   // second controller is still waiting on another face, and in the meantime
   // re-lays out against its fallback, which caches fallback widths. Its own
@@ -177,7 +175,9 @@ test("a face that loads between two controllers' handlers still invalidates", as
   const releaseA = await gateFont(page, "controller-between-a");
   const releaseB = await gateFont(page, "controller-between-b");
   await page.evaluate(() => {
-    document.fonts.add(new FontFace("BetweenA", 'url("/demo/fonts/Junicode-Roman.ttf?controller-between-a")'));
+    document.fonts.add(
+      new FontFace("BetweenA", 'url("/demo/fonts/Junicode-Roman.ttf?controller-between-a")'),
+    );
     document.fonts.add(
       new FontFace("BetweenB", 'url("/demo/fonts/Inter-Roman-4.1.woff2?controller-between-b")'),
     );
@@ -194,8 +194,20 @@ test("a face that loads between two controllers' handlers still invalidates", as
       between?: ReturnType<typeof window.__justif.justify>[];
     };
     j.between = [
-      j.justify(make("BetweenA", "The first controller's paragraph, set in its own face, long enough to break across several lines here."), { hyphenate: undefined }),
-      j.justify(make("BetweenB", "The second controller's paragraph holds the zephyrous word, and is long enough to break across lines."), { hyphenate: undefined }),
+      j.justify(
+        make(
+          "BetweenA",
+          "The first controller's paragraph, set in its own face, long enough to break across several lines here.",
+        ),
+        { hyphenate: undefined },
+      ),
+      j.justify(
+        make(
+          "BetweenB",
+          "The second controller's paragraph holds the zephyrous word, and is long enough to break across lines.",
+        ),
+        { hyphenate: undefined },
+      ),
     ];
   });
   releaseA();
@@ -405,9 +417,7 @@ test("a released paragraph is not re-laid out when its image loads", async ({ pa
 // Document listeners
 // ---------------------------------------------------------------------------
 
-test("the selectionchange listener lives only as long as a controller does", async ({
-  page,
-}) => {
+test("the selectionchange listener lives only as long as a controller does", async ({ page }) => {
   // Every selectionchange listener on a document, and how often each has run,
   // recorded from before the library loads.
   await page.addInitScript(() => {
@@ -443,7 +453,9 @@ test("the selectionchange listener lives only as long as a controller does", asy
   });
   await openFixture(page);
   const listeners = () =>
-    page.evaluate(() => (window as unknown as { __selectionListeners: number }).__selectionListeners);
+    page.evaluate(
+      () => (window as unknown as { __selectionListeners: number }).__selectionListeners,
+    );
   /** Move the selection and let the asynchronous selectionchange arrive. */
   const selectionCallsAfterMoving = () =>
     page.evaluate(async () => {
@@ -532,8 +544,7 @@ async function openMarkupStylePage(page: Page, strict: boolean): Promise<void> {
         `<!doctype html><html lang="en"><body><div id="host">` +
         ["released", "reread", "edited"]
           .map(
-            (id) =>
-              `<p id="${id}" style="color:  rgb(200, 0, 0) ;font-style:normal">${PROSE}</p>`,
+            (id) => `<p id="${id}" style="color:  rgb(200, 0, 0) ;font-style:normal">${PROSE}</p>`,
           )
           .join("") +
         `</div><script type="module">` +
@@ -611,8 +622,7 @@ test("each language is measured as it is shaped", async ({ page }) => {
     const host = document.getElementById("host")!;
     host.innerHTML = "";
     host.style.width = "420px";
-    const out: Record<string, { enhanced: boolean; worstCorrectionPx: number; lines: number }> =
-      {};
+    const out: Record<string, { enhanced: boolean; worstCorrectionPx: number; lines: number }> = {};
     // English first, so that a cache shared across languages would hand its
     // widths to the Turkish paragraph.
     for (const lang of ["en", "tr"]) {
@@ -634,7 +644,12 @@ test("each language is measured as it is shaped", async ({ page }) => {
           firstStyle.set(el, record.oldValue ?? "");
         }
       });
-      watch.observe(p, { subtree: true, attributes: true, attributeFilter: ["style"], attributeOldValue: true });
+      watch.observe(p, {
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["style"],
+        attributeOldValue: true,
+      });
       const c = window.__justif.justify(p, { hyphenate: undefined });
       await c.ready;
       await new Promise((res) => setTimeout(res, 500));
@@ -647,9 +662,16 @@ test("each language is measured as it is shaped", async ({ page }) => {
         const first = firstStyle.get(seg);
         if (first === undefined) continue;
         const spaces = (seg.textContent!.trim().match(/ /g) ?? []).length;
-        worst = Math.max(worst, Math.abs(wordSpacing(seg.style.cssText) - wordSpacing(first)) * spaces);
+        worst = Math.max(
+          worst,
+          Math.abs(wordSpacing(seg.style.cssText) - wordSpacing(first)) * spaces,
+        );
       }
-      out[lang] = { enhanced: p.hasAttribute("data-justif"), worstCorrectionPx: worst, lines: segs.length };
+      out[lang] = {
+        enhanced: p.hasAttribute("data-justif"),
+        worstCorrectionPx: worst,
+        lines: segs.length,
+      };
       c.destroy();
       p.remove();
     }

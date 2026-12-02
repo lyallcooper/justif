@@ -80,11 +80,7 @@ export function installHoldToReveal(isFlickerView) {
     // Links inside the specimen stay in the hold region (a quick tap still
     // navigates; see the click guard below) — everything else interactive,
     // masthead links included, keeps its normal behavior.
-    if (
-      t.closest(
-        "#dock, .masthead a, select, input, textarea, button, [popover]",
-      ) !== null
-    ) {
+    if (t.closest("#dock, .masthead a, select, input, textarea, button, [popover]") !== null) {
       return;
     }
     e.preventDefault(); // no text-selection drag while comparing

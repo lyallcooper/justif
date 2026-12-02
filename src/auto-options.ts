@@ -13,11 +13,7 @@
  * state CSS itself produces for an invalid declaration.
  */
 import { hangingCharacters } from "./core/protrusion.js";
-import {
-  type HangingPunctuationOptions,
-  layoutDefaults,
-  type LayoutOptions,
-} from "./options.js";
+import { type HangingPunctuationOptions, layoutDefaults, type LayoutOptions } from "./options.js";
 
 /** Every property, in the order the grouping key serializes them. */
 export const CSS_PROPERTIES = [
@@ -55,8 +51,7 @@ export const KNOWN_PROPERTIES: ReadonlySet<string> = new Set<string>(CSS_PROPERT
  */
 export const PROPERTY_SYNTAX: Readonly<Record<CssProperty, string>> = {
   "--justif-hanging-punctuation":
-    "auto | line-end-only | first-line-and-line-ends | all-line-edges | none |" +
-    " true | false",
+    "auto | line-end-only | first-line-and-line-ends | all-line-edges | none |" + " true | false",
   // The only two properties registered `*`, because their value is a quoted
   // STRING — the set of characters hanging punctuation treats as marginal —
   // and the `@property` grammar has no string type. `*` costs the pre-parse
@@ -70,8 +65,7 @@ export const PROPERTY_SYNTAX: Readonly<Record<CssProperty, string>> = {
   "--justif-protrusion": "auto | none | true | false",
   "--justif-expansion": "auto | none | <percentage> | <number> | true | false",
   "--justif-tracking": "auto | none | <percentage> | <number> | true | false",
-  "--justif-last-line-min-width":
-    "auto | none | <percentage> | <number> | true | false",
+  "--justif-last-line-min-width": "auto | none | <percentage> | <number> | true | false",
   "--justif-last-line-fit": "auto | <percentage> | <number> | true",
   "--justif-space-stretch": "auto | <percentage> | <number> | true",
   "--justif-space-shrink": "auto | <percentage> | <number> | true",
@@ -242,11 +236,7 @@ function parseOne(
     // Canonical spellings only: the older "first-line" and "all-lines" names
     // stay a JavaScript-API compatibility matter, since one policy with two
     // spellings here would also mean two configurations to group by.
-    if (
-      raw === "line-end-only" ||
-      raw === "first-line-and-line-ends" ||
-      raw === "all-line-edges"
-    ) {
+    if (raw === "line-end-only" || raw === "first-line-and-line-ends" || raw === "all-line-edges") {
       return raw === layoutDefaults.hangingPunctuation
         ? "default"
         : { options: { hangingPunctuation: raw }, keyPart: raw };
@@ -299,8 +289,7 @@ function parseOne(
     }
     case "--justif-last-line-min-width":
     case "--justif-last-line-fit": {
-      const key =
-        property === "--justif-last-line-min-width" ? "lastLineMinWidth" : "lastLineFit";
+      const key = property === "--justif-last-line-min-width" ? "lastLineMinWidth" : "lastLineFit";
       const clamped = Math.min(1, fraction);
       if (clamped === layoutDefaults[key]) return "default";
       return { options: { [key]: clamped }, keyPart: serialize(clamped) };
@@ -335,9 +324,7 @@ function mergeHanging(
 ): LayoutOptions["hangingPunctuation"] {
   // `true` is the drop-in's spelling of "the library default", which is what
   // an absent `edges` already means.
-  const asObject = (
-    v: LayoutOptions["hangingPunctuation"],
-  ): HangingPunctuationOptions =>
+  const asObject = (v: LayoutOptions["hangingPunctuation"]): HangingPunctuationOptions =>
     v === undefined || v === true ? {} : typeof v === "object" ? v : { edges: v };
   if (typeof into !== "object" && typeof add !== "object") return add;
   const a = asObject(into);

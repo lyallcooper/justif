@@ -127,9 +127,10 @@ test("floated ::first-letter drop caps use the remaining width on every intruded
     comma.setEnd(commaEnd.node, commaEnd.offset);
     const beforeCommaRect = beforeComma.getBoundingClientRect();
     const commaRect = comma.getBoundingClientRect();
-    const hangingEnd = [...punctuation.querySelectorAll<HTMLElement>(".justif-hanging-end")].find(
-      (el) => el.textContent === ",",
-    ) ?? null;
+    const hangingEnd =
+      [...punctuation.querySelectorAll<HTMLElement>(".justif-hanging-end")].find(
+        (el) => el.textContent === ",",
+      ) ?? null;
     const physicalHang =
       hangingEnd === null
         ? 0
@@ -177,15 +178,15 @@ test("floated ::first-letter drop caps use the remaining width on every intruded
   // intrudes must stay beside it and set flush to the ordinary right edge.
   expect(original.nativeIntruded).toBeGreaterThanOrEqual(2);
   for (const [i, line] of result.lines.slice(0, original.nativeIntruded).entries()) {
-    expect.soft(line.left, `intruded line ${i + 1} starts beside the float`).toBeGreaterThan(
-      result.left + 40,
-    );
-    expect.soft(line.right, `intruded line ${i + 1} does not overflow`).toBeLessThanOrEqual(
-      result.right + 0.5,
-    );
-    expect.soft(result.right - line.right, `intruded line ${i + 1} remains justified`).toBeLessThan(
-      2,
-    );
+    expect
+      .soft(line.left, `intruded line ${i + 1} starts beside the float`)
+      .toBeGreaterThan(result.left + 40);
+    expect
+      .soft(line.right, `intruded line ${i + 1} does not overflow`)
+      .toBeLessThanOrEqual(result.right + 0.5);
+    expect
+      .soft(result.right - line.right, `intruded line ${i + 1} remains justified`)
+      .toBeLessThan(2);
   }
   expect(result.lines[original.nativeIntruded]!.left).toBeLessThan(result.left + 1);
   for (const line of result.control.lines.slice(0, -1)) {
@@ -215,12 +216,12 @@ test("floated ::first-letter drop caps use the remaining width on every intruded
     };
   });
   for (const [i, line] of resized.lines.slice(0, original.nativeIntruded).entries()) {
-    expect.soft(line.left, `resized intruded line ${i + 1} starts beside the float`).toBeGreaterThan(
-      resized.left + 40,
-    );
-    expect.soft(line.right, `resized intruded line ${i + 1} does not overflow`).toBeLessThanOrEqual(
-      resized.right + 0.5,
-    );
+    expect
+      .soft(line.left, `resized intruded line ${i + 1} starts beside the float`)
+      .toBeGreaterThan(resized.left + 40);
+    expect
+      .soft(line.right, `resized intruded line ${i + 1} does not overflow`)
+      .toBeLessThanOrEqual(resized.right + 0.5);
   }
   expect(resized.lines[original.nativeIntruded]!.left).toBeLessThan(resized.left + 1);
 
@@ -365,7 +366,9 @@ test("a line-end glyph hung beside a float keeps its kern with the glyph before 
   expect(restored).toBe(original.text);
 });
 
-test("a drop cap wider than its column stays native and recovers after resize", async ({ page }) => {
+test("a drop cap wider than its column stays native and recovers after resize", async ({
+  page,
+}) => {
   const originalText = await page.evaluate(() => {
     const style = document.createElement("style");
     style.textContent = `
@@ -410,8 +413,8 @@ test("a drop cap wider than its column stays native and recovers after resize", 
   await page.evaluate(() => {
     document.getElementById("dropcap-squeezed")!.style.width = "40px";
   });
-  await page.waitForFunction(() =>
-    !document.getElementById("dropcap-squeezed")!.hasAttribute("data-justif"),
+  await page.waitForFunction(
+    () => !document.getElementById("dropcap-squeezed")!.hasAttribute("data-justif"),
   );
   const restored = await page.evaluate(() => {
     const p = document.getElementById("dropcap-squeezed")!;
@@ -540,9 +543,7 @@ test("drop-cap paragraphs with CSS hyphens: auto wrap beside the float", async (
   expect(restored).toEqual(original);
 });
 
-test("a line that hyphenates at the float boundary stays beside the drop cap", async ({
-  page,
-}) => {
+test("a line that hyphenates at the float boundary stays beside the drop cap", async ({ page }) => {
   // Engines judge a line's fit beside a float from its raw typographic
   // width, ignoring end margins — an inserted hyphen's optical hang must
   // be physically removed from the pseudo-hyphen's advance, or the whole
@@ -608,8 +609,7 @@ test("a line that hyphenates at the float boundary stays beside the drop cap", a
     const box = p.getBoundingClientRect();
     // Segment/hyphen rects only: the floated source glyph's tall rect
     // would otherwise cluster as its own visual line.
-    const lines: Array<{ top: number; left: number; right: number; hyphenEnded: boolean }> =
-      [];
+    const lines: Array<{ top: number; left: number; right: number; hyphenEnded: boolean }> = [];
     for (const el of p.querySelectorAll(".justif-seg, .justif-hyphen")) {
       const r = el.getBoundingClientRect();
       if (r.width <= 0) continue;

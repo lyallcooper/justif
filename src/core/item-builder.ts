@@ -15,13 +15,7 @@ import {
   NO_LINE_END,
   NO_LINE_START,
 } from "./break-rules.js";
-import {
-  CJK_CHAR,
-  CJK_GLUE_SHRINK,
-  CJK_GLUE_STRETCH,
-  cjkBreakAllowed,
-  graphemes,
-} from "./cjk.js";
+import { CJK_CHAR, CJK_GLUE_SHRINK, CJK_GLUE_STRETCH, cjkBreakAllowed, graphemes } from "./cjk.js";
 import { clipExclusion, type Exclusion, excludeFlow } from "./flow-exclusion.js";
 import type { EdgePiece } from "./inline-edge.js";
 import { withSums } from "./paragraph-items.js";
@@ -150,22 +144,13 @@ export class ItemBuilder {
       pieceOffset = partStart + part.length;
       if ((pi & 1) === 1) {
         const separator = part.charCodeAt(0);
-        if (
-          separator === 0x09 ||
-          separator === 0x0a ||
-          separator === 0x0d ||
-          separator === 0x20
-        ) {
+        if (separator === 0x09 || separator === 0x0a || separator === 0x0d || separator === 0x20) {
           if (this.hasBox) {
             this.pendingSpaceRun = run;
             this.pendingLeadingSpace = !this.hasFlowBox;
           }
         } else {
-          const overlap = clipExclusion(
-            piece.flowExclusion,
-            partStart,
-            part.length,
-          );
+          const overlap = clipExclusion(piece.flowExclusion, partStart, part.length);
           this.pushOtherSpace(part, run, overlap);
         }
         continue;
@@ -234,9 +219,7 @@ export class ItemBuilder {
       // fixed one hangs; an unpainted inset still stands between the glyph
       // and the margin, so the glyph does not protrude either.
       const boxHang =
-        this.pendingFixedStart && this.opts.protrusion !== false
-          ? this.pendingStartProtrusion
-          : 0;
+        this.pendingFixedStart && this.opts.protrusion !== false ? this.pendingStartProtrusion : 0;
       box.lp = boxHang;
       box.lpFirst = boxHang;
       this.pendingPad = 0;
@@ -473,8 +456,7 @@ export class ItemBuilder {
             ? space.shrink * opts.boundaryShrink
             : space.shrink,
         run: pendingSpaceRun,
-        rigid:
-          !pendingLeadingSpace && boundary && opts.boundaryShrink < 1 ? true : undefined,
+        rigid: !pendingLeadingSpace && boundary && opts.boundaryShrink < 1 ? true : undefined,
         fixedSpaceInitial: fixedSpaceInitial || undefined,
       } satisfies Glue);
     }
@@ -502,14 +484,8 @@ export class ItemBuilder {
     if (!nowrap && token.charCodeAt(0) === ZERO_WIDTH_SPACE) {
       this.zeroWidthBreakPending = true;
     }
-    this.flushPendingSpace(
-      runIndex,
-      isAnyDash(token.charCodeAt(0)),
-      false,
-      firstCodePoint(token),
-    );
-    this.zeroWidthBreakPending =
-      !nowrap && token.charCodeAt(token.length - 1) === ZERO_WIDTH_SPACE;
+    this.flushPendingSpace(runIndex, isAnyDash(token.charCodeAt(0)), false, firstCodePoint(token));
+    this.zeroWidthBreakPending = !nowrap && token.charCodeAt(token.length - 1) === ZERO_WIDTH_SPACE;
 
     // The shape almost every prose token has — one unbreakable fragment with
     // nothing withdrawn from flow — is the whole token measured once. The
@@ -531,16 +507,13 @@ export class ItemBuilder {
       const text = pieceText[q]!;
       acc += text;
       const start = tokenOffset;
-      const { flowText, flowExclusion: boxExclusion } = excludeFlow(
-        text,
-        start,
-        exclusion,
-      );
+      const { flowText, flowExclusion: boxExclusion } = excludeFlow(text, start, exclusion);
       tokenOffset = start + text.length;
       const flowPrefix =
         exclusion === null
           ? acc
-          : acc.slice(0, Math.max(0, exclusion.start)) + acc.slice(Math.min(acc.length, exclusion.end));
+          : acc.slice(0, Math.max(0, exclusion.start)) +
+            acc.slice(Math.min(acc.length, exclusion.end));
       const prefixWidth = measure.width(flowPrefix, run);
       const box = this.makeBox(text, runIndex, prefixWidth - accWidth, flowText, boxExclusion);
       accWidth = prefixWidth;
@@ -624,11 +597,7 @@ export class ItemBuilder {
    * fitting and justification. Unicode forbids a break before a fixed-width
    * separator, so adjacent separators expose one opportunity after the run.
    */
-  private pushOtherSpace(
-    separator: string,
-    runIndex: number,
-    exclusion: Exclusion | null,
-  ): void {
+  private pushOtherSpace(separator: string, runIndex: number, exclusion: Exclusion | null): void {
     const items = this.items;
     const run = this.runs[runIndex]!;
     this.flushPendingSpace(runIndex, false, true);
@@ -704,11 +673,7 @@ export class ItemBuilder {
    * runs inside a mixed token, and NO break opportunity is invented inside
    * them — only at their CJK boundaries, where UAX #14 allows one.
    */
-  private pushCJKToken(
-    token: string,
-    runIndex: number,
-    exclusion: Exclusion | null,
-  ): void {
+  private pushCJKToken(token: string, runIndex: number, exclusion: Exclusion | null): void {
     const items = this.items;
     const run = this.runs[runIndex]!;
     // Soft hyphens are meaningless between ideographs; strip them (the
@@ -718,12 +683,7 @@ export class ItemBuilder {
 
     const groups = cjkGroups(clean, exclusion);
 
-    this.flushPendingSpace(
-      runIndex,
-      isAnyDash(clean.charCodeAt(0)),
-      false,
-      firstCodePoint(clean),
-    );
+    this.flushPendingSpace(runIndex, isAnyDash(clean.charCodeAt(0)), false, firstCodePoint(clean));
 
     // Each group is measured in ISOLATION, deliberately unlike pushWord's
     // prefix-incremental scheme: engines disagree on kana kerning between
@@ -737,9 +697,7 @@ export class ItemBuilder {
     for (const group of groups) {
       const width = this.measure.width(group.flowText, run);
       if (prev !== null) {
-        const before = prev.group.cjk
-          ? prev.group.text
-          : (graphemes(prev.group.text).pop() ?? "");
+        const before = prev.group.cjk ? prev.group.text : (graphemes(prev.group.text).pop() ?? "");
         const after = group.cjk ? group.text : (graphemes(group.text)[0] ?? "");
         items.push({
           type: ItemType.Penalty,
@@ -766,10 +724,10 @@ export class ItemBuilder {
           prev.group.flowText.length === 0
             ? 0
             : prev.group.cjk && group.cjk
-            ? (prev.width + width) / 2
-            : prev.group.cjk
-              ? prev.width
-              : width;
+              ? (prev.width + width) / 2
+              : prev.group.cjk
+                ? prev.width
+                : width;
         items.push({
           type: ItemType.Glue,
           width: 0,
@@ -818,11 +776,7 @@ function cjkGroups(clean: string, exclusion: Exclusion | null): CJKGroup[] {
   for (const cluster of graphemes(clean)) {
     const cjk = CJK_CHAR.test(cluster);
     const start = tokenOffset;
-    const { flowText, flowExclusion: clusterExclusion } = excludeFlow(
-      cluster,
-      start,
-      exclusion,
-    );
+    const { flowText, flowExclusion: clusterExclusion } = excludeFlow(cluster, start, exclusion);
     tokenOffset = start + cluster.length;
     const last = groups[groups.length - 1];
     if (!cjk && last !== undefined && !last.cjk) {

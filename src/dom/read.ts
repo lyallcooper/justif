@@ -134,8 +134,7 @@ function atomicAdvance(box: AtomicBox, scale: number | null): number | null {
   // a chip that scales on hover, a keyframed badge — must not be measured
   // either, so the object keeps the width it was modeled at.
   if (boxTransformed(style)) return null;
-  const margins =
-    (parseFloat(style.marginLeft) || 0) + (parseFloat(style.marginRight) || 0);
+  const margins = (parseFloat(style.marginLeft) || 0) + (parseFloat(style.marginRight) || 0);
   return Math.max(0, rect.width / scale + margins);
 }
 
@@ -467,7 +466,8 @@ const BIDI_CONTROLS = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/;
  * UNSUPPORTED_SCRIPTS — it is now explicit and covers the presentation
  * forms the old range missed.)
  */
-const STRONG_RTL = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC\u{10800}-\u{10FFF}\u{1E800}-\u{1EFFF}]/u;
+const STRONG_RTL =
+  /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC\u{10800}-\u{10FFF}\u{1E800}-\u{1EFFF}]/u;
 
 /**
  * A letter outside the two supported RTL scripts (Latin, Greek, Cyrillic,
@@ -599,9 +599,7 @@ function shadowPaintedEdges(value: string, direction: "ltr" | "rtl"): PaintedEdg
   for (const shadow of splitCss(value, true)) {
     const tokens = splitCss(shadow, false);
     if (tokens.some((token) => token.toLowerCase() === "inset")) continue;
-    const color = tokens.find(
-      (token) => token === "transparent" || /^[a-z-]+\(/i.test(token),
-    );
+    const color = tokens.find((token) => token === "transparent" || /^[a-z-]+\(/i.test(token));
     if (color !== undefined && transparentColor(color)) continue;
     const lengths = tokens
       .filter((token) => /^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?(?:px)?$/i.test(token))
@@ -620,10 +618,7 @@ function shadowPaintedEdges(value: string, direction: "ltr" | "rtl"): PaintedEdg
   return direction === "rtl" ? { start: right, end: left } : { start: left, end: right };
 }
 
-function paintedInlineEdges(
-  style: CSSStyleDeclaration,
-  direction: "ltr" | "rtl",
-): PaintedEdges {
+function paintedInlineEdges(style: CSSStyleDeclaration, direction: "ltr" | "rtl"): PaintedEdges {
   // Backgrounds are box-shaped on both sides. A background clipped to text
   // is still glyph-shaped and keeps ordinary character protrusion.
   const clips = style.backgroundClip.split(",").map((clip) => clip.trim());
@@ -772,8 +767,7 @@ function readAtomicBox(
 ): AtomicBox | string | null {
   const outOfFlow = elStyle.position === "absolute" || elStyle.position === "fixed";
   const inFlowAtomic =
-    !outOfFlow &&
-    (ATOMIC_DISPLAYS.has(elStyle.display) || el.tagName.toUpperCase() === "MATH");
+    !outOfFlow && (ATOMIC_DISPLAYS.has(elStyle.display) || el.tagName.toUpperCase() === "MATH");
   if (!outOfFlow && !inFlowAtomic) return null;
   const name = el.tagName.toLowerCase();
   if (elStyle.float !== "none") return "floated element is not a leading direct child";
@@ -811,8 +805,7 @@ function readAtomicBox(
   // carries the same declarations the measurement saw. A net negative margin
   // is clamped away — the breaker requires nonnegative widths, and an object
   // pulled into its neighbors is past what the line model can promise.
-  const margins =
-    (parseFloat(elStyle.marginLeft) || 0) + (parseFloat(elStyle.marginRight) || 0);
+  const margins = (parseFloat(elStyle.marginLeft) || 0) + (parseFloat(elStyle.marginRight) || 0);
   return {
     source: el,
     widthPx: Math.max(0, rect.width / scale + margins),
@@ -1184,9 +1177,7 @@ export function readParagraph(p: HTMLElement, batch?: ScanBatch): ParagraphScan 
         const pseudoStyles = ["::before", "::after"].map((pseudo) =>
           view.getComputedStyle(el, pseudo),
         );
-        const generated = pseudoStyles.map((style) =>
-          readGeneratedText(style, elStyle, indexSpec),
-        );
+        const generated = pseudoStyles.map((style) => readGeneratedText(style, elStyle, indexSpec));
         const unsupported = generated.find((value) => typeof value === "string");
         if (typeof unsupported === "string") {
           skip = `${unsupported} on <${el.tagName.toLowerCase()}>`;
@@ -1231,10 +1222,16 @@ export function readParagraph(p: HTMLElement, batch?: ScanBatch): ParagraphScan 
           // Spaces at a generated boundary become interior source spaces,
           // whereas ordinary inline edges trim them. Keep that case native
           // until it has a corresponding whitespace item in the model.
-          if (first === undefined || last === undefined || runs.length === before ||
-              !textMakesBox(first.text) || !textMakesBox(last.text) ||
-              /^\s/.test(first.text) || /\s$/.test(last.text) ||
-              hardBreaks.some((br) => br.ancestors.includes(el))) {
+          if (
+            first === undefined ||
+            last === undefined ||
+            runs.length === before ||
+            !textMakesBox(first.text) ||
+            !textMakesBox(last.text) ||
+            /^\s/.test(first.text) ||
+            /\s$/.test(last.text) ||
+            hardBreaks.some((br) => br.ancestors.includes(el))
+          ) {
             skip = "generated content around empty, spaced or hard-broken inline content";
             return;
           }
@@ -1270,17 +1267,20 @@ export function readParagraph(p: HTMLElement, batch?: ScanBatch): ParagraphScan 
     for (const run of runs) {
       if (!KEEP_ALL_LETTER.test(run.text)) continue;
       const parent = run.ancestors[run.ancestors.length - 1];
-      const wordBreak = parent === undefined ? cs.wordBreak : view.getComputedStyle(parent).wordBreak;
+      const wordBreak =
+        parent === undefined ? cs.wordBreak : view.getComputedStyle(parent).wordBreak;
       if (KEEP_ALL_WORD_BREAKS.has(wordBreak)) return `word-break: ${wordBreak} on CJK text`;
     }
   }
-  const textWithGenerated = runs.map((run) =>
-    [
-      ...(run.generatedStart ?? []).map((generated) => generated.text),
-      run.text,
-      ...(run.generatedEnd ?? []).map((generated) => generated.text),
-    ].join(""),
-  ).join("");
+  const textWithGenerated = runs
+    .map((run) =>
+      [
+        ...(run.generatedStart ?? []).map((generated) => generated.text),
+        run.text,
+        ...(run.generatedEnd ?? []).map((generated) => generated.text),
+      ].join(""),
+    )
+    .join("");
   if (textWithGenerated !== text && !textSupported(textWithGenerated, direction)) {
     return "unsupported generated text direction or script";
   }
@@ -1306,9 +1306,7 @@ export function readParagraph(p: HTMLElement, batch?: ScanBatch): ParagraphScan 
   }
   if (
     floatDetails !== null &&
-    runs.some(
-      (run) => run.generatedStart !== undefined || run.generatedEnd !== undefined,
-    )
+    runs.some((run) => run.generatedStart !== undefined || run.generatedEnd !== undefined)
   ) {
     return "generated inline content with a floated ::first-letter";
   }

@@ -12,7 +12,9 @@ test.beforeEach(async ({ page }) => {
   await openFixture(page);
 });
 
-test("models inline padding (enhances); still bails on margins and box-decoration-break: clone", async ({ page }) => {
+test("models inline padding (enhances); still bails on margins and box-decoration-break: clone", async ({
+  page,
+}) => {
   const results = await page.evaluate(async () => {
     const attempt = async (style: string) => {
       const p = document.createElement("p");
@@ -48,11 +50,15 @@ test("padded inline chips justify flush, and the padding actually renders", asyn
     p.id = "chipflush";
     p.style.width = "260px";
     p.innerHTML =
-      'Inside the <code style="font-family: \'Courier New\'; padding: 0 4px">.git/magritte</code> directory you will find the ' +
-      'state files, and the <code style="font-family: \'Courier New\'; padding: 0 6px">config.toml</code> file besides holds ' +
+      "Inside the <code style=\"font-family: 'Courier New'; padding: 0 4px\">.git/magritte</code> directory you will find the " +
+      "state files, and the <code style=\"font-family: 'Courier New'; padding: 0 6px\">config.toml</code> file besides holds " +
       "every option the tool understands, written plainly for people.";
     document.getElementById("host")!.append(p);
-    const ctl = window.__justif.justify(p, { protrusion: false, hangingPunctuation: "none", expansion: false });
+    const ctl = window.__justif.justify(p, {
+      protrusion: false,
+      hangingPunctuation: "none",
+      expansion: false,
+    });
     await ctl.ready;
   });
   await waitForQuiescence(page, "#chipflush");
@@ -143,7 +149,7 @@ test("spaces at font-family boundaries never shrink below natural width", async 
       // Word rects, grouped into lines, with their source element noted.
       const rects: Array<{ mono: boolean; top: number; left: number; right: number }> = [];
       const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
-      for (let n; (n = walker.nextNode()); ) {
+      for (let n; (n = walker.nextNode());) {
         const text = n.textContent ?? "";
         const mono = (n.parentElement?.closest("code") ?? null) !== null;
         for (const m of text.matchAll(/[^\s\u2060]+/g)) {
@@ -188,9 +194,13 @@ test("white-space: nowrap inline elements never break across lines", async ({ pa
     for (const width of [170, 200, 230, 260]) {
       p.style.width = `${width}px`;
       p.innerHTML =
-        'Press <kbd style="font-family: \'Courier New\'; white-space: nowrap; padding: 0 3px">ctrl shift comma</kbd> or else ' +
+        "Press <kbd style=\"font-family: 'Courier New'; white-space: nowrap; padding: 0 3px\">ctrl shift comma</kbd> or else " +
         "choose from among the common options offered in the menu just below it.";
-      const ctl = window.__justif.justify(p, { protrusion: false, hangingPunctuation: "none", expansion: false });
+      const ctl = window.__justif.justify(p, {
+        protrusion: false,
+        hangingPunctuation: "none",
+        expansion: false,
+      });
       await ctl.ready;
       const kbd = p.querySelector("kbd")!;
       const range = document.createRange();
@@ -207,7 +217,9 @@ test("white-space: nowrap inline elements never break across lines", async ({ pa
   for (const lineCount of out) expect(lineCount).toBe(1);
 });
 
-test("a padded element breaking across lines keeps slice semantics and flush lines", async ({ page }) => {
+test("a padded element breaking across lines keeps slice semantics and flush lines", async ({
+  page,
+}) => {
   await page.evaluate(async () => {
     const p = document.createElement("p");
     p.id = "slicepad";
@@ -216,7 +228,11 @@ test("a padded element breaking across lines keeps slice semantics and flush lin
       'The phrase <span style="padding: 0 5px; background: #eee">wraps across several rendered ' +
       "lines happily</span> while the paragraph itself keeps every full line flush at the margin.";
     document.getElementById("host")!.append(p);
-    const ctl = window.__justif.justify(p, { protrusion: false, hangingPunctuation: "none", expansion: false });
+    const ctl = window.__justif.justify(p, {
+      protrusion: false,
+      hangingPunctuation: "none",
+      expansion: false,
+    });
     await ctl.ready;
   });
   await waitForQuiescence(page, "#slicepad");
@@ -248,7 +264,10 @@ test("a padded element breaking across lines keeps slice semantics and flush lin
   for (let i = 0; i < r.g.lines.length - 1; i++) {
     const line = r.g.lines[i]!;
     expect
-      .soft(Math.abs(line.right - r.g.contentRight), `line ${i}: "${line.texts.join(" ").slice(0, 40)}"`)
+      .soft(
+        Math.abs(line.right - r.g.contentRight),
+        `line ${i}: "${line.texts.join(" ").slice(0, 40)}"`,
+      )
       .toBeLessThan(0.5);
   }
 });
@@ -500,25 +519,28 @@ test("painted starts follow NBSP boxes and padding outside the painter", async (
   });
   await waitForQuiescence(page, "#host");
 
-  const geometry = await page.evaluate((paragraphIds) =>
-    paragraphIds.map((id) => {
-      const p = document.getElementById(id)!;
-      const code = p.querySelector<HTMLElement>("code")!;
-      const paragraphStyle = getComputedStyle(p);
-      const contentLeft =
-        p.getBoundingClientRect().left +
-        parseFloat(paragraphStyle.paddingLeft) +
-        parseFloat(paragraphStyle.borderLeftWidth);
-      const range = document.createRange();
-      range.selectNodeContents(code);
-      return {
-        id,
-        contentLeft,
-        haloLeft: code.getBoundingClientRect().left,
-        glyphLeft: range.getBoundingClientRect().left,
-        cloneMargin: parseFloat(code.style.marginInlineStart) || 0,
-      };
-    }), ids);
+  const geometry = await page.evaluate(
+    (paragraphIds) =>
+      paragraphIds.map((id) => {
+        const p = document.getElementById(id)!;
+        const code = p.querySelector<HTMLElement>("code")!;
+        const paragraphStyle = getComputedStyle(p);
+        const contentLeft =
+          p.getBoundingClientRect().left +
+          parseFloat(paragraphStyle.paddingLeft) +
+          parseFloat(paragraphStyle.borderLeftWidth);
+        const range = document.createRange();
+        range.selectNodeContents(code);
+        return {
+          id,
+          contentLeft,
+          haloLeft: code.getBoundingClientRect().left,
+          glyphLeft: range.getBoundingClientRect().left,
+          cloneMargin: parseFloat(code.style.marginInlineStart) || 0,
+        };
+      }),
+    ids,
+  );
 
   const nbsp = geometry.find((entry) => entry.id === "halo-nbsp-start")!;
   expect(nbsp.cloneMargin).toBeCloseTo(-7, 1);
@@ -530,9 +552,7 @@ test("painted starts follow NBSP boxes and padding outside the painter", async (
   expect(nested.contentLeft - nested.haloLeft).toBeCloseTo(6, 0);
   expect(Math.abs(nested.glyphLeft - nested.contentLeft)).toBeLessThan(0.5);
 
-  const nestedZero = geometry.find(
-    (entry) => entry.id === "halo-zero-inset-ancestor-start",
-  )!;
+  const nestedZero = geometry.find((entry) => entry.id === "halo-zero-inset-ancestor-start")!;
   expect(nestedZero.cloneMargin).toBeCloseTo(-4, 1);
   expect(Math.abs(nestedZero.haloLeft - nestedZero.contentLeft)).toBeLessThan(0.5);
   expect(Math.abs(nestedZero.glyphLeft - nestedZero.contentLeft)).toBeLessThan(0.5);
@@ -581,9 +601,7 @@ test("an ending NBSP carries a painted halo's end owner", async ({ page }) => {
   expect(geometry.segmentMargin).toBe(0);
 });
 
-test("an unpadded painted close keeps wrap-safety margin outside its halo", async ({
-  page,
-}) => {
+test("an unpadded painted close keeps wrap-safety margin outside its halo", async ({ page }) => {
   await page.evaluate(async () => {
     const p = document.createElement("p");
     p.id = "halo-unpadded-close";
@@ -680,9 +698,7 @@ test("coalesces JSX-style literal-space text nodes", async ({ page }) => {
       const p = document.createElement("p");
       p.id = explicit ? "jsx-space-after-explicit" : "jsx-space-after-merged";
       p.append(
-        document.createTextNode(
-          "Magritte is a fast, keyboard-first git client inspired by ",
-        ),
+        document.createTextNode("Magritte is a fast, keyboard-first git client inspired by "),
         link(),
       );
       const suffix = "and designed for fast work without requiring Emacs.";

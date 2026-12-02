@@ -377,7 +377,13 @@ export function createDrain(host: DrainHost) {
     if (pendingCursor < pendingOrder.length) {
       const byScroller = new Map<
         Scroller,
-        { top: number; bottom: number; anchor?: HTMLElement; above?: HTMLElement; below?: HTMLElement }
+        {
+          top: number;
+          bottom: number;
+          anchor?: HTMLElement;
+          above?: HTMLElement;
+          below?: HTMLElement;
+        }
       >();
       const memo = new Map<Element, Scroller | null>();
       for (const p of host.paragraphs) {
@@ -508,11 +514,7 @@ export function createDrain(host: DrainHost) {
       }
       host.corrections.flushPatches(batch);
     }
-    if (
-      pendingCorrections.size > 0 ||
-      pendingWidths.size > 0 ||
-      pendingFloatRelayout.size > 0
-    ) {
+    if (pendingCorrections.size > 0 || pendingWidths.size > 0 || pendingFloatRelayout.size > 0) {
       scheduleSlice();
     }
   };

@@ -59,23 +59,15 @@ function main() {
   const check = process.argv.includes("--check");
   const { version } = JSON.parse(readFileSync("package.json", "utf8"));
   const readme = readFileSync("README.md", "utf8");
-  const { updated, scriptCount } = synchronizeReadme(
-    readme,
-    version,
-    (path) => readFileSync(path),
-  );
+  const { updated, scriptCount } = synchronizeReadme(readme, version, (path) => readFileSync(path));
 
   if (check && updated !== readme) {
-    throw new Error(
-      "README.md release pin or SRI is stale; run node tools/sync-version.mjs",
-    );
+    throw new Error("README.md release pin or SRI is stale; run node tools/sync-version.mjs");
   }
   if (!check && updated !== readme) {
     writeFileSync("README.md", updated);
   }
-  console.log(
-    `README CDN pins → justif@${version}; verified SRI for ${scriptCount} script(s)`,
-  );
+  console.log(`README CDN pins → justif@${version}; verified SRI for ${scriptCount} script(s)`);
 }
 
 /**
@@ -95,8 +87,7 @@ function setAttribute(tag, name, value) {
 }
 
 const isMain =
-  process.argv[1] &&
-  resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
+  process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
 if (isMain) {
   try {
     main();

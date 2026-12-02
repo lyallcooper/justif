@@ -1,11 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  badness,
-  demerits,
-  Fitness,
-  fitness,
-  INF_BAD,
-} from "../src/core/badness.js";
+import { badness, demerits, Fitness, fitness, INF_BAD } from "../src/core/badness.js";
 
 describe("badness", () => {
   it("matches TeX's canonical values", () => {

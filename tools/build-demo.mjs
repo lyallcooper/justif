@@ -65,11 +65,14 @@ async function moduleSpecifiers(code, file) {
       found.push({ specifier: node.source.value, dynamic: false });
     }
     const dynamic =
-      node.type === "ImportExpression" ? node.source
-      : node.type === "CallExpression" && node.callee.type === "Import" ? node.arguments[0]
-      : undefined;
+      node.type === "ImportExpression"
+        ? node.source
+        : node.type === "CallExpression" && node.callee.type === "Import"
+          ? node.arguments[0]
+          : undefined;
     if (dynamic !== undefined) {
-      if (dynamic.type !== "StringLiteral") fail(`${relative(root, file)} has a dynamic import with a computed specifier`);
+      if (dynamic.type !== "StringLiteral")
+        fail(`${relative(root, file)} has a dynamic import with a computed specifier`);
       found.push({ specifier: dynamic.value, dynamic: true });
     }
     for (const [key, value] of Object.entries(node)) {
@@ -107,7 +110,8 @@ function isAstNode(value) {
 function deployedPath(file) {
   const inDist = file.startsWith(dist + sep);
   const base = inDist ? dist : demo;
-  if (!inDist && !file.startsWith(demo + sep)) fail(`${relative(root, file)} is outside demo/ and dist/`);
+  if (!inDist && !file.startsWith(demo + sep))
+    fail(`${relative(root, file)} is outside demo/ and dist/`);
   return (inDist ? "/dist/" : "/") + relative(base, file).split(sep).join("/");
 }
 
@@ -119,12 +123,22 @@ function deployedPath(file) {
  */
 function moduleFile(specifier, fromFile) {
   const from = relative(root, fromFile);
-  if (!/^\.{1,2}\//.test(specifier)) fail(`${from} imports "${specifier}", which only relative paths into demo/ or dist/ can satisfy`);
+  if (!/^\.{1,2}\//.test(specifier))
+    fail(
+      `${from} imports "${specifier}", which only relative paths into demo/ or dist/ can satisfy`,
+    );
   const file = fileURLToPath(new URL(specifier, pathToFileURL(fromFile)));
-  if (!file.startsWith(dist + sep) && !file.startsWith(demo + sep)) fail(`${from} imports "${specifier}", outside demo/ and dist/`);
-  if (!existsSync(file)) fail(`${from} imports "${specifier}", but ${relative(root, file)} does not exist${file.startsWith(dist + sep) ? "; run npm run build first" : ""}`);
+  if (!file.startsWith(dist + sep) && !file.startsWith(demo + sep))
+    fail(`${from} imports "${specifier}", outside demo/ and dist/`);
+  if (!existsSync(file))
+    fail(
+      `${from} imports "${specifier}", but ${relative(root, file)} does not exist${file.startsWith(dist + sep) ? "; run npm run build first" : ""}`,
+    );
   const deployed = new URL(specifier, SITE + deployedPath(fromFile)).pathname;
-  if (deployed !== deployedPath(file)) fail(`${from} imports "${specifier}", which the deployed site would serve from ${deployed} rather than ${deployedPath(file)}`);
+  if (deployed !== deployedPath(file))
+    fail(
+      `${from} imports "${specifier}", which the deployed site would serve from ${deployed} rather than ${deployedPath(file)}`,
+    );
   return file;
 }
 
@@ -187,12 +201,15 @@ for (const [file, { code }] of reached) {
   // is missing, so devtools never requests a file the site cannot serve.
   /** @type {Set<string>} */
   const maps = new Set();
-  const shipped = code.replace(SOURCE_MAP, (/** @type {string} */ line, /** @type {string} */ url) => {
-    const map = fileURLToPath(new URL(url, pathToFileURL(file)));
-    if (!existsSync(map) || !map.startsWith(dist + sep)) return "";
-    maps.add(map);
-    return line;
-  });
+  const shipped = code.replace(
+    SOURCE_MAP,
+    (/** @type {string} */ line, /** @type {string} */ url) => {
+      const map = fileURLToPath(new URL(url, pathToFileURL(file)));
+      if (!existsSync(map) || !map.startsWith(dist + sep)) return "";
+      maps.add(map);
+      return line;
+    },
+  );
   await writeFile(target, shipped);
   for (const map of maps) await cp(map, join(output, "dist", relative(dist, map)));
 }
@@ -204,11 +221,16 @@ const preloads = [...reached]
   .filter(([file, { dynamic }]) => !dynamic && !linked.has(file))
   // Written as the checkout's page would name them, like the links already
   // there: ../dist/ for the library, ./ for the demo's own scripts.
-  .map(([file]) => `<link rel="modulepreload" href="${file.startsWith(dist + sep) ? ".." : "."}${deployedPath(file)}" />`);
+  .map(
+    ([file]) =>
+      `<link rel="modulepreload" href="${file.startsWith(dist + sep) ? ".." : "."}${deployedPath(file)}" />`,
+  );
 const lastPreload = [...html.matchAll(MODULEPRELOAD)].at(-1);
-if (lastPreload === undefined) fail("the page has no modulepreload link to place the module graph's preloads after");
+if (lastPreload === undefined)
+  fail("the page has no modulepreload link to place the module graph's preloads after");
 const insertAt = lastPreload.index + lastPreload[0].length;
-html = html.slice(0, insertAt) + preloads.map((link) => "\n" + link).join("") + html.slice(insertAt);
+html =
+  html.slice(0, insertAt) + preloads.map((link) => "\n" + link).join("") + html.slice(insertAt);
 await writeFile(indexPath, html);
 
 // Stylesheets are inlined, because a linked one costs a round trip before
@@ -218,17 +240,29 @@ const STYLESHEET = /<link\s+rel="stylesheet"\s+href="([^"]+)"\s*\/?>/g;
 /** @type {string[]} */
 const inlined = [];
 for (const [link, href = ""] of [...html.matchAll(STYLESHEET)]) {
-  if (!/^\.\//.test(href)) fail(`the page links the stylesheet "${href}"; only ./ paths inside demo/ are inlined`);
+  if (!/^\.\//.test(href))
+    fail(`the page links the stylesheet "${href}"; only ./ paths inside demo/ are inlined`);
   const sheet = fileURLToPath(new URL(href, pathToFileURL(pageFile)));
-  if (!sheet.startsWith(demo + sep) || !existsSync(sheet)) fail(`the page links the stylesheet "${href}", which is not a file in demo/`);
+  if (!sheet.startsWith(demo + sep) || !existsSync(sheet))
+    fail(`the page links the stylesheet "${href}", which is not a file in demo/`);
   const sheetUrl = SITE + deployedPath(sheet);
-  const css = (await readFile(sheet, "utf8")).replace(/url\("([^"]+)"\)/g, (/** @type {string} */ _, /** @type {string} */ ref) => {
-    if (!/^\.{1,2}\//.test(ref)) fail(`${relative(root, sheet)} refers to url("${ref}"); only relative paths can be rebased`);
-    const target = new URL(ref, sheetUrl).pathname;
-    if (!existsSync(join(output, target))) fail(`${relative(root, sheet)} refers to url("${ref}"), which the deployed site would not serve`);
-    return `url(".${target}")`;
-  });
-  if (/@import\b/.test(css)) fail(`${relative(root, sheet)} uses @import, which inlining would not follow`);
+  const css = (await readFile(sheet, "utf8")).replace(
+    /url\("([^"]+)"\)/g,
+    (/** @type {string} */ _, /** @type {string} */ ref) => {
+      if (!/^\.{1,2}\//.test(ref))
+        fail(
+          `${relative(root, sheet)} refers to url("${ref}"); only relative paths can be rebased`,
+        );
+      const target = new URL(ref, sheetUrl).pathname;
+      if (!existsSync(join(output, target)))
+        fail(
+          `${relative(root, sheet)} refers to url("${ref}"), which the deployed site would not serve`,
+        );
+      return `url(".${target}")`;
+    },
+  );
+  if (/@import\b/.test(css))
+    fail(`${relative(root, sheet)} uses @import, which inlining would not follow`);
   html = html.replace(link, () => `<style>\n${css}</style>`);
   await rm(join(output, relative(demo, sheet)));
   inlined.push(deployedPath(sheet));
@@ -239,14 +273,19 @@ await writeFile(indexPath, html);
 // from the page exactly as deployed.
 const hashes = [...html.matchAll(SCRIPT)]
   .filter(([, attributes = ""]) => !/\bsrc=/.test(attributes))
-  .map(([, , body = ""]) => `'sha256-${createHash("sha256").update(body, "utf8").digest("base64")}'`);
+  .map(
+    ([, , body = ""]) => `'sha256-${createHash("sha256").update(body, "utf8").digest("base64")}'`,
+  );
 const headersPath = join(output, "_headers");
 const headers = await readFile(headersPath, "utf8");
 const PLACEHOLDER = "'inline-script-hashes'";
-if (headers.split(PLACEHOLDER).length !== 2) fail(`_headers must name ${PLACEHOLDER} exactly once in its Content-Security-Policy`);
+if (headers.split(PLACEHOLDER).length !== 2)
+  fail(`_headers must name ${PLACEHOLDER} exactly once in its Content-Security-Policy`);
 await writeFile(headersPath, headers.replace(PLACEHOLDER, hashes.join(" ")));
 
 console.log(`Cloudflare Pages demo built at ${output}`);
-console.log(`  modules: ${[...reached].map(([file, { dynamic }]) => deployedPath(file) + (dynamic ? " (on demand)" : "")).join(", ")}`);
+console.log(
+  `  modules: ${[...reached].map(([file, { dynamic }]) => deployedPath(file) + (dynamic ? " (on demand)" : "")).join(", ")}`,
+);
 console.log(`  stylesheets inlined: ${inlined.join(", ")}`);
 console.log(`  inline scripts hashed: ${hashes.length}`);

@@ -24,17 +24,19 @@ function updateNow() {
   // counter, so a heavy full-column word walk can never land mid-
   // interaction (any new scheduleUpdate supersedes an in-flight pass).
   const pass = ++measuringPass;
-  requestAnimationFrame(() => requestAnimationFrame(() => {
-    if (pass !== measuringPass) return; // superseded by a newer settle
-    // One analysis per column plus overlay origins (all reads) inside
-    // the window; all DOM writes after it closes.
-    const nat = analyze(native);
-    const jus = analyze(enhanced);
-    const origins = [native, enhanced].map((a) => a.getBoundingClientRect());
-    renderMetrics(nat, jus);
-    drawDeviations(native, nat, origins[0]);
-    drawDeviations(enhanced, jus, origins[1]);
-  }));
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      if (pass !== measuringPass) return; // superseded by a newer settle
+      // One analysis per column plus overlay origins (all reads) inside
+      // the window; all DOM writes after it closes.
+      const nat = analyze(native);
+      const jus = analyze(enhanced);
+      const origins = [native, enhanced].map((a) => a.getBoundingClientRect());
+      renderMetrics(nat, jus);
+      drawDeviations(native, nat, origins[0]);
+      drawDeviations(enhanced, jus, origins[1]);
+    }),
+  );
 }
 
 // Metrics and alignment run only once the page has settled: analysis is

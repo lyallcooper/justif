@@ -80,16 +80,17 @@ test("author emergency-break licences never strand a hyphen or blow spacing out"
         ),
       Object.keys(licence)[0]!,
     );
-    expect(applied, `${label}: licence live before enhancement`).toBe(
-      Object.values(licence)[0],
-    );
+    expect(applied, `${label}: licence live before enhancement`).toBe(Object.values(licence)[0]);
     await enhance(page, { hyphenate: true });
     const lines = await page.evaluate(() =>
       [...document.querySelectorAll<HTMLElement>("#host p")].flatMap((p) =>
         window.__justifLines(p).lines.map((l) => l.texts),
       ),
     );
-    expect(lines.some((texts) => texts.includes("-")), `${label}: hyphenated`).toBe(true);
+    expect(
+      lines.some((texts) => texts.includes("-")),
+      `${label}: hyphenated`,
+    ).toBe(true);
     for (const texts of lines) {
       // A hyphen belongs to the line it ends. Stranded, it leads the next one.
       expect(texts.indexOf("-"), `${label}: line "${texts.join(" ").slice(0, 40)}"`).not.toBe(0);
@@ -128,7 +129,9 @@ test("hyphens render as pseudo-content; words stay whole for AT and find", async
     const escaped = head.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const word = new RegExp(`(?:^|\\s)(${escaped}\\S*)`).exec(text)?.[1];
     if (word === undefined || word.length < 4) {
-      throw new Error(`failed to reconstruct hyphenated word from fragment "${head}" (got "${word}")`);
+      throw new Error(
+        `failed to reconstruct hyphenated word from fragment "${head}" (got "${word}")`,
+      );
     }
     const r = window.find(word, false, false, false);
     getSelection()?.removeAllRanges();
@@ -227,11 +230,16 @@ test("carries dash breaks into the DOM and keeps dashes off line starts", async 
     // A line ends at an UNSPACED dash: a dash with a letter right before it,
     // which this text's standalone spaced dash cannot produce.
     expect
-      .soft(texts.some((t) => /\p{L}—$/u.test(t.trimEnd())), `${width}px: ${JSON.stringify(texts)}`)
+      .soft(
+        texts.some((t) => /\p{L}—$/u.test(t.trimEnd())),
+        `${width}px: ${JSON.stringify(texts)}`,
+      )
       .toBe(true);
     for (const [i, line] of lines.entries()) {
       const text = texts[i]!;
-      expect.soft(text.trimStart().startsWith("—"), `${width}px opened with a dash: "${text}"`).toBe(false);
+      expect
+        .soft(text.trimStart().startsWith("—"), `${width}px opened with a dash: "${text}"`)
+        .toBe(false);
       // The fixture's line reader reports a materialized hyphen as its own
       // "-" entry; a dash break must never add one.
       expect.soft(line.includes("-"), `${width}px added a hyphen: "${text}"`).toBe(false);

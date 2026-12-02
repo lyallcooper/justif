@@ -46,16 +46,13 @@ export function contentString(value: string): string | null {
   if (!/^"(?:[^"\\\n\r]|\\(?:[0-9a-fA-F]{1,6}\s?|[^\n\r]))*"$/.test(value)) {
     return null;
   }
-  return value.slice(1, -1).replace(
-    /\\([0-9a-fA-F]{1,6}\s?|.)/g,
-    (_, escaped: string) => {
-      if (!/^[0-9a-fA-F]/.test(escaped)) return escaped;
-      const code = parseInt(escaped.trim(), 16);
-      return code === 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)
-        ? "\ufffd"
-        : String.fromCodePoint(code);
-    },
-  );
+  return value.slice(1, -1).replace(/\\([0-9a-fA-F]{1,6}\s?|.)/g, (_, escaped: string) => {
+    if (!/^[0-9a-fA-F]/.test(escaped)) return escaped;
+    const code = parseInt(escaped.trim(), 16);
+    return code === 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)
+      ? "\ufffd"
+      : String.fromCodePoint(code);
+  });
 }
 
 export function readGeneratedText(
@@ -63,11 +60,7 @@ export function readGeneratedText(
   parent: CSSStyleDeclaration,
   indexSpec: (style: CSSStyleDeclaration) => number,
 ): GeneratedText | string | null {
-  if (
-    style.display === "none" ||
-    style.content === "none" ||
-    style.content === "normal"
-  ) {
+  if (style.display === "none" || style.content === "none" || style.content === "normal") {
     return null;
   }
   if (style.position === "absolute" || style.position === "fixed") {
@@ -82,17 +75,17 @@ export function readGeneratedText(
     style.direction !== parent.direction ||
     style.writingMode !== "horizontal-tb" ||
     (style.unicodeBidi !== "normal" && style.unicodeBidi !== "isolate") ||
-    style.verticalAlign !== "baseline" || style.textTransform !== "none" ||
+    style.verticalAlign !== "baseline" ||
+    style.textTransform !== "none" ||
     (style.whiteSpace !== "normal" && style.whiteSpace !== "nowrap") ||
     style.transform !== "none" ||
     ["scale", "rotate", "translate"].some((prop) => {
       const value = style.getPropertyValue(prop);
       return value !== "" && value !== "none";
     })
-  ) return "unsupported generated layout";
-  if (
-    [style.marginLeft, style.marginRight].some((value) => (parseFloat(value) || 0) !== 0)
-  ) {
+  )
+    return "unsupported generated layout";
+  if ([style.marginLeft, style.marginRight].some((value) => (parseFloat(value) || 0) !== 0)) {
     return "generated content has a horizontal margin";
   }
   const insetPx = [
@@ -100,16 +93,12 @@ export function readGeneratedText(
     style.paddingRight,
     style.borderLeftWidth,
     style.borderRightWidth,
-  ]
-    .reduce((sum, value) => sum + (parseFloat(value) || 0), 0);
+  ].reduce((sum, value) => sum + (parseFloat(value) || 0), 0);
   if (text === "") return "empty generated box";
   // A single symbol or a Latin identifier has no internal line opportunity.
   // Whitespace, soft hyphens, CJK sequences and other contextual breaking
   // need actual content items rather than a fixed edge advance.
-  if (
-    !/^[\p{Script=Latin}\p{M}\p{N}_]+$/u.test(text) &&
-    [...text].length !== 1
-  ) {
+  if (!/^[\p{Script=Latin}\p{M}\p{N}_]+$/u.test(text) && [...text].length !== 1) {
     return "breakable generated content";
   }
   if (/^\p{M}/u.test(text)) return "contextual generated text";

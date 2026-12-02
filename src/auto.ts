@@ -189,7 +189,11 @@ function pendingStylesheets(): Promise<void> | undefined {
       resolve();
     };
     const onSheet = (event: Event): void => {
-      if (event.target instanceof HTMLLinkElement && pending.delete(event.target) && !pending.size) {
+      if (
+        event.target instanceof HTMLLinkElement &&
+        pending.delete(event.target) &&
+        !pending.size
+      ) {
         finish();
       }
     };
@@ -221,9 +225,8 @@ async function boot(): Promise<void> {
   // document.currentScript is null inside module scripts, so configuration
   // is looked up by attribute on whichever script tag carries it.
   const selector =
-    document
-      .querySelector("script[data-justif-selector]")
-      ?.getAttribute("data-justif-selector") ?? DEFAULT_SELECTOR;
+    document.querySelector("script[data-justif-selector]")?.getAttribute("data-justif-selector") ??
+    DEFAULT_SELECTOR;
   try {
     document.querySelector(selector);
   } catch {

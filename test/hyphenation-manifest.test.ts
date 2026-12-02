@@ -40,16 +40,23 @@ describe("the hyphenation manifest", () => {
   });
 
   it("is what package.json exports under justif/hyphenate/", () => {
-    expect(Object.keys(packageJson.exports).filter((subpath) => subpath.startsWith("./hyphenate/")).sort()).toEqual(
-      [...ids.map((id) => `./hyphenate/${id}`), "./hyphenate/liang"].sort(),
-    );
+    expect(
+      Object.keys(packageJson.exports)
+        .filter((subpath) => subpath.startsWith("./hyphenate/"))
+        .sort(),
+    ).toEqual([...ids.map((id) => `./hyphenate/${id}`), "./hyphenate/liang"].sort());
     for (const id of ids) {
-      expect(resolveTypesVersions(packageJson.typesVersions, `hyphenate/${id}`)).toBe(`dist/hyphenate/${id}.d.ts`);
+      expect(resolveTypesVersions(packageJson.typesVersions, `hyphenate/${id}`)).toBe(
+        `dist/hyphenate/${id}.d.ts`,
+      );
     }
   });
 
   it("is the only source of modules the drop-in can load", () => {
-    const routed = [...MODULE_BY_SUBTAG.values(), ...[...MODULE_BY_REGION.values()].flatMap((map) => [...map.values()])];
+    const routed = [
+      ...MODULE_BY_SUBTAG.values(),
+      ...[...MODULE_BY_REGION.values()].flatMap((map) => [...map.values()]),
+    ];
     for (const id of routed) expect(ids).toContain(id);
   });
 });
@@ -77,7 +84,10 @@ describe("the drop-in's routing", () => {
   it("routes every module the manifest has, and only those", () => {
     const reachable = new Set(
       LANGUAGES.flatMap(({ subtags, regions }) =>
-        subtags.flatMap((subtag) => [moduleFor(subtag), ...(regions ?? []).map((region) => moduleFor(`${subtag}-${region}`))]),
+        subtags.flatMap((subtag) => [
+          moduleFor(subtag),
+          ...(regions ?? []).map((region) => moduleFor(`${subtag}-${region}`)),
+        ]),
       ),
     );
     expect([...reachable].sort()).toEqual([...ids].sort());
@@ -101,7 +111,11 @@ describe("manifest validation", () => {
     ["out of order", [{ ...base, id: "yy", subtags: ["yy"] }, base], "entries are not in id order"],
     ["a repeated id", [base, { ...base, subtags: ["zz"] }], "an id is listed twice"],
     ["an id that is not a language", [{ ...base, id: "manifest" }], "manifest: not a language id"],
-    ["two defaults for a subtag", [base, { ...base, id: "yy" }], "xx is the default of both xx and yy"],
+    [
+      "two defaults for a subtag",
+      [base, { ...base, id: "yy" }],
+      "xx is the default of both xx and yy",
+    ],
     [
       "one region claimed twice",
       [
@@ -110,18 +124,33 @@ describe("manifest validation", () => {
       ],
       "xx-aa goes to both xx-aa and xx-bb",
     ],
-    ["a region in the wrong form", [{ ...base, regions: ["Latn"] }], "xx: Latn is not a region subtag"],
+    [
+      "a region in the wrong form",
+      [{ ...base, regions: ["Latn"] }],
+      "xx: Latn is not a region subtag",
+    ],
     ["no sample with a break", [{ ...base, samples: ["example"] }], "xx: no sample with a break"],
-    ["an uppercase sample", [{ ...base, samples: ["Ex-am-ple"] }], 'xx: "Ex-am-ple" is not a lowercase word'],
-    ["an empty sample part", [{ ...base, samples: ["ex--ample"] }], 'xx: "ex--ample" is not a lowercase word'],
+    [
+      "an uppercase sample",
+      [{ ...base, samples: ["Ex-am-ple"] }],
+      'xx: "Ex-am-ple" is not a lowercase word',
+    ],
+    [
+      "an empty sample part",
+      [{ ...base, samples: ["ex--ample"] }],
+      'xx: "ex--ample" is not a lowercase word',
+    ],
   ])("rejects %s", (_case, languages, problem) => {
     expect(manifestProblems(languages).join("\n")).toContain(problem);
   });
 
   it("finds a module without an entry and an entry without a module", () => {
-    expect(moduleFileProblems(["liang.ts", "manifest.ts", "tags.generated.ts", "xx.ts", "qq.ts"], [base])).toEqual([
-      "src/hyphenation/qq.ts has no manifest entry",
-    ]);
+    expect(
+      moduleFileProblems(
+        ["liang.ts", "manifest.ts", "tags.generated.ts", "xx.ts", "qq.ts"],
+        [base],
+      ),
+    ).toEqual(["src/hyphenation/qq.ts has no manifest entry"]);
     expect(moduleFileProblems(["liang.ts"], [base])).toEqual(["src/hyphenation/xx.ts is missing"]);
   });
 

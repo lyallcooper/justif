@@ -92,9 +92,7 @@ test("paragraphs with inline objects set flush, objects and all", async ({ page 
     for (const [index, line] of p.lines.entries()) {
       // No line justif wrote may be broken again by the engine — the object
       // junctions are the only places inside a line where it could.
-      expect
-        .soft(line.fragmented, `${p.paragraph} line ${index} was re-broken`)
-        .toBe(false);
+      expect.soft(line.fragmented, `${p.paragraph} line ${index} was re-broken`).toBe(false);
       if (index === p.lines.length - 1) continue;
       // #p-wrap's object is as wide as the measure (that is what makes its
       // width depend on the white-space it inherits), so the line holding it
@@ -131,22 +129,23 @@ test("an object renders at the width the author's own layout gave it", async ({ 
   // not change them. #p-wrap's object is the sharp case — its used width is
   // shrink-to-fit, so the nowrap a segment carries would widen it.
   const before = await page.evaluate(() =>
-    [...document.querySelectorAll<HTMLElement>("#obj-host .base, #obj-host .chip, #obj-host .wrapbox, #obj-host math")].map(
-      (el) => el.getBoundingClientRect().width,
-    ),
+    [
+      ...document.querySelectorAll<HTMLElement>(
+        "#obj-host .base, #obj-host .chip, #obj-host .wrapbox, #obj-host math",
+      ),
+    ].map((el) => el.getBoundingClientRect().width),
   );
   await enhanceObjects(page);
   const after = await page.evaluate(() =>
-    [...document.querySelectorAll<HTMLElement>("#obj-host .base, #obj-host .chip, #obj-host .wrapbox, #obj-host math")].map(
-      (el) => el.getBoundingClientRect().width,
-    ),
+    [
+      ...document.querySelectorAll<HTMLElement>(
+        "#obj-host .base, #obj-host .chip, #obj-host .wrapbox, #obj-host math",
+      ),
+    ].map((el) => el.getBoundingClientRect().width),
   );
   expect(after.length).toBe(before.length);
   for (const [index, width] of after.entries()) {
-    expect(width, `object ${index} changed width under enhancement`).toBeCloseTo(
-      before[index]!,
-      1,
-    );
+    expect(width, `object ${index} changed width under enhancement`).toBeCloseTo(before[index]!, 1);
   }
 
   // And the pinning that keeps it that way, asserted directly rather than
@@ -226,8 +225,7 @@ test("an object's late inner font refreshes its rigid width", async ({ page }) =
 
       const p = document.createElement("p");
       p.id = "atomic-late-font";
-      p.style.cssText =
-        "width:360px;text-align:justify;font:17px/1.45 Georgia,serif;margin:0";
+      p.style.cssText = "width:360px;text-align:justify;font:17px/1.45 Georgia,serif;margin:0";
       p.append(
         document.createTextNode(
           "Measured prose before the rendered expression gives the breaker enough material " +
@@ -257,9 +255,7 @@ test("an object's late inner font refreshes its rigid width", async ({ page }) =
         hyphenate: undefined,
         onRelayout: () => relayouts++,
       });
-      const initialObject = p.querySelector<HTMLElement>(
-        ".justif-seg > .late-font-object",
-      )!;
+      const initialObject = p.querySelector<HTMLElement>(".justif-seg > .late-font-object")!;
       const beforeWidth = initialObject.getBoundingClientRect().width;
       const relayoutsAtCommit = relayouts;
 
@@ -267,9 +263,7 @@ test("an object's late inner font refreshes its rigid width", async ({ page }) =
         controller.ready.then(() => true),
         new Promise<false>((resolve) => setTimeout(() => resolve(false), 1_800)),
       ]);
-      const renderedObject = p.querySelector<HTMLElement>(
-        ".justif-seg > .late-font-object",
-      )!;
+      const renderedObject = p.querySelector<HTMLElement>(".justif-seg > .late-font-object")!;
       const afterWidth = renderedObject.getBoundingClientRect().width;
       const geometry = window.__justifObjectLines(p);
       const wordSpacings = [...p.querySelectorAll<HTMLElement>(".justif-seg")]
@@ -277,9 +271,7 @@ test("an object's late inner font refreshes its rigid width", async ({ page }) =
         .map((seg) => parseFloat(getComputedStyle(seg).wordSpacing))
         .filter(Number.isFinite);
       const maxDeviation = Math.max(
-        ...geometry.lines
-          .slice(0, -1)
-          .map((line) => Math.abs(line.right - geometry.contentRight)),
+        ...geometry.lines.slice(0, -1).map((line) => Math.abs(line.right - geometry.contentRight)),
       );
       const fragmented = geometry.lines.some((line) => line.fragmented);
       const lines = geometry.lines.length;
@@ -322,9 +314,7 @@ test("an object's late inner font refreshes its rigid width", async ({ page }) =
   expect(result.minWordSpacing).toBeGreaterThan(-2);
 });
 
-test("rescan() re-reads an atomic object whose descendant CSS resized it", async ({
-  page,
-}) => {
+test("rescan() re-reads an atomic object whose descendant CSS resized it", async ({ page }) => {
   await openFixture(page);
   const result = await page.evaluate((plain) => {
     const style = document.createElement("style");
@@ -335,8 +325,7 @@ test("rescan() re-reads an atomic object whose descendant CSS resized it", async
     document.head.append(style);
     const p = document.createElement("p");
     p.id = "atomic-rescan";
-    p.style.cssText =
-      "width:360px;text-align:justify;font:17px/1.45 Georgia,serif;margin:0";
+    p.style.cssText = "width:360px;text-align:justify;font:17px/1.45 Georgia,serif;margin:0";
     p.innerHTML =
       "The first part of this paragraph supplies measured words before " +
       '<span class="rescan-object" style="display:inline-block">object</span>' +
@@ -348,8 +337,7 @@ test("rescan() re-reads an atomic object whose descendant CSS resized it", async
       hyphenate: undefined,
     });
     const width = () =>
-      p.querySelector<HTMLElement>(".justif-seg > .rescan-object")!.getBoundingClientRect()
-        .width;
+      p.querySelector<HTMLElement>(".justif-seg > .rescan-object")!.getBoundingClientRect().width;
     const beforeWidth = width();
 
     // The class changes only descendant CSS, so the paragraph-level style key
@@ -360,9 +348,7 @@ test("rescan() re-reads an atomic object whose descendant CSS resized it", async
     const unchanged = controller.rescan([p]).map((element) => element.id);
     const geometry = window.__justifObjectLines(p);
     const maxDeviation = Math.max(
-      ...geometry.lines
-        .slice(0, -1)
-        .map((line) => Math.abs(line.right - geometry.contentRight)),
+      ...geometry.lines.slice(0, -1).map((line) => Math.abs(line.right - geometry.contentRight)),
     );
     controller.destroy();
     p.remove();
@@ -461,9 +447,7 @@ test("a line the engine re-breaks is set from its own widths", async ({ page }) 
       hyphenate: window.__justif.hyphenateEnUS,
     });
     await controller.ready;
-    await new Promise((resolve) =>
-      requestAnimationFrame(() => requestAnimationFrame(resolve)),
-    );
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     const geometry = window.__justifLines(p);
     const spacings = [...p.querySelectorAll<HTMLElement>(".justif-seg")]
       .filter((seg) => /\s/.test(seg.textContent ?? ""))
@@ -471,9 +455,7 @@ test("a line the engine re-breaks is set from its own widths", async ({ page }) 
     const out = {
       lines: geometry.lines.length,
       worstDeviation: Math.max(
-        ...geometry.lines
-          .slice(0, -1)
-          .map((line) => Math.abs(line.right - geometry.contentRight)),
+        ...geometry.lines.slice(0, -1).map((line) => Math.abs(line.right - geometry.contentRight)),
       ),
       worstWordSpacing: Math.max(...spacings),
       firstLine: (p.querySelector(".justif-seg")?.textContent ?? "").trim(),
@@ -558,8 +540,7 @@ test("unsupported individual transforms do not reject atomic objects", async ({ 
   await openFixture(page);
   const result = await page.evaluate(() => {
     const p = document.createElement("p");
-    p.style.cssText =
-      "width:360px;text-align:justify;font:17px/1.5 Georgia,serif;margin:0";
+    p.style.cssText = "width:360px;text-align:justify;font:17px/1.5 Georgia,serif;margin:0";
     p.innerHTML =
       "Prose before an " +
       '<span style="display:inline-block">inline object</span> and enough prose ' +
@@ -589,9 +570,7 @@ test("unsupported individual transforms do not reject atomic objects", async ({ 
   expect(result.objects).toBeGreaterThan(0);
 });
 
-test("a transform applied after the scan is never read as an object's width", async ({
-  page,
-}) => {
+test("a transform applied after the scan is never read as an object's width", async ({ page }) => {
   await openFixture(page);
   const result = await page.evaluate((plain) => {
     const style = document.createElement("style");
@@ -610,8 +589,7 @@ test("a transform applied after the scan is never read as an object's width", as
     document.head.append(style);
     const p = document.createElement("p");
     p.id = "atomic-transform";
-    p.style.cssText =
-      "width:400px;text-align:justify;font:17px/1.5 Georgia,serif;margin:0";
+    p.style.cssText = "width:400px;text-align:justify;font:17px/1.5 Georgia,serif;margin:0";
     p.innerHTML =
       "Prose before the chip gives the breaker material to work with, then the " +
       '<span class="chip">chip</span> sits in the middle of the paragraph while ' +
@@ -660,9 +638,7 @@ test("a transform applied after the scan is never read as an object's width", as
   expect(result.unscaled.maxDeviation).toBeLessThan(1);
 });
 
-test("a paragraph-ending line beside an object keeps its natural spacing", async ({
-  page,
-}) => {
+test("a paragraph-ending line beside an object keeps its natural spacing", async ({ page }) => {
   // Object lines are set a sliver tight so the engine cannot break at the
   // object's junctions. A ragged ending needs none of that — nothing on it is
   // near the measure — and it is outside the correction window that would give
@@ -674,8 +650,7 @@ test("a paragraph-ending line beside an object keeps its natural spacing", async
     const build = (id: string, tail: string) => {
       const p = document.createElement("p");
       p.id = id;
-      p.style.cssText =
-        "width:360px;text-align:justify;font:17px/1.5 Georgia,serif;margin:0 0 1em";
+      p.style.cssText = "width:360px;text-align:justify;font:17px/1.5 Georgia,serif;margin:0 0 1em";
       p.innerHTML =
         "This paragraph is written so that its closing line carries a single " +
         "space and one object, which puts every bit of a line-wide tightening " +
@@ -720,8 +695,7 @@ test("an out-of-flow subtree keeps its accessible content and takes no advance",
       mathml: mathml !== null,
       mathmlText: mathml?.textContent ?? "",
       // The segment carrying it contributes nothing to any line.
-      wrapperSegmentWidth:
-        wrapper?.closest(".justif-seg")?.getBoundingClientRect().width ?? -1,
+      wrapperSegmentWidth: wrapper?.closest(".justif-seg")?.getBoundingClientRect().width ?? -1,
       objects: p.querySelectorAll(".justif-seg > .base").length,
     };
   });
@@ -899,10 +873,11 @@ test("an overfull line never breaks at an object's junctions", async ({ page }) 
   const result = await page.evaluate(async () => {
     await new Promise((resolve) => requestAnimationFrame(resolve));
     document.getElementById("obj-host")!.scrollIntoView({ block: "center" });
-    const controller = window.__justif.justify(
-      document.querySelectorAll("#obj-host p"),
-      { protrusion: false, hangingPunctuation: "none", expansion: false } as object,
-    );
+    const controller = window.__justif.justify(document.querySelectorAll("#obj-host p"), {
+      protrusion: false,
+      hangingPunctuation: "none",
+      expansion: false,
+    } as object);
     await controller.ready;
     const host = document.getElementById("obj-host")!;
     const paragraphs = [...document.querySelectorAll<HTMLElement>("#obj-host p")].filter(
@@ -971,9 +946,7 @@ test("a formula too wide for the measure wraps between its own pieces", async ({
       pieces: g.objects.length,
       distinctLines: new Set(pieceLines).size,
       fragmented: g.lines.some((l) => l.fragmented),
-      shortfalls: g.lines
-        .slice(0, -1)
-        .map((l) => +(g.contentRight - l.right).toFixed(2)),
+      shortfalls: g.lines.slice(0, -1).map((l) => +(g.contentRight - l.right).toFixed(2)),
       copied: event.clipboardData!.getData("text/plain"),
       // The joint is written without an advance of its own.
       jointWidth: [...p.querySelectorAll(".justif-joint-void")].map(

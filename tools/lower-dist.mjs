@@ -84,7 +84,8 @@ for (const path of files) {
     inputSourceMap: hasMap ? JSON.parse(readFileSync(mapPath, "utf8")) : undefined,
     sourceMaps: hasMap,
   });
-  if (transformed?.code == null) throw new Error(`lower-dist: Babel produced no output for ${path}`);
+  if (transformed?.code == null)
+    throw new Error(`lower-dist: Babel produced no output for ${path}`);
   const result = { ...transformed, code: transformed.code.replace(DUPLICATE_SOURCE_MAP_URL, "$1") };
   if (hasLowerableSyntax) lowered++;
   if (result.code !== source) writeFileSync(path, result.code);
@@ -167,7 +168,8 @@ const renamedAuto = await terserMinify(minifiedAuto.code, {
     keep_quoted_props: true,
   },
 });
-if (renamedAuto.code === undefined) throw new Error("lower-dist: terser produced no output for auto.js");
+if (renamedAuto.code === undefined)
+  throw new Error("lower-dist: terser produced no output for auto.js");
 try {
   assertOnlyRenamed(minifiedAuto.code, renamedAuto.code);
 } catch (error) {

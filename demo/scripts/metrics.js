@@ -33,8 +33,14 @@ export function renderMetrics(nat, jus) {
     [LINE_LABELS[4], count(nat.rivers), count(jus.rivers), "lower"],
   ];
   const spacingRows = [
-    [SPACING_LABELS[0], pct(nat.stats?.mean), pct(jus.stats?.mean), 1,
-      nat.stats?.mean, jus.stats?.mean],
+    [
+      SPACING_LABELS[0],
+      pct(nat.stats?.mean),
+      pct(jus.stats?.mean),
+      1,
+      nat.stats?.mean,
+      jus.stats?.mean,
+    ],
     [SPACING_LABELS[1], pct(nat.stats?.deviation), pct(jus.stats?.deviation), "lower"],
     [SPACING_LABELS[2], pct(nat.stats?.sd), pct(jus.stats?.sd), "lower"],
     [SPACING_LABELS[3], relPct(nat.stats?.max), relPct(jus.stats?.max), "lower"],

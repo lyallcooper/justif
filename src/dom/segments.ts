@@ -86,12 +86,7 @@ export function jointAfterLine(para: ParagraphItems, line: Line): LineJoint {
   const brk = para.items[line.end];
   if (line.hyphenated) return HYPHEN_JOINT;
   if (brk !== undefined && brk.type === ItemType.Glue) return SPACE_JOINT;
-  if (
-    brk !== undefined &&
-    brk.type === ItemType.Penalty &&
-    brk.width === 0 &&
-    !brk.flagged
-  ) {
+  if (brk !== undefined && brk.type === ItemType.Penalty && brk.width === 0 && !brk.flagged) {
     // Unflagged zero-width penalties come in several kinds, told apart by
     // their discriminators. Hand-built zero-width penalties sit BEFORE a
     // glue at a real space: the break consumes that space, which must
@@ -141,19 +136,12 @@ function allowsLetterCorrection(scan: ParagraphScan, para: ParagraphItems, line:
  */
 export function trailingHangGlue(para: ParagraphItems, line: Line): number {
   const lineEndBox = breakEndBox(para, line.end);
-  if (
-    lineEndBox === undefined ||
-    !(lineEndBox.hangStretch > 0 || lineEndBox.hangShrink > 0)
-  ) {
+  if (lineEndBox === undefined || !(lineEndBox.hangStretch > 0 || lineEndBox.hangShrink > 0)) {
     return -1;
   }
   let i = line.end - 1;
   let candidate = para.items[i];
-  while (
-    i >= line.start &&
-    candidate?.type === ItemType.Box &&
-    candidate.otherSpace === true
-  ) {
+  while (i >= line.start && candidate?.type === ItemType.Box && candidate.otherSpace === true) {
     i--;
     candidate = para.items[i];
   }
@@ -423,15 +411,9 @@ function placeObject(
 
 /** Gather a text box into the pending segment, first flushing what it
  * cannot share a segment with. */
-function placeBox(
-  ctx: ParagraphContext,
-  lc: LineContext,
-  pending: PendingSegment,
-  it: Box,
-): void {
+function placeBox(ctx: ParagraphContext, lc: LineContext, pending: PendingSegment, it: Box): void {
   lc.afterObject = false;
-  const ownFixedSegment =
-    it.otherSpace === true || AUTHOR_NO_BREAK_SPACE.test(it.text);
+  const ownFixedSegment = it.otherSpace === true || AUTHOR_NO_BREAK_SPACE.test(it.text);
   const firstChar = it.text[0] ?? "";
   if (lc.fixedBoundary !== undefined) {
     const junction = lc.fixedBoundary.lastChar + firstChar;
@@ -597,10 +579,8 @@ function flushSegment(ctx: ParagraphContext, lc: LineContext, pending: PendingSe
   // but the exclusion entering a rendered segment therefore still
   // starts at offset zero; leading collapsible whitespace was emitted
   // as glue before the box. Keep the prefix in source-text space.
-  const floatedPrefix =
-    flowExclusion === undefined ? undefined : text.slice(0, flowExclusion.end);
-  const flowText =
-    flowExclusion === undefined ? text : text.slice(flowExclusion.end);
+  const floatedPrefix = flowExclusion === undefined ? undefined : text.slice(0, flowExclusion.end);
+  const flowText = flowExclusion === undefined ? text : text.slice(flowExclusion.end);
   const ls = letterSpacingSpread(line, pending);
   // Edge spaces are excluded from the corrective width measurement
   // (they collapse when a retreated segment sits at a line start, making
@@ -626,11 +606,10 @@ function flushSegment(ctx: ParagraphContext, lc: LineContext, pending: PendingSe
     : lineWordSpacing(ctx, line, run, pending.rigidFlex ?? undefined);
   const spaceGlyphPx = spaceWidthIn(spec, () => scan.runs[run]!.text) * ratio;
   const spacePx = spaceGlyphPx + wordSpacing;
-  const minimumWordSpacingPx = besideFloat && letterCorrectionAllowed
-    ? Math.max(0, ((spaceGlyphPx + spec.wordSpacingPx) * 4) / 5) -
-      spaceGlyphPx -
-      ls
-    : Number.NEGATIVE_INFINITY;
+  const minimumWordSpacingPx =
+    besideFloat && letterCorrectionAllowed
+      ? Math.max(0, ((spaceGlyphPx + spec.wordSpacingPx) * 4) / 5) - spaceGlyphPx - ls
+      : Number.NEGATIVE_INFINITY;
   const renderedWordSpacingPx = fixedSpaceBox
     ? wordSpacing
     : Math.max(wordSpacing - ls, minimumWordSpacingPx);
@@ -639,8 +618,7 @@ function flushSegment(ctx: ParagraphContext, lc: LineContext, pending: PendingSe
     0,
     pending.adjustableSpaceCount - (segments.length === lc.firstSegment ? lead : 0),
   );
-  lc.floorOverflowPx +=
-    (renderedWordSpacingPx - unclampedWordSpacingPx) * correctionSpaceCount;
+  lc.floorOverflowPx += (renderedWordSpacingPx - unclampedWordSpacingPx) * correctionSpaceCount;
   // Shave a fatter-than-space NBSP back to the glue width the model
   // assigned it. The character stays U+00A0 (the boundary must remain
   // unbreakable) and takes this segment's word-spacing like any other
@@ -665,8 +643,7 @@ function flushSegment(ctx: ParagraphContext, lc: LineContext, pending: PendingSe
           ? scan.floatIntrusion.style
           : undefined
         : undefined,
-    floatedInnerStyle:
-      floatedPrefix !== undefined ? srcRun.floatInnerStyle : undefined,
+    floatedInnerStyle: floatedPrefix !== undefined ? srcRun.floatInnerStyle : undefined,
     ancestors: srcRun.ancestors,
     wordSpacingPx: renderedWordSpacingPx,
     adjustableSpaceCount: pending.adjustableSpaceCount,
@@ -747,8 +724,7 @@ function lineWordSpacing(
   // The rendered space advance (script-contextual — see spaceWidthIn)
   // is what CSS word-spacing adds to; the offset closes the gap from
   // that advance to the glue width the engine assigned.
-  const widthOffset =
-    metrics.space.width - spaceWidthIn(spec, () => scan.runs[runIndex]!.text);
+  const widthOffset = metrics.space.width - spaceWidthIn(spec, () => scan.runs[runIndex]!.text);
   const pool = flexOf ?? metrics.space;
   const flex = line.glueRatio >= 0 ? pool.stretch : pool.shrink;
   return spec.wordSpacingPx + widthOffset + line.glueRatio * flex;

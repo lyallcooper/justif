@@ -151,7 +151,7 @@ function removeVoidJoints(fragment: DocumentFragment): void {
 function removeGeneratedMetadata(fragment: DocumentFragment): void {
   for (const el of fragment.querySelectorAll<HTMLElement>(
     ".justif-generated-before,.justif-generated-after," +
-    ".justif-generated-before-none,.justif-generated-after-none",
+      ".justif-generated-before-none,.justif-generated-after-none",
   )) {
     el.classList.remove(
       "justif-generated-before",

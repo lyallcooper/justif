@@ -26,8 +26,12 @@ test("auto drop-in: enhances justified text only, language-gated hyphenation", a
   expect(await page.locator("#en-just .justif-seg").count()).toBeGreaterThan(0);
   expect(await page.locator("#de-just .justif-seg").count()).toBeGreaterThan(0);
   expect(await page.locator("#en-left .justif-seg").count()).toBe(0);
-  expect(await page.evaluate(() => document.getElementById("en-left")!.hasAttribute("data-justif"))).toBe(false);
-  expect(await page.evaluate(() => document.getElementById("en-left")!.textContent)).toContain(leftBefore);
+  expect(
+    await page.evaluate(() => document.getElementById("en-left")!.hasAttribute("data-justif")),
+  ).toBe(false);
+  expect(await page.evaluate(() => document.getElementById("en-left")!.textContent)).toContain(
+    leftBefore,
+  );
   // Language detection: en-US patterns hyphenate the English paragraph;
   // the lang="de" paragraph hyphenates too — via the German pattern module
   // loaded on demand from a sibling file, never via English patterns
@@ -67,9 +71,7 @@ test("auto drop-in: booted awaits delayed pattern modules", async ({ page }) => 
   expect(await page.locator("#de-just .justif-hyphen").count()).toBeGreaterThan(0);
 });
 
-test("auto drop-in: data-justif-defer waits for the page's own transform", async ({
-  page,
-}) => {
+test("auto drop-in: data-justif-defer waits for the page's own transform", async ({ page }) => {
   // A page whose script rewrites the text — a math renderer, a highlighter —
   // has to finish before justif reads a paragraph, and this fixture registers
   // that work in a DOMContentLoaded listener AFTER the drop-in's own tag: the
@@ -100,9 +102,7 @@ test("auto drop-in: data-justif-defer waits for the page's own transform", async
       objectsInSegments: p.querySelectorAll(".justif-seg > .formula").length,
       rawSourceLeft: /\$/.test(p.textContent ?? ""),
       lines: lines.length,
-      maxDeviation: Math.max(
-        ...lines.slice(0, -1).map((l) => Math.abs(l.right - contentRight)),
-      ),
+      maxDeviation: Math.max(...lines.slice(0, -1).map((l) => Math.abs(l.right - contentRight))),
     };
   });
 
@@ -172,10 +172,10 @@ test("auto drop-in: a one-line group still receives its hyphenator", async ({ pa
     await page.evaluate(() => document.getElementById("de-oneline")!.hasAttribute("data-justif")),
   ).toBe(false);
   expect(
-    await page.evaluate(
-      () =>
-        (window as Window & { justif?: { controllers: Array<{ managed: readonly Element[] }> } })
-          .justif!.controllers.some((c) => c.managed.length > 0),
+    await page.evaluate(() =>
+      (
+        window as Window & { justif?: { controllers: Array<{ managed: readonly Element[] }> } }
+      ).justif!.controllers.some((c) => c.managed.length > 0),
     ),
   ).toBe(true);
 
@@ -198,8 +198,7 @@ test("auto drop-in: an outside restore before pattern arrival is respected", asy
   });
   await page.goto("/test-e2e/fixture-auto.html");
   await page.waitForFunction(
-    () =>
-      document.getElementById("de-just")?.hasAttribute("data-justif") === true,
+    () => document.getElementById("de-just")?.hasAttribute("data-justif") === true,
   );
   const restored = "Diese Fassung gehört dem Aufrufer.";
   await page.evaluate((text) => {
@@ -211,9 +210,7 @@ test("auto drop-in: an outside restore before pattern arrival is respected", asy
     await (window as Window & { justif?: { booted: Promise<void> } }).justif!.booted;
   });
   expect(await page.locator("#de-just .justif-seg").count()).toBe(0);
-  expect(await page.evaluate(() => document.getElementById("de-just")!.textContent)).toBe(
-    restored,
-  );
+  expect(await page.evaluate(() => document.getElementById("de-just")!.textContent)).toBe(restored);
 });
 
 test("auto drop-in: teardown before pattern arrival stays torn down", async ({ page }) => {

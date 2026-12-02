@@ -32,9 +32,10 @@ export function drawDeviations(article, analysis, origin) {
         const ratio = gap.width / gap.natural;
         const rel = ratio - 1;
         const magnitude = ratio > 0 ? Math.max(ratio, 1 / ratio) : Infinity;
-        const alpha = Math.min(1,
-          (magnitude - GAP_FACTOR_TOLERANCE) /
-          (GAP_FACTOR_FULL_INTENSITY - GAP_FACTOR_TOLERANCE));
+        const alpha = Math.min(
+          1,
+          (magnitude - GAP_FACTOR_TOLERANCE) / (GAP_FACTOR_FULL_INTENSITY - GAP_FACTOR_TOLERANCE),
+        );
         if (alpha < 0.05) continue;
         const el = document.createElement("div");
         el.className = "gapmark";

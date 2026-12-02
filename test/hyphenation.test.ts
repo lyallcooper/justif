@@ -90,10 +90,7 @@ describe("en-US patterns (TeX's classic results)", () => {
     ["table", "ta-ble"], // exception list
     ["project", "project"], // exception list: never hyphenated
     ["present", "present"], // exception list: never hyphenated
-    [
-      "supercalifragilisticexpialidocious",
-      "su-per-cal-ifrag-ilis-tic-ex-pi-ali-do-cious",
-    ],
+    ["supercalifragilisticexpialidocious", "su-per-cal-ifrag-ilis-tic-ex-pi-ali-do-cious"],
   ];
 
   for (const [word, expected] of cases) {

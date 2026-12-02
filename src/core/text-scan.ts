@@ -13,8 +13,7 @@ export const SOFT_HYPHEN = "­";
  * FIGURE SPACE is split out like the rest, so it hangs with a trailing
  * separator run as CSS requires, but it is UAX #14 class GL rather than BA:
  * pushOtherSpace offers no break after it. */
-export const TEXT_SEPARATOR_SPLIT =
-  /([\u0009\u000A\u000D ]+|[  -  　])/;
+export const TEXT_SEPARATOR_SPLIT = /([\u0009\u000A\u000D ]+|[  -  　])/;
 
 /** U+200B ZERO WIDTH SPACE, UAX #14 class ZW: a break opportunity after it,
  * with no visible space and nothing for a line end to hang. */

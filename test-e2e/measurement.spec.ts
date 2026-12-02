@@ -184,7 +184,11 @@ test("DOM probes take a run's text-rendering, not the page's", async ({ page }) 
     document.body.style.textRendering = "optimizeSpeed";
   });
   expectHonestSpacing(
-    await spacingOf(page, `${KERNED_FACE};text-rendering:auto;font-variant-numeric:oldstyle-nums`, KERNED),
+    await spacingOf(
+      page,
+      `${KERNED_FACE};text-rendering:auto;font-variant-numeric:oldstyle-nums`,
+      KERNED,
+    ),
     "probed paragraph under an optimizeSpeed page",
   );
 });
@@ -310,8 +314,7 @@ test("a canvas that cannot shape a font-variant is not trusted to measure it", a
   expect(r.domShapesCaps).toBe(true);
   // The rule: measure the variant only where the canvas actually applies it.
   // Elsewhere `opticalProtrusion` must decline so callers keep their tables.
-  expect(r.measured, "measured a font-variant the canvas does not shape")
-    .toBe(r.canvasShapesCaps);
+  expect(r.measured, "measured a font-variant the canvas does not shape").toBe(r.canvasShapesCaps);
 });
 
 test("small-caps runs don't poison later measurements", async ({ page }) => {
@@ -477,9 +480,7 @@ test("text autosizing is disabled before scanning and author styles are restored
  * with `text-transform: lowercase`, the standard way to set an acronym as true
  * small caps — which used to fail the whole paragraph to native.
  */
-test("text-transform runs set identically to the same text written literally", async ({
-  page,
-}) => {
+test("text-transform runs set identically to the same text written literally", async ({ page }) => {
   const result = await page.evaluate(async () => {
     const host = document.createElement("div");
     host.id = "transform-host";
@@ -504,10 +505,9 @@ test("text-transform runs set identically to the same text written literally", a
     const lower = make("tt-lower", source.toUpperCase(), "text-transform: lowercase;");
     const lowerLiteral = make("tt-lower-literal", source.toLowerCase());
 
-    const controller = window.__justif.justify(
-      [upper, upperLiteral, lower, lowerLiteral],
-      { hyphenate: window.__justif.hyphenateEnUS } as object,
-    );
+    const controller = window.__justif.justify([upper, upperLiteral, lower, lowerLiteral], {
+      hyphenate: window.__justif.hyphenateEnUS,
+    } as object);
     await controller.ready;
 
     /**
@@ -640,7 +640,12 @@ test("a length-changing text-transform is measured, not skipped", async ({ page 
         enhanced: p.hasAttribute("data-justif"),
         // ß folded to ss so the transformed source can be compared with the
         // literal spelling at all.
-        breaks: rows.map((r) => r.text.trim().toLowerCase().replace(/\u00df/g, "ss")),
+        breaks: rows.map((r) =>
+          r.text
+            .trim()
+            .toLowerCase()
+            .replace(/\u00df/g, "ss"),
+        ),
         edges: rows.map((r) => +(r.right - contentRight).toFixed(2)),
       };
     };
@@ -718,10 +723,7 @@ test("a small-caps acronym lowercased by text-transform is enhanced", async ({ p
     // The SAME rendering reached without a transform: small caps applied to
     // source text that is already lowercase. Whatever the transform costs in
     // measurement accuracy shows up as a difference against this.
-    const literal = make(
-      "sc-literal",
-      body.replace("class=sc>LLM<", "class=scl>llm<"),
-    );
+    const literal = make("sc-literal", body.replace("class=sc>LLM<", "class=scl>llm<"));
 
     // The serialized baseline, taken from the DOM rather than the source
     // string above, so attribute quoting is the parser's and not the test's.

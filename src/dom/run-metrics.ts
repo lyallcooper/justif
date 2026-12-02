@@ -59,9 +59,7 @@ export function separatorWidthIn(spec: FontSpec, context: () => string, separato
         ? "א" // Hebrew alef
         : null;
     if (probe !== null) {
-      return (
-        measureWidth(`${probe}${separator}${probe}`, spec) - 2 * measureWidth(probe, spec)
-      );
+      return measureWidth(`${probe}${separator}${probe}`, spec) - 2 * measureWidth(probe, spec);
     }
   }
   if (requiresDomMeasurement(spec) && spec.variantPosition === "normal") {
@@ -76,9 +74,7 @@ export function separatorWidthIn(spec: FontSpec, context: () => string, separato
     // contextually across a run), so their spaces really do render alone
     // and the lone-space measurement is the matching one.
     const letter = /\p{L}/u.exec(runText())?.[0] ?? "n";
-    return (
-      measureWidth(`${letter}${separator}${letter}`, spec) - 2 * measureWidth(letter, spec)
-    );
+    return measureWidth(`${letter}${separator}${letter}`, spec) - 2 * measureWidth(letter, spec);
   }
   return measureWidth(separator, spec);
 }
@@ -124,9 +120,7 @@ export function buildRunMetrics(
   // spaceWidthIn ignores its text for the ordinary LTR, variant-free spec, so
   // the common paragraph never pays for a copy of its own text.
   const baseSpec = scan.specs[scan.baseSpec]!;
-  const baseSpaceWidth = spaceWidthIn(baseSpec, () =>
-    scan.runs.map((r) => r.text).join(" "),
-  );
+  const baseSpaceWidth = spaceWidthIn(baseSpec, () => scan.runs.map((r) => r.text).join(" "));
   const pull = spacing.pull ?? 0.7;
   // Every quantized stretch value the layout can emit gets its own
   // measurement (linear interpolation between the endpoints errs by
@@ -175,8 +169,7 @@ export function buildRunMetrics(
         : naturalSpace;
     // The flex basis follows the same dial: pull 0 = each font's own flex
     // (TeX semantics), pull 1 = base-font flex.
-    const flexWidth =
-      naturalSpace + (Math.min(naturalSpace, baseSpaceWidth) - naturalSpace) * pull;
+    const flexWidth = naturalSpace + (Math.min(naturalSpace, baseSpaceWidth) - naturalSpace) * pull;
     const calibration =
       expansion === false
         ? NO_EXPANSION

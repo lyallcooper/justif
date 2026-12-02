@@ -46,19 +46,14 @@ describe("TokenPlan", () => {
   });
 
   it("honours soft hyphens instead of the hyphenator, unflagged", () => {
-    expect(planOf("won­derful", { hyphenate: afterThree })).toEqual([
-      "won|hyphen",
-      "derful|",
-    ]);
+    expect(planOf("won­derful", { hyphenate: afterThree })).toEqual(["won|hyphen", "derful|"]);
   });
 
   it("strips soft hyphens under hyphens: none and inside nowrap", () => {
     expect(planOf("won­derful", { noHyphens: true, hyphenate: afterThree })).toEqual([
       "wonderful|",
     ]);
-    expect(planOf("won­der-ful", { nowrap: true, hyphenate: afterThree })).toEqual([
-      "wonder-ful|",
-    ]);
+    expect(planOf("won­der-ful", { nowrap: true, hyphenate: afterThree })).toEqual(["wonder-ful|"]);
   });
 
   it("plans nothing for a token with no measurable text", () => {

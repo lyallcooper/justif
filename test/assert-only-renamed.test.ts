@@ -5,7 +5,12 @@ import { assertOnlyRenamed } from "../tools/assert-only-renamed.mjs";
 
 /** The build's renaming pass, as tools/lower-dist.mjs runs it on auto.js. */
 async function rename(code: string): Promise<string> {
-  const minified = await transform(code, { format: "esm", loader: "js", charset: "utf8", minify: true });
+  const minified = await transform(code, {
+    format: "esm",
+    loader: "js",
+    charset: "utf8",
+    minify: true,
+  });
   const renamed = await minify(minified.code, {
     module: true,
     ecma: 2020,
@@ -46,13 +51,19 @@ describe("assertOnlyRenamed", () => {
 
   it("rejects a renaming that captures a reference", () => {
     expect(() =>
-      assertOnlyRenamed("let a=1;export function f(b){return a+b}", "let a=1;export function f(a){return a+a}"),
+      assertOnlyRenamed(
+        "let a=1;export function f(b){return a+b}",
+        "let a=1;export function f(a){return a+a}",
+      ),
     ).toThrow(/do not name the same binding/);
   });
 
   it("rejects one binding split into two", () => {
     expect(() =>
-      assertOnlyRenamed("export function f(a){return a+a}", "export function f(a){let b=a;return a+b}"),
+      assertOnlyRenamed(
+        "export function f(a){return a+a}",
+        "export function f(a){let b=a;return a+b}",
+      ),
     ).toThrow(/more than names changed/);
     expect(() =>
       assertOnlyRenamed("export function f(a,b){return a+b}", "export function f(a,b){return a+a}"),
@@ -60,26 +71,40 @@ describe("assertOnlyRenamed", () => {
   });
 
   it("rejects a renamed global, property, label or export", () => {
-    expect(() => assertOnlyRenamed("let a=1;export{a}", "let a=1;export{a as b}")).toThrow(/a became b/);
-    expect(() => assertOnlyRenamed("document.title=1", "doc.title=1")).toThrow(/document became doc/);
-    expect(() => assertOnlyRenamed("let a={};a.foo=1", "let a={};a.bar=1")).toThrow(/foo became bar/);
+    expect(() => assertOnlyRenamed("let a=1;export{a}", "let a=1;export{a as b}")).toThrow(
+      /a became b/,
+    );
+    expect(() => assertOnlyRenamed("document.title=1", "doc.title=1")).toThrow(
+      /document became doc/,
+    );
+    expect(() => assertOnlyRenamed("let a={};a.foo=1", "let a={};a.bar=1")).toThrow(
+      /foo became bar/,
+    );
     expect(() => assertOnlyRenamed("x:for(;;)break x", "y:for(;;)break y")).toThrow(/x became y/);
   });
 
   it("rejects a quoted key written as an identifier", () => {
-    expect(() => assertOnlyRenamed('let a={"ȷ":1}', "let a={ȷ:1}")).toThrow(/StringLiteral became Identifier/);
+    expect(() => assertOnlyRenamed('let a={"ȷ":1}', "let a={ȷ:1}")).toThrow(
+      /StringLiteral became Identifier/,
+    );
   });
 
   it("rejects changed literals and rewritten syntax", () => {
     expect(() => assertOnlyRenamed('f("a")', 'f("b")')).toThrow(/"a" became "b"/);
-    expect(() => assertOnlyRenamed("f(0.1+0.2)", "f(0.3)")).toThrow(/BinaryExpression became NumericLiteral/);
-    expect(() => assertOnlyRenamed("if(a)b()", "a&&b()")).toThrow(/IfStatement became ExpressionStatement/);
+    expect(() => assertOnlyRenamed("f(0.1+0.2)", "f(0.3)")).toThrow(
+      /BinaryExpression became NumericLiteral/,
+    );
+    expect(() => assertOnlyRenamed("if(a)b()", "a&&b()")).toThrow(
+      /IfStatement became ExpressionStatement/,
+    );
     expect(() => assertOnlyRenamed("a.b", 'a["b"]')).toThrow(/more than names changed/);
   });
 
   it("compares untagged templates by their cooked text, tagged ones by their raw text", () => {
     expect(() => assertOnlyRenamed("f(`a\\nb`)", "f(`a\nb`)")).not.toThrow();
-    expect(() => assertOnlyRenamed("String.raw`a\\nb`", "String.raw`a\nb`")).toThrow(/tagged template text/);
+    expect(() => assertOnlyRenamed("String.raw`a\\nb`", "String.raw`a\nb`")).toThrow(
+      /tagged template text/,
+    );
   });
 
   it("ignores printing differences that are not behaviour", () => {

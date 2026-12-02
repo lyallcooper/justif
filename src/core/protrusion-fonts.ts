@@ -4,7 +4,7 @@
 // package, in thousandths of the glyph advance (pdfTeX semantics), exactly
 // as its named contributors tuned it by eye. Fonts without a table here
 // fall back to the generic `latinProtrusion`, as TeX itself does.
-import type { ProtrusionTable } from './types.js';
+import type { ProtrusionTable } from "./types.js";
 
 // The entries stay exactly as tools/gen-font-protrusion.mjs prints them
 // (each key as JSON.stringify writes it), so Prettier leaves this table
@@ -454,7 +454,11 @@ const FAMILY_TO_TABLE: Record<string, string> = {
  * then user overrides.
  */
 export function fontProtrusion(familyList: string): ProtrusionTable | undefined {
-  const first = familyList.split(',')[0]!.trim().replace(/^["']+|["']+$/g, '').toLowerCase();
+  const first = familyList
+    .split(",")[0]!
+    .trim()
+    .replace(/^["']+|["']+$/g, "")
+    .toLowerCase();
   const id = FAMILY_TO_TABLE[first];
   return id === undefined ? undefined : TABLES[id];
 }

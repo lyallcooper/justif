@@ -53,10 +53,7 @@ export function collectFontProbes(
   scans: readonly ParagraphScan[],
   hyphenating: boolean,
 ): FontProbe[] {
-  const fontSample = new Map<
-    string,
-    { chars: Set<string>; ascii: Uint8Array; kern: string }
-  >();
+  const fontSample = new Map<string, { chars: Set<string>; ascii: Uint8Array; kern: string }>();
   const sampleFor = (font: string) => {
     let sample = fontSample.get(font);
     if (sample === undefined) {

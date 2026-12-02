@@ -20,7 +20,12 @@ describe("normalizeRunTexts", () => {
 
   it("reads bare padding as an unpainted inset on each side", () => {
     const [piece] = normalizeRunTexts([{ text: "chip", run: 0, padStartPx: 4, padEndPx: 5 }]);
-    expect(piece).toEqual({ text: "chip", run: 0, startEdge: { advancePx: 4 }, endEdge: { advancePx: 5 } });
+    expect(piece).toEqual({
+      text: "chip",
+      run: 0,
+      startEdge: { advancePx: 4 },
+      endEdge: { advancePx: 5 },
+    });
   });
 
   it("drops zero opening padding, which never moved anything", () => {
@@ -29,11 +34,16 @@ describe("normalizeRunTexts", () => {
   });
 
   it("hangs a painted inset by at least the padding beside it", () => {
-    const [piece] = normalizeRunTexts([{
-      text: "chip", run: 0,
-      padStartPx: 6, boxStartProtrusionPx: 2,
-      padEndPx: 3, boxEndProtrusionPx: 5,
-    }]);
+    const [piece] = normalizeRunTexts([
+      {
+        text: "chip",
+        run: 0,
+        padStartPx: 6,
+        boxStartProtrusionPx: 2,
+        padEndPx: 3,
+        boxEndProtrusionPx: 5,
+      },
+    ]);
     expect(piece!.startEdge).toEqual({ advancePx: 6, protrusionPx: 6 });
     expect(piece!.endEdge).toEqual({ advancePx: 3, protrusionPx: 5 });
   });
@@ -112,15 +122,21 @@ describe("normalizeRunTexts", () => {
     const edges: RunText[] = [
       { text: "Lead ", run: 0 },
       { text: " ", run: 1 },
-      { text: "“chip,”", run: 1, startEdge: { advancePx: 4, protrusionPx: 4 }, endEdge: { advancePx: 3 } },
+      {
+        text: "“chip,”",
+        run: 1,
+        startEdge: { advancePx: 4, protrusionPx: 4 },
+        endEdge: { advancePx: 3 },
+      },
       { text: " ", run: 1, endEdge: { protrusionPx: 1 } },
       { text: " tail.", run: 0 },
     ];
     const runs = [mockRun(), mockRun()];
     for (const protrusion of [latinProtrusion, false as const]) {
       const opts = { ...defaultBuildOptions, protrusion };
-      expect(buildItems(legacy, runs, opts, mockMeasure).items)
-        .toEqual(buildItems(edges, runs, opts, mockMeasure).items);
+      expect(buildItems(legacy, runs, opts, mockMeasure).items).toEqual(
+        buildItems(edges, runs, opts, mockMeasure).items,
+      );
     }
   });
 });
@@ -130,8 +146,16 @@ describe("resolveRunEdges", () => {
     const chip = element("span");
     const scan = scanOf([
       { text: "Some " },
-      { text: "chip", padStartPx: 4, padEndPx: 4, boxStartProtrusionPx: 4, boxEndProtrusionPx: 4,
-        boxStartProtrusionOwner: chip, boxEndProtrusionOwner: chip, padEndOwner: chip },
+      {
+        text: "chip",
+        padStartPx: 4,
+        padEndPx: 4,
+        boxStartProtrusionPx: 4,
+        boxEndProtrusionPx: 4,
+        boxStartProtrusionOwner: chip,
+        boxEndProtrusionOwner: chip,
+        padEndOwner: chip,
+      },
       { text: " end." },
     ]);
     const before = scan.runs.map((run) => ({ ...run }));

@@ -208,7 +208,10 @@ export function createReleaseSandbox() {
   mkdirSync(bin);
   for (const [name, source] of Object.entries({ npm: FAKE_NPM, gh: FAKE_GH })) {
     writeFileSync(join(bin, `${name}.mjs`), source);
-    writeFileSync(join(bin, name), `#!/bin/sh\nexec "${process.execPath}" "${join(bin, `${name}.mjs`)}" "$@"\n`);
+    writeFileSync(
+      join(bin, name),
+      `#!/bin/sh\nexec "${process.execPath}" "${join(bin, `${name}.mjs`)}" "$@"\n`,
+    );
     chmodSync(join(bin, name), 0o755);
   }
   writeFileSync(log, "");

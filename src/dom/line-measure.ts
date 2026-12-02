@@ -101,11 +101,7 @@ export type ParagraphOutcome =
  * distinguishes adjacent columns; vertical distance also handles fragments
  * stacked like pages. Small hanging indents may put the point just outside
  * its fragment, so nearest-rectangle distance is used instead of contains(). */
-function fragmentForLine(
-  rects: readonly DOMRect[],
-  lineRect: DOMRect,
-  rtl: boolean,
-): DOMRect {
+function fragmentForLine(rects: readonly DOMRect[], lineRect: DOMRect, rtl: boolean): DOMRect {
   const x = rtl ? lineRect.right : lineRect.left;
   const y = lineRect.top + lineRect.height / 2;
   let best = rects[0]!;
@@ -176,10 +172,7 @@ function foreignMutated(entries: readonly LineEntry[]): boolean {
  * an offset can live past the first node. Boundary offsets resolve to the
  * end of the earlier node; null only when the segment holds no text at all.
  */
-function segmentTextPoint(
-  el: Element,
-  index: number,
-): { node: Text; offset: number } | null {
+function segmentTextPoint(el: Element, index: number): { node: Text; offset: number } | null {
   const walker = el.ownerDocument.createTreeWalker(el, NodeFilter.SHOW_TEXT);
   let remaining = index;
   let last: Text | null = null;
@@ -259,11 +252,7 @@ const LINE_START_TOLERANCE_PX = 1;
  * every space at a segment edge is taken from the model instead, because a
  * Range over a leading space measures narrower at a line start than mid-line
  * (which made the naive correction circular). */
-function measureLineExtent(
-  entries: readonly LineEntry[],
-  range: Range,
-  rtl: boolean,
-): LineExtent {
+function measureLineExtent(entries: readonly LineEntry[], range: Range, rtl: boolean): LineExtent {
   let rectPx = 0;
   let modelPx = 0;
   let ownMargins = 0;
@@ -419,10 +408,7 @@ function distributeAdjustment(
   // the divisor. (All edge trims are modeled separately only because their
   // Range widths are position-sensitive.)
   const spaceCounts = textEntries.map((entry, entryIndex) =>
-    Math.max(
-      0,
-      entry.seg.adjustableSpaceCount - (entryIndex === 0 ? entry.seg.edgeTrim.lead : 0),
-    ),
+    Math.max(0, entry.seg.adjustableSpaceCount - (entryIndex === 0 ? entry.seg.edgeTrim.lead : 0)),
   );
   const spacing: SpacingCorrection[] = [];
   const spaces = spaceCounts.reduce((sum, count) => sum + count, 0);
@@ -552,9 +538,11 @@ export function measureCorrections(
               generatedChanged = true;
               break;
             }
-          } else if (GENERATED_STYLE_PROPERTIES.some(
-            (property, index) => actual.getPropertyValue(property) !== snapshot.style[index],
-          )) {
+          } else if (
+            GENERATED_STYLE_PROPERTIES.some(
+              (property, index) => actual.getPropertyValue(property) !== snapshot.style[index],
+            )
+          ) {
             generatedChanged = true;
             break;
           }
@@ -770,7 +758,10 @@ export function measureCorrections(
       // This paragraph's own reads failed. The shared range may have been left
       // pointing into its nodes, so drop it rather than carry it to the next.
       range = null;
-      outcomes.push({ status: "invalid", reason: `threw while measuring: ${describeError(error)}` });
+      outcomes.push({
+        status: "invalid",
+        reason: `threw while measuring: ${describeError(error)}`,
+      });
     }
   }
   return outcomes;
@@ -793,9 +784,7 @@ export function applyCorrections(corrections: readonly Correction[]): void {
     let target = c.el;
     for (
       let parent = target.parentElement;
-      parent !== null &&
-      !parent.hasAttribute("data-justif") &&
-      parent.lastChild === target;
+      parent !== null && !parent.hasAttribute("data-justif") && parent.lastChild === target;
       parent = target.parentElement
     ) {
       target = parent;

@@ -4,8 +4,7 @@ import { fileURLToPath } from "node:url";
 
 const VERSION_PATTERN = "\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?";
 const VERSION_RE = new RegExp(`^${VERSION_PATTERN}$`);
-const RAW_REPOSITORY_URL =
-  "https://raw.githubusercontent.com/lyallcooper/justif";
+const RAW_REPOSITORY_URL = "https://raw.githubusercontent.com/lyallcooper/justif";
 
 /**
  * One `## ` section of CHANGELOG.md: "Unreleased" or a version, the date in
@@ -19,9 +18,7 @@ const RAW_REPOSITORY_URL =
  * @returns {Section[]}
  */
 export function parseChangelog(changelog) {
-  const headings = [
-    ...changelog.matchAll(/^## (Unreleased|[^\s(]+)(?: \(([^)]+)\))?\s*$/gm),
-  ];
+  const headings = [...changelog.matchAll(/^## (Unreleased|[^\s(]+)(?: \(([^)]+)\))?\s*$/gm)];
   return headings.map((heading, index) => {
     const bodyStart = heading.index + heading[0].length;
     const bodyEnd = headings[index + 1]?.index ?? changelog.length;
@@ -55,9 +52,7 @@ export function getUnreleasedNotes(changelog) {
  */
 export function extractReleaseNotes(changelog, version) {
   assertVersion(version);
-  const matches = parseChangelog(changelog).filter(
-    (section) => section.name === version,
-  );
+  const matches = parseChangelog(changelog).filter((section) => section.name === version);
   if (matches.length !== 1) {
     throw new Error(
       `CHANGELOG.md must contain exactly one section for ${version}; found ${matches.length}`,
@@ -68,9 +63,7 @@ export function extractReleaseNotes(changelog, version) {
     throw new Error(`CHANGELOG.md section ${version} is missing its release date`);
   }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(section.date)) {
-    throw new Error(
-      `CHANGELOG.md section ${version} has invalid date ${section.date}`,
-    );
+    throw new Error(`CHANGELOG.md section ${version} has invalid date ${section.date}`);
   }
   if (!section.notes) {
     throw new Error(`CHANGELOG.md section ${version} has no release notes`);
@@ -96,23 +89,17 @@ export function promoteUnreleased(changelog, version, date) {
   }
 
   const notes = getUnreleasedNotes(changelog);
-  const headingMatches = [
-    ...changelog.matchAll(/^## Unreleased\s*$/gm),
-  ];
+  const headingMatches = [...changelog.matchAll(/^## Unreleased\s*$/gm)];
   const heading = headingMatches[0];
   // parseChangelog() also reads "## Unreleased (date)" as the Unreleased
   // section, so its notes were found above, but only a bare heading is one
   // this can rewrite in place.
   if (heading === undefined) {
-    throw new Error(
-      "CHANGELOG.md's “## Unreleased” heading must not carry a date",
-    );
+    throw new Error("CHANGELOG.md's “## Unreleased” heading must not carry a date");
   }
   const nextHeading = changelog.indexOf("\n## ", heading.index + heading[0].length);
   const end = nextHeading === -1 ? changelog.length : nextHeading + 1;
-  const replacement =
-    `## Unreleased\n\n` +
-    `## ${version} (${date})\n\n${notes}\n\n`;
+  const replacement = `## Unreleased\n\n` + `## ${version} (${date})\n\n${notes}\n\n`;
 
   return changelog.slice(0, heading.index) + replacement + changelog.slice(end);
 }
@@ -128,8 +115,7 @@ function rewriteReleaseImageUrls(notes, tag) {
   assertVersion(tag.slice(1));
   const assetRoot = `${RAW_REPOSITORY_URL}/${tag}/`;
   /** @param {string} path */
-  const rewritePath = (path) =>
-    path.startsWith("docs/images/") ? `${assetRoot}${path}` : path;
+  const rewritePath = (path) => (path.startsWith("docs/images/") ? `${assetRoot}${path}` : path);
 
   return notes
     .replace(
@@ -159,8 +145,7 @@ function rewriteReleaseImageUrls(notes, tag) {
         /** @type {string} */ opening,
         /** @type {string} */ path,
         /** @type {string} */ closing,
-      ) =>
-        `${opening}${rewritePath(path)}${closing}`,
+      ) => `${opening}${rewritePath(path)}${closing}`,
     );
 }
 
@@ -171,12 +156,7 @@ function rewriteReleaseImageUrls(notes, tag) {
  * @param {string} metadata.changelog
  * @param {string} metadata.readme
  */
-export function validateReleaseMetadata({
-  tag,
-  packageVersion,
-  changelog,
-  readme,
-}) {
+export function validateReleaseMetadata({ tag, packageVersion, changelog, readme }) {
   assertVersion(packageVersion);
   const expectedTag = `v${packageVersion}`;
   if (tag !== expectedTag) {
@@ -185,9 +165,7 @@ export function validateReleaseMetadata({
     );
   }
 
-  const unreleased = parseChangelog(changelog).filter(
-    (section) => section.name === "Unreleased",
-  );
+  const unreleased = parseChangelog(changelog).filter((section) => section.name === "Unreleased");
   if (unreleased.length !== 1) {
     throw new Error(
       `CHANGELOG.md must contain exactly one "## Unreleased" section; found ${unreleased.length}`,
@@ -198,11 +176,9 @@ export function validateReleaseMetadata({
     extractReleaseNotes(changelog, packageVersion),
     expectedTag,
   );
-  const pins = [
-    ...readme.matchAll(
-      new RegExp(`/npm/justif@(${VERSION_PATTERN})/`, "g"),
-    ),
-  ].map((match) => match[1] ?? "");
+  const pins = [...readme.matchAll(new RegExp(`/npm/justif@(${VERSION_PATTERN})/`, "g"))].map(
+    (match) => match[1] ?? "",
+  );
   if (pins.length === 0) {
     throw new Error("README.md contains no versioned jsDelivr justif URL");
   }
@@ -278,8 +254,7 @@ function main() {
 }
 
 const isMain =
-  process.argv[1] &&
-  resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
+  process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
 if (isMain) {
   try {
     main();

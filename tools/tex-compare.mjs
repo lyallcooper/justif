@@ -88,9 +88,7 @@ const SCENARIOS = [
 /** @param {Scenario} scenario */
 function texDocument(scenario) {
   const measureBp = scenario.measureEm * FONT_PX * PX_TO_BP;
-  const mono = scenario.mono
-    ? "\\setmonofont{IBM Plex Mono Light}[Scale=0.95]\n"
-    : "";
+  const mono = scenario.mono ? "\\setmonofont{IBM Plex Mono Light}[Scale=0.95]\n" : "";
   return `\\documentclass{article}
 \\usepackage[paperwidth=${measureBp}bp,paperheight=800bp,margin=0bp]{geometry}
 \\usepackage{fontspec}
@@ -126,7 +124,7 @@ async function compileTex(texSource) {
     const bang = log.split("\n").filter((l) => l.startsWith("!"));
     throw new Error(
       `texlive.net did not return a PDF (full log: build/tex-compare.log).\n` +
-      (bang.slice(0, 6).join("\n") || log.slice(-1200)),
+        (bang.slice(0, 6).join("\n") || log.slice(-1200)),
     );
   }
   mkdirSync("build", { recursive: true });
@@ -182,11 +180,11 @@ async function extractPdfLines(pdfBuffer) {
         if (typeof g === "number") {
           // TJ adjustment: positive moves left (kerns), large negative
           // values are TeX's interword glue.
-          const dx = ((-g / 1000) * fs) * scaleX;
+          const dx = (-g / 1000) * fs * scaleX;
           if (g < -100) flush(); // interword gap
           x += dx;
         } else {
-          const w = (((g.width ?? 0) / 1000) * fs) * scaleX;
+          const w = ((g.width ?? 0) / 1000) * fs * scaleX;
           if (word === null) word = { left: x, text: "" };
           word.text += g.unicode ?? "";
           x += w;
@@ -216,7 +214,11 @@ async function extractPdfLines(pdfBuffer) {
       previous = box;
     }
     return {
-      text: line.boxes.map((b) => b.text).join(" ").replace(/\s+/g, " ").trim(),
+      text: line.boxes
+        .map((b) => b.text)
+        .join(" ")
+        .replace(/\s+/g, " ")
+        .trim(),
       right: Math.max(...line.boxes.map((b) => b.right)),
       gaps,
     };
@@ -250,120 +252,124 @@ async function extractBrowserLines(scenario) {
     });
   }
   await page.waitForTimeout(5000);
-  const out = await page.evaluate(async (sc) => {
-    /**
-     * One of the demo's form controls, or null where the demo lacks it.
-     *
-     * @param {string} id
-     */
-    const control = (id) => {
-      const element = document.getElementById(id);
-      return element instanceof HTMLInputElement || element instanceof HTMLSelectElement ? element : null;
-    };
-    /**
-     * A control the comparison cannot run without.
-     *
-     * @param {string} id
-     */
-    const required = (id) => {
-      const element = control(id);
-      if (element === null) throw new Error(`the demo has no #${id} control`);
-      return element;
-    };
-    /** @param {string} id */
-    const checkbox = (id) => {
-      const element = control(id);
-      return element instanceof HTMLInputElement ? element : null;
-    };
-    // Pin every control that affects microtype parity. TeX uses its configured
-    // per-character protrusion table with no full-hang overlay.
-    {
-      const protrusion = checkbox("protrusion");
-      if (protrusion && !protrusion.checked) {
-        protrusion.checked = true;
-        protrusion.dispatchEvent(new Event("change", { bubbles: true }));
+  const out = await page.evaluate(
+    async (sc) => {
+      /**
+       * One of the demo's form controls, or null where the demo lacks it.
+       *
+       * @param {string} id
+       */
+      const control = (id) => {
+        const element = document.getElementById(id);
+        return element instanceof HTMLInputElement || element instanceof HTMLSelectElement
+          ? element
+          : null;
+      };
+      /**
+       * A control the comparison cannot run without.
+       *
+       * @param {string} id
+       */
+      const required = (id) => {
+        const element = control(id);
+        if (element === null) throw new Error(`the demo has no #${id} control`);
+        return element;
+      };
+      /** @param {string} id */
+      const checkbox = (id) => {
+        const element = control(id);
+        return element instanceof HTMLInputElement ? element : null;
+      };
+      // Pin every control that affects microtype parity. TeX uses its configured
+      // per-character protrusion table with no full-hang overlay.
+      {
+        const protrusion = checkbox("protrusion");
+        if (protrusion && !protrusion.checked) {
+          protrusion.checked = true;
+          protrusion.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+        const hangpunct = control("hangpunct");
+        if (hangpunct && hangpunct.value !== "none") {
+          hangpunct.value = "none";
+          hangpunct.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+        const tracking = checkbox("tracking");
+        if (tracking && tracking.checked) {
+          tracking.checked = false;
+          tracking.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+        // TeX runs have no short-last-line pressure; the demo defaults the
+        // slider to 0.33.
+        const lastline = control("lastline");
+        if (lastline && Number(lastline.value) > 0) {
+          lastline.value = "0";
+          lastline.dispatchEvent(new Event("change", { bubbles: true }));
+        }
       }
-      const hangpunct = control("hangpunct");
-      if (hangpunct && hangpunct.value !== "none") {
-        hangpunct.value = "none";
-        hangpunct.dispatchEvent(new Event("change", { bubbles: true }));
-      }
-      const tracking = checkbox("tracking");
-      if (tracking && tracking.checked) {
-        tracking.checked = false;
-        tracking.dispatchEvent(new Event("change", { bubbles: true }));
-      }
-      // TeX runs have no short-last-line pressure; the demo defaults the
-      // slider to 0.33.
-      const lastline = control("lastline");
-      if (lastline && Number(lastline.value) > 0) {
-        lastline.value = "0";
-        lastline.dispatchEvent(new Event("change", { bubbles: true }));
-      }
-    }
-    await new Promise((r) => setTimeout(r, 400));
-    required("sample").value = sc.sample;
-    required("sample").dispatchEvent(new Event("change", { bubbles: true }));
-    await new Promise((r) => setTimeout(r, 2000));
-    required("measure").value = String(sc.measureEm);
-    required("measure").dispatchEvent(new Event("input", { bubbles: true }));
-    await new Promise((r) => setTimeout(r, 700));
+      await new Promise((r) => setTimeout(r, 400));
+      required("sample").value = sc.sample;
+      required("sample").dispatchEvent(new Event("change", { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 2000));
+      required("measure").value = String(sc.measureEm);
+      required("measure").dispatchEvent(new Event("input", { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 700));
 
-    const range = document.createRange();
-    /**
-     * @param {string} host
-     * @returns {Line[]}
-     */
-    const linesOf = (host) => {
-      const p = document.querySelector(`#${host} p`); // paragraph 1
-      if (p === null) throw new Error(`#${host} has no paragraph`);
-      /** @type {Box[]} */
-      const boxes = [];
-      const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
-      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-        const re = /\S+/g;
-        let m;
-        while ((m = re.exec(n.nodeValue ?? ""))) {
-          range.setStart(n, m.index);
-          range.setEnd(n, m.index + m[0].length);
-          for (const r of range.getClientRects()) {
-            if (r.width > 0)
-              boxes.push({ text: m[0], left: r.left, right: r.right, top: r.top });
+      const range = document.createRange();
+      /**
+       * @param {string} host
+       * @returns {Line[]}
+       */
+      const linesOf = (host) => {
+        const p = document.querySelector(`#${host} p`); // paragraph 1
+        if (p === null) throw new Error(`#${host} has no paragraph`);
+        /** @type {Box[]} */
+        const boxes = [];
+        const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+          const re = /\S+/g;
+          let m;
+          while ((m = re.exec(n.nodeValue ?? ""))) {
+            range.setStart(n, m.index);
+            range.setEnd(n, m.index + m[0].length);
+            for (const r of range.getClientRects()) {
+              if (r.width > 0) boxes.push({ text: m[0], left: r.left, right: r.right, top: r.top });
+            }
           }
         }
-      }
-      for (const h of p.querySelectorAll(".justif-hyphen")) {
-        const r = h.getBoundingClientRect();
-        if (r.width > 0) boxes.push({ text: "-", left: r.left, right: r.right, top: r.top });
-      }
-      boxes.sort((a, b) => a.top - b.top || a.left - b.left);
-      /** @type {Array<{ refTop: number, boxes: Box[] }>} */
-      const lines = [];
-      for (const b of boxes) {
-        const line = lines[lines.length - 1];
-        if (line && b.top - line.refTop < 10) line.boxes.push(b);
-        else lines.push({ refTop: b.top, boxes: [b] });
-      }
-      for (const line of lines) line.boxes.sort((a, b) => a.left - b.left);
-      return lines.map((line) => {
-        /** @type {number[]} */
-        const gaps = [];
-        /** @type {Box | undefined} */
-        let previous;
-        for (const box of line.boxes) {
-          const w = previous === undefined ? 0 : box.left - previous.right;
-          if (w > 1) gaps.push(w);
-          previous = box;
+        for (const h of p.querySelectorAll(".justif-hyphen")) {
+          const r = h.getBoundingClientRect();
+          if (r.width > 0) boxes.push({ text: "-", left: r.left, right: r.right, top: r.top });
         }
-        return {
-          text: line.boxes.map((b) => b.text).join(" "),
-          right: Math.max(...line.boxes.map((b) => b.right)),
-          gaps,
-        };
-      });
-    };
-    return { browser: linesOf("native"), justif: linesOf("enhanced") };
-  }, { sample: scenario.sample, measureEm: scenario.measureEm, pull: scenario.pull });
+        boxes.sort((a, b) => a.top - b.top || a.left - b.left);
+        /** @type {Array<{ refTop: number, boxes: Box[] }>} */
+        const lines = [];
+        for (const b of boxes) {
+          const line = lines[lines.length - 1];
+          if (line && b.top - line.refTop < 10) line.boxes.push(b);
+          else lines.push({ refTop: b.top, boxes: [b] });
+        }
+        for (const line of lines) line.boxes.sort((a, b) => a.left - b.left);
+        return lines.map((line) => {
+          /** @type {number[]} */
+          const gaps = [];
+          /** @type {Box | undefined} */
+          let previous;
+          for (const box of line.boxes) {
+            const w = previous === undefined ? 0 : box.left - previous.right;
+            if (w > 1) gaps.push(w);
+            previous = box;
+          }
+          return {
+            text: line.boxes.map((b) => b.text).join(" "),
+            right: Math.max(...line.boxes.map((b) => b.right)),
+            gaps,
+          };
+        });
+      };
+      return { browser: linesOf("native"), justif: linesOf("enhanced") };
+    },
+    { sample: scenario.sample, measureEm: scenario.measureEm, pull: scenario.pull },
+  );
   await browser.close();
   return out;
 }
@@ -378,9 +384,7 @@ function stats(lines, naturalSpace) {
   const ratios = justified.map((g) => g / naturalSpace);
   const mean = ratios.reduce((a, b) => a + b, 0) / (ratios.length || 1);
   const dev = ratios.reduce((a, b) => a + Math.abs(b - 1), 0) / (ratios.length || 1);
-  const sd = Math.sqrt(
-    ratios.reduce((a, b) => a + (b - mean) ** 2, 0) / (ratios.length || 1),
-  );
+  const sd = Math.sqrt(ratios.reduce((a, b) => a + (b - mean) ** 2, 0) / (ratios.length || 1));
   return {
     lines: lines.length,
     hyphens: lines.filter((l) => /(-|‐)$/.test(l.text.trim())).length,
@@ -457,6 +461,5 @@ async function main() {
 export { SCENARIOS, compileTex, extractPdfLines, texDocument };
 
 const isMain =
-  process.argv[1] &&
-  resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
+  process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
 if (isMain) await main();

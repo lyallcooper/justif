@@ -92,11 +92,7 @@ export function fragmentBoxesOf(
   if (rects.length === 0) return { ok: false, reason: "zero content width" };
 
   const borderBoxWidth = rects[0]!.width;
-  if (
-    rects.some(
-      (rect) => Math.abs(rect.width - borderBoxWidth) > FRAGMENT_WIDTH_TOLERANCE_PX,
-    )
-  ) {
+  if (rects.some((rect) => Math.abs(rect.width - borderBoxWidth) > FRAGMENT_WIDTH_TOLERANCE_PX)) {
     return { ok: false, reason: "fragment boxes have unequal widths" };
   }
 

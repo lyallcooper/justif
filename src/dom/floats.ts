@@ -254,13 +254,7 @@ export function createFloatTracking(host: FloatHost) {
       const state = host.ownedState(p);
       if (state === undefined || state.scan.floatIntrusion === null) continue;
       if (state.scan.floatIntrusion.kind === "element") {
-        const verdict = refreshElementFloat(
-          p,
-          state,
-          state.scan.floatIntrusion,
-          undefined,
-          false,
-        );
+        const verdict = refreshElementFloat(p, state, state.scan.floatIntrusion, undefined, false);
         // Also checked here, not just in the observer: with `observeResize`
         // off there is no observer, and this is the only pass that looks.
         if (verdict === "unfloated") declineUnfloated(p);

@@ -6,25 +6,28 @@ const menuValue = (family) => `'${family}'`;
 
 // Only for the faces that draw small caps as a separate design and have no
 // smcp to reach them by (IM Fell and Latin Modern; see tools/fonts/build.py).
-export const SC_FAMILIES = Object.fromEntries(FAMILIES
-  .filter((family) => family.smallCapsFamily !== null)
-  .map((family) => [menuValue(family.family), `"${family.smallCapsFamily}"`]));
+export const SC_FAMILIES = Object.fromEntries(
+  FAMILIES.filter((family) => family.smallCapsFamily !== null).map((family) => [
+    menuValue(family.family),
+    `"${family.smallCapsFamily}"`,
+  ]),
+);
 // Faces whose own default figures are wrong for prose; see the
 // .oldstyle-figures rule.
-export const OLDSTYLE_FIGURES = new Set(FAMILIES
-  .filter((family) => family.oldstyleFigures)
-  .map((family) => menuValue(family.family)));
+export const OLDSTYLE_FIGURES = new Set(
+  FAMILIES.filter((family) => family.oldstyleFigures).map((family) => menuValue(family.family)),
+);
 // Faces that draw their own small caps. Everything else falls to the
 // browser's synthesis and gets the .synth-smcp compensation. Only the
 // upright face is consulted: Source Serif's italic has none of its own, so
 // italic small caps there synthesise uncompensated; no sample sets one.
-const SMCP_FAMILIES = new Set(FAMILIES
-  .filter((family) => family.smallCaps)
-  .map((family) => menuValue(family.family)));
+const SMCP_FAMILIES = new Set(
+  FAMILIES.filter((family) => family.smallCaps).map((family) => menuValue(family.family)),
+);
 /** The font shorthands that select each face of the page's own font. */
-export const PAGE_FACES = FAMILIES
-  .filter((family) => family.pageFont)
-  .flatMap((family) => family.faces.map((face) => `${face.style} 400 16px ${menuValue(face.family)}`));
+export const PAGE_FACES = FAMILIES.filter((family) => family.pageFont).flatMap((family) =>
+  family.faces.map((face) => `${face.style} 400 16px ${menuValue(face.family)}`),
+);
 // The system stacks are whatever the platform has — macOS resolves
 // system-ui to a face with real small caps, most others do not — so they are
 // probed instead of listed. font-feature-settings applies smcp without ever
@@ -54,9 +57,9 @@ export function hasRealSmallCaps(family) {
   return known;
 }
 // Main faces whose inline code inherits the body face.
-const MONO_BODY = new Set(FAMILIES
-  .filter((family) => family.monospace)
-  .map((family) => menuValue(family.family)));
+const MONO_BODY = new Set(
+  FAMILIES.filter((family) => family.monospace).map((family) => menuValue(family.family)),
+);
 /** The body classes and custom properties that decide which families the
  * article text is set in. */
 export function syncFamilySelection(family) {
@@ -107,7 +110,10 @@ function facesForSample(html, family) {
   } finally {
     probe.remove();
     body.className = saved.className;
-    for (const [name, value] of [["--demo-family", saved.demo], ["--sc-family", saved.sc]]) {
+    for (const [name, value] of [
+      ["--demo-family", saved.demo],
+      ["--sc-family", saved.sc],
+    ]) {
       if (value === "") body.style.removeProperty(name);
       else body.style.setProperty(name, value);
     }
@@ -129,7 +135,8 @@ export function loadFontsForState(family, sample) {
   if (pending !== undefined) return pending;
   pending = loadSample(sample).then((html) => {
     const requests = [...facesForSample(html, family)].map(([font, text]) =>
-      document.fonts.load(font, text));
+      document.fonts.load(font, text),
+    );
     return Promise.all(requests).catch((error) => {
       // A failed local asset should leave one stable fallback face, rather
       // than prevent the demo from becoming usable.

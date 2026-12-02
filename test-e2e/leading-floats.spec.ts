@@ -135,9 +135,7 @@ test("one leading floated element is cloned opaquely and narrows overlapping lin
     const source = (window as unknown as { __leadingFloatSource: Element }).__leadingFloatSource;
     source.setAttribute("data-author-state", "updated");
     const changed = window.__justif.controller!.rescan([p]);
-    const clonedState = p
-      .querySelector(":scope > .marker")
-      ?.getAttribute("data-author-state");
+    const clonedState = p.querySelector(":scope > .marker")?.getAttribute("data-author-state");
     source.removeAttribute("data-author-state");
     const reverted = window.__justif.controller!.rescan([p]);
     return {
@@ -463,8 +461,8 @@ test("width changes beside a tall leading float never strand a hole in the text"
 
     const gaps: Array<{ width: number; gap: number }> = [];
     const widths = [
-      430, 420, 410, 400, 390, 380, 370, 360, 350, 340, 330, 320, 310, 300,
-      320, 340, 360, 380, 400, 420, 440, 300, 440,
+      430, 420, 410, 400, 390, 380, 370, 360, 350, 340, 330, 320, 310, 300, 320, 340, 360, 380, 400,
+      420, 440, 300, 440,
     ];
     for (const w of widths) {
       p.style.width = `${w}px`;
@@ -640,9 +638,7 @@ test("a leading float that stops being floated hands the paragraph back", async 
   expect(result.rescanned).toBe(true);
 });
 
-test("hang-span segments with edge-trimmed spaces measure without crashing", async ({
-  page,
-}) => {
+test("hang-span segments with edge-trimmed spaces measure without crashing", async ({ page }) => {
   // Regression: a segment that ends in a hanging cluster renders as
   // [text, span.justif-hanging-end, text], but the edge-trim branch of the
   // correction measurement addressed it as a single text node. A paragraph
@@ -666,7 +662,7 @@ test("hang-span segments with edge-trimmed spaces measure without crashing", asy
       p.innerHTML =
         '<span class="dropcap-group"><span class="dropcap">M</span></span><span class="smallcaps">any</span> of us have watched justified text fall apart into Wide ' +
         run +
-        ' gaps between words, rivers running down the page, and lines that never quite settle. The manifesto continues with several more sentences of ordinary prose so that the paragraph wraps well past the ornament and fills the remaining measure with quiet, even lines of text until it finally ends.';
+        " gaps between words, rivers running down the page, and lines that never quite settle. The manifesto continues with several more sentences of ordinary prose so that the paragraph wraps well past the ornament and fills the remaining measure with quiet, even lines of text until it finally ends.";
       return p;
     };
     const variants = [
@@ -701,7 +697,12 @@ test("hang-span segments with edge-trimmed spaces measure without crashing", asy
           range.setStart(n, m.index);
           range.setEnd(n, m.index + m[0].length);
           const r = range.getClientRects()[0];
-          if (r !== undefined && r.width > 0 && r.top < float.bottom - 4 && r.left > float.right - 4) {
+          if (
+            r !== undefined &&
+            r.width > 0 &&
+            r.top < float.bottom - 4 &&
+            r.left > float.right - 4
+          ) {
             besideFloat++;
           }
         }
@@ -720,9 +721,7 @@ test("hang-span segments with edge-trimmed spaces measure without crashing", asy
   }
 });
 
-test("a width change re-breaks a float paragraph before the frame paints", async ({
-  page,
-}) => {
+test("a width change re-breaks a float paragraph before the frame paints", async ({ page }) => {
   // Regression: width notifications were coalesced through
   // requestAnimationFrame, one frame after the ResizeObserver delivery. The
   // resize frame itself then painted the engine's reflow of the stale
@@ -763,9 +762,7 @@ test("a width change re-breaks a float paragraph before the frame paints", async
           if (r !== undefined && r.width > 0) tops.push(r.top);
         }
       }
-      const lineTops = [...new Set(tops.map((t) => Math.round(t / 4) * 4))].sort(
-        (a, b) => a - b,
-      );
+      const lineTops = [...new Set(tops.map((t) => Math.round(t / 4) * 4))].sort((a, b) => a - b);
       let maxGap = 0;
       for (let i = 1; i < lineTops.length; i++) {
         maxGap = Math.max(maxGap, lineTops[i]! - lineTops[i - 1]!);
@@ -810,7 +807,8 @@ test("unsupported leading-element float arrangements stay native with specific r
       #float-conflict::first-letter { float: left; font-size: 50px; }
     `;
     document.head.append(style);
-    const prose = "Among the numerous advantages promised by careful typography, none deserves more attention.";
+    const prose =
+      "Among the numerous advantages promised by careful typography, none deserves more attention.";
     const fixtures = new Map<string, string>([
       ["float-mid", `<span>Before </span><span class="floated">F</span>${prose}`],
       ["float-multiple", `<span class="floated">F</span><span class="floated">G</span>${prose}`],

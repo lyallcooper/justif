@@ -71,62 +71,68 @@ async function keepReleaseCommitAfterFailedCi(sandbox: Sandbox) {
 }
 
 describe.concurrent("preparing a release", { timeout: 60_000 }, () => {
-  releaseTest("dry-runs every check, then leaves files, history and origin untouched", async (sandbox) => {
-    const before = sandbox.snapshot();
-    const startHead = head(sandbox);
+  releaseTest(
+    "dry-runs every check, then leaves files, history and origin untouched",
+    async (sandbox) => {
+      const before = sandbox.snapshot();
+      const startHead = head(sandbox);
 
-    const result = await sandbox.release(["patch", "--dry-run"]);
+      const result = await sandbox.release(["patch", "--dry-run"]);
 
-    expect(result.stderr).toBe("");
-    expect(result.status).toBe(0);
-    expect(result.stdout).toContain("Dry run for justif 1.2.4 passed");
-    expect(npmCalls(result)).toEqual([
-      "run typecheck",
-      "test",
-      "version patch --no-git-tag-version --ignore-scripts",
-      "run build",
-      "run check:package",
-    ]);
-    // A dry run neither authenticates nor fetches.
-    expect(ghCalls(result)).toEqual([]);
-    expect(sandbox.snapshot()).toEqual(before);
-    expect(status(sandbox)).toBe("");
-    expect(head(sandbox)).toBe(startHead);
-    expect(sandbox.originRef("refs/heads/main")).toBe(startHead);
-    expect(sandbox.originRef("refs/tags/v1.2.4")).toBeNull();
-  });
+      expect(result.stderr).toBe("");
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain("Dry run for justif 1.2.4 passed");
+      expect(npmCalls(result)).toEqual([
+        "run typecheck",
+        "test",
+        "version patch --no-git-tag-version --ignore-scripts",
+        "run build",
+        "run check:package",
+      ]);
+      // A dry run neither authenticates nor fetches.
+      expect(ghCalls(result)).toEqual([]);
+      expect(sandbox.snapshot()).toEqual(before);
+      expect(status(sandbox)).toBe("");
+      expect(head(sandbox)).toBe(startHead);
+      expect(sandbox.originRef("refs/heads/main")).toBe(startHead);
+      expect(sandbox.originRef("refs/tags/v1.2.4")).toBeNull();
+    },
+  );
 
-  releaseTest("commits the four release files, waits for CI, then pushes an annotated tag", async (sandbox) => {
-    const result = await sandbox.release(["patch", "--yes"]);
+  releaseTest(
+    "commits the four release files, waits for CI, then pushes an annotated tag",
+    async (sandbox) => {
+      const result = await sandbox.release(["patch", "--yes"]);
 
-    expect(result.status, result.stderr).toBe(0);
-    expect(subject(sandbox)).toBe("Release 1.2.4");
-    const releaseSha = head(sandbox);
-    expect(
-      sandbox
-        .git(["diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD"])
-        .split("\n")
-        .sort(),
-    ).toEqual([...sandbox.releaseFiles].sort());
-    expect(status(sandbox)).toBe("");
-    expect(sandbox.originRef("refs/heads/main")).toBe(releaseSha);
-    expectTagOnOrigin(sandbox, "v1.2.4", releaseSha);
+      expect(result.status, result.stderr).toBe(0);
+      expect(subject(sandbox)).toBe("Release 1.2.4");
+      const releaseSha = head(sandbox);
+      expect(
+        sandbox
+          .git(["diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD"])
+          .split("\n")
+          .sort(),
+      ).toEqual([...sandbox.releaseFiles].sort());
+      expect(status(sandbox)).toBe("");
+      expect(sandbox.originRef("refs/heads/main")).toBe(releaseSha);
+      expectTagOnOrigin(sandbox, "v1.2.4", releaseSha);
 
-    const files = sandbox.snapshot();
-    expect(JSON.parse(files["package.json"]!).version).toBe("1.2.4");
-    expect(JSON.parse(files["package-lock.json"]!).packages[""].version).toBe("1.2.4");
-    expect(files["CHANGELOG.md"]).toMatch(
-      /## Unreleased\n\n## 1\.2\.4 \(\d{4}-\d{2}-\d{2}\)\n\n- A change worth releasing\./,
-    );
-    expect(files["README.md"]).toContain("/npm/justif@1.2.4/dist/auto.js");
-    expect(files["README.md"]).not.toContain("sha384-stale");
+      const files = sandbox.snapshot();
+      expect(JSON.parse(files["package.json"]!).version).toBe("1.2.4");
+      expect(JSON.parse(files["package-lock.json"]!).packages[""].version).toBe("1.2.4");
+      expect(files["CHANGELOG.md"]).toMatch(
+        /## Unreleased\n\n## 1\.2\.4 \(\d{4}-\d{2}-\d{2}\)\n\n- A change worth releasing\./,
+      );
+      expect(files["README.md"]).toContain("/npm/justif@1.2.4/dist/auto.js");
+      expect(files["README.md"]).not.toContain("sha384-stale");
 
-    expect(ghCalls(result)).toEqual([
-      "auth status",
-      expect.stringContaining(`run list --workflow ci.yml --commit ${releaseSha}`),
-    ]);
-    expect(result.stdout).toContain(`CI already passed for ${releaseSha}`);
-  });
+      expect(ghCalls(result)).toEqual([
+        "auth status",
+        expect.stringContaining(`run list --workflow ci.yml --commit ${releaseSha}`),
+      ]);
+      expect(result.stdout).toContain(`CI already passed for ${releaseSha}`);
+    },
+  );
 
   releaseTest("refuses a dirty working tree before running anything", async (sandbox) => {
     const before = sandbox.snapshot();
@@ -173,17 +179,20 @@ describe.concurrent("preparing a release", { timeout: 60_000 }, () => {
     expect(head(sandbox)).toBe(startHead);
   });
 
-  releaseTest("restores the release files when there is no terminal to confirm on", async (sandbox) => {
-    const before = sandbox.snapshot();
+  releaseTest(
+    "restores the release files when there is no terminal to confirm on",
+    async (sandbox) => {
+      const before = sandbox.snapshot();
 
-    const result = await sandbox.release(["patch"]);
+      const result = await sandbox.release(["patch"]);
 
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain("Confirmation requires an interactive terminal");
-    expect(sandbox.snapshot()).toEqual(before);
-    expect(status(sandbox)).toBe("");
-    expect(subject(sandbox)).toBe("Initial commit");
-  });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("Confirmation requires an interactive terminal");
+      expect(sandbox.snapshot()).toEqual(before);
+      expect(status(sandbox)).toBe("");
+      expect(subject(sandbox)).toBe("Initial commit");
+    },
+  );
 
   releaseTest("restores the release files when Ctrl-C stops the build", async (sandbox) => {
     const before = sandbox.snapshot();
@@ -219,24 +228,22 @@ describe.concurrent("preparing a release", { timeout: 60_000 }, () => {
 });
 
 describe.concurrent("resuming a release", { timeout: 60_000 }, () => {
-  releaseTest("tags a kept release commit once its CI passes, without pushing it again", async (sandbox) => {
-    await keepReleaseCommitAfterFailedCi(sandbox);
-    const releaseSha = head(sandbox);
-    expect(sandbox.originRef("refs/heads/main")).toBe(releaseSha);
-    expect(sandbox.originRef("refs/tags/v1.2.4")).toBeNull();
+  releaseTest(
+    "tags a kept release commit once its CI passes, without pushing it again",
+    async (sandbox) => {
+      await keepReleaseCommitAfterFailedCi(sandbox);
+      const releaseSha = head(sandbox);
+      expect(sandbox.originRef("refs/heads/main")).toBe(releaseSha);
+      expect(sandbox.originRef("refs/tags/v1.2.4")).toBeNull();
 
-    const result = await sandbox.release(["resume"]);
+      const result = await sandbox.release(["resume"]);
 
-    expect(result.status, result.stderr).toBe(0);
-    expect(head(sandbox)).toBe(releaseSha);
-    expectTagOnOrigin(sandbox, "v1.2.4", releaseSha);
-    expect(npmCalls(result)).toEqual([
-      "run typecheck",
-      "test",
-      "run build",
-      "run check:package",
-    ]);
-  });
+      expect(result.status, result.stderr).toBe(0);
+      expect(head(sandbox)).toBe(releaseSha);
+      expectTagOnOrigin(sandbox, "v1.2.4", releaseSha);
+      expect(npmCalls(result)).toEqual(["run typecheck", "test", "run build", "run check:package"]);
+    },
+  );
 
   releaseTest("pushes a kept release commit that never reached origin", async (sandbox) => {
     sandbox.rejectPushes(true);
@@ -265,17 +272,20 @@ describe.concurrent("resuming a release", { timeout: 60_000 }, () => {
     expect(sandbox.originRef("refs/tags/v1.2.3")).toBeNull();
   });
 
-  releaseTest("refuses when origin/main has moved past the kept release commit", async (sandbox) => {
-    await keepReleaseCommitAfterFailedCi(sandbox);
-    sandbox.pushFromElsewhere("Land something elsewhere");
+  releaseTest(
+    "refuses when origin/main has moved past the kept release commit",
+    async (sandbox) => {
+      await keepReleaseCommitAfterFailedCi(sandbox);
+      sandbox.pushFromElsewhere("Land something elsewhere");
 
-    const result = await sandbox.release(["resume"]);
+      const result = await sandbox.release(["resume"]);
 
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain("main has diverged from origin/main (behind 1, ahead 0)");
-    expect(npmCalls(result)).toEqual([]);
-    expect(sandbox.originRef("refs/tags/v1.2.4")).toBeNull();
-  });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("main has diverged from origin/main (behind 1, ahead 0)");
+      expect(npmCalls(result)).toEqual([]);
+      expect(sandbox.originRef("refs/tags/v1.2.4")).toBeNull();
+    },
+  );
 
   releaseTest("refuses to move a tag that already names another commit", async (sandbox) => {
     await keepReleaseCommitAfterFailedCi(sandbox);

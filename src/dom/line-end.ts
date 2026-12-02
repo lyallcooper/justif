@@ -142,9 +142,7 @@ function terminalPairKern(
   // spec's own width: an expanded line's kern differs by hundredths of a
   // pixel, which the corrective pass absorbs like any other model drift.
   const kern =
-    measureWidth(prev + terminal, spec) -
-    measureWidth(prev, spec) -
-    measureWidth(terminal, spec);
+    measureWidth(prev + terminal, spec) - measureWidth(prev, spec) - measureWidth(terminal, spec);
   return Math.abs(kern) > KERN_EPSILON ? kern : undefined;
 }
 
@@ -160,11 +158,7 @@ function hasObjectJunction(segments: readonly RenderSegment[], first: number): b
 /** Tighten a line without collapsing protected word spaces. Returns the amount
  * it managed to take out, which is less than asked wherever the line's spaces
  * are already at their floor and its glyphs decline letter correction. */
-export function tightenLine(
-  segments: readonly RenderSegment[],
-  first: number,
-  px: number,
-): number {
+export function tightenLine(segments: readonly RenderSegment[], first: number, px: number): number {
   if (px <= 0.001) return 0;
   const countAt = (index: number): number =>
     Math.max(
@@ -187,11 +181,13 @@ export function tightenLine(
   }
 
   if (remaining <= 0.001) return px;
-  const charCounts = segments.slice(first).map((segment) =>
-    segment.allowLetterCorrection
-      ? Array.from(segment.text).filter((char) => char.trim()).length
-      : 0,
-  );
+  const charCounts = segments
+    .slice(first)
+    .map((segment) =>
+      segment.allowLetterCorrection
+        ? Array.from(segment.text).filter((char) => char.trim()).length
+        : 0,
+    );
   const chars = charCounts.reduce((sum, count) => sum + count, 0);
   if (chars === 0) return px - remaining;
   const tracking = remaining / chars;
@@ -443,13 +439,11 @@ function shedSafetyPad(
 ): void {
   const { scan } = paragraph;
   const { line } = built;
-  const endSpec =
-    endBox === undefined ? undefined : scan.specs[scan.runs[endBox.run]!.spec]!;
+  const endSpec = endBox === undefined ? undefined : scan.specs[scan.runs[endBox.run]!.spec]!;
   const capacity =
     line.hyphenated && endBox !== undefined && endSpec !== undefined
-      ? shedCapacity(
-          paragraph.runsMetrics[endBox.run]!.hyphenWidth + endSpec.letterSpacingPx,
-        ) - shed.hyphenHang
+      ? shedCapacity(paragraph.runsMetrics[endBox.run]!.hyphenWidth + endSpec.letterSpacingPx) -
+        shed.hyphenHang
       : shed.padCapacity;
   const pad = Math.max(0, Math.min(WRAP_SAFETY_PAD_PX, capacity));
   if (pad > 0.001) {
@@ -457,8 +451,7 @@ function shedSafetyPad(
     // A hyphenated line sheds on the hyphen span the writer appends
     // after this segment, so the terminal cluster is left alone.
     if (line.hyphenated && endSpec !== undefined) {
-      last.hyphenLetterSpacingPx =
-        (last.hyphenLetterSpacingPx ?? endSpec.letterSpacingPx) - pad;
+      last.hyphenLetterSpacingPx = (last.hyphenLetterSpacingPx ?? endSpec.letterSpacingPx) - pad;
     }
   }
   // Whatever the closing box could not give up — of the hang, and of

@@ -18,8 +18,7 @@ const {
 const WIDTH = 640;
 const buildOptions = { ...defaultBuildOptions, hyphenate: hyphenateEnUS };
 
-const textOf = (copies: number): string =>
-  Array.from({ length: copies }, () => frogKing).join(" ");
+const textOf = (copies: number): string => Array.from({ length: copies }, () => frogKing).join(" ");
 
 describe("breakParagraph", () => {
   for (const copies of [1, 4, 40]) {

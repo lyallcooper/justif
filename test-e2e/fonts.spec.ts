@@ -32,9 +32,7 @@ test("re-justifies for a face that starts loading after the first layout", async
     host.append(p);
 
     const lines = (): string[] =>
-      [...p.querySelectorAll<HTMLElement>(".justif-seg")].map((s) =>
-        (s.textContent ?? "").trim(),
-      );
+      [...p.querySelectorAll<HTMLElement>(".justif-seg")].map((s) => (s.textContent ?? "").trim());
 
     const controller = window.__justif.justify(p, { hyphenate: undefined });
     await controller.ready;
@@ -52,10 +50,10 @@ test("re-justifies for a face that starts loading after the first layout", async
   });
   // Junicode is far narrower than the monospace fallback, so a re-layout must
   // change how the words fall. Unchanged lines mean the load went unnoticed.
-  expect(r.beforeLoad.length, "fixture did not produce a multi-line paragraph")
-    .toBeGreaterThan(1);
-  expect(r.afterLoad, "paragraph kept its fallback layout after the font arrived")
-    .not.toEqual(r.beforeLoad);
+  expect(r.beforeLoad.length, "fixture did not produce a multi-line paragraph").toBeGreaterThan(1);
+  expect(r.afterLoad, "paragraph kept its fallback layout after the font arrived").not.toEqual(
+    r.beforeLoad,
+  );
 });
 
 test("tracking's letter-spacing does not cost ligatures", async ({ page }) => {
@@ -72,11 +70,17 @@ test("tracking's letter-spacing does not cost ligatures", async ({ page }) => {
     document.getElementById("host")!.append(p);
     // expansion: false — a line set at font-stretch ≠ 100% would widen the
     // measured word relative to any 100%-stretch reference.
-    const ctl = window.__justif.justify(p, { tracking: true, expansion: false, hyphenate: undefined });
+    const ctl = window.__justif.justify(p, {
+      tracking: true,
+      expansion: false,
+      hyphenate: undefined,
+    });
     await ctl.ready;
     // Find a tracked segment containing an ffi word and measure the word.
     const seg = [...p.querySelectorAll<HTMLElement>(".justif-seg")].find(
-      (el) => el.style.letterSpacing !== "" && /difficult|official|affliction|office/.test(el.textContent ?? ""),
+      (el) =>
+        el.style.letterSpacing !== "" &&
+        /difficult|official|affliction|office/.test(el.textContent ?? ""),
     );
     let out: { ls: number; features: string; word: number; unligated: number } | null = null;
     if (seg) {
@@ -98,7 +102,12 @@ test("tracking's letter-spacing does not cost ligatures", async ({ page }) => {
       document.body.append(ref);
       const unligated = ref.getBoundingClientRect().width;
       ref.remove();
-      out = { ls: parseFloat(seg.style.letterSpacing), features: seg.style.fontFeatureSettings, word, unligated };
+      out = {
+        ls: parseFloat(seg.style.letterSpacing),
+        features: seg.style.fontFeatureSettings,
+        word,
+        unligated,
+      };
     }
     ctl.destroy();
     p.remove();
@@ -132,7 +141,12 @@ test("handles arbitrary font variants and feature settings", async ({ page }) =>
         "An afflicted official fills office 1927 efficiently. Historical figures 314159 " +
         "repeat with difficult affiliations and enough varied prose to wrap over many lines.";
       document.getElementById("host")!.append(p);
-      const ctl = j.justify(p, { expansion: false, tracking: false, protrusion: false, hangingPunctuation: "none" });
+      const ctl = j.justify(p, {
+        expansion: false,
+        tracking: false,
+        protrusion: false,
+        hangingPunctuation: "none",
+      });
       await ctl.ready;
       const enhanced = p.hasAttribute("data-justif");
       let worst = Infinity;
@@ -198,7 +212,13 @@ test("tracking preserves an author's ligature and low-level feature choices", as
 });
 
 test("letterfit tracking applies letter-spacing yet lines stay flush", async ({ page }) => {
-  await enhance(page, { hyphenate: true, protrusion: false, hangingPunctuation: "none", expansion: false, tracking: true });
+  await enhance(page, {
+    hyphenate: true,
+    protrusion: false,
+    hangingPunctuation: "none",
+    expansion: false,
+    tracking: true,
+  });
   const paragraphs = await readGeometry(page);
   for (const para of paragraphs) {
     for (const line of para.lines) {
@@ -275,9 +295,7 @@ test("unicode-range subset fonts are awaited and converge without refresh()", as
       (f) => f.family.replace(/["']/g, "") === "GreekSubset" && f.status === "loaded",
     );
     const g = window.__justifLines(p);
-    const maxDev = Math.max(
-      ...g.lines.slice(0, -1).map((l) => Math.abs(l.right - g.contentRight)),
-    );
+    const maxDev = Math.max(...g.lines.slice(0, -1).map((l) => Math.abs(l.right - g.contentRight)));
     ctl.destroy();
     p.remove();
     probe.remove();
@@ -323,15 +341,21 @@ test("destroy() before font convergence does not poison later controllers", asyn
     p.textContent =
       "Η στοίχιση του κειμένου απαιτεί ακριβείς μετρήσεις των γλυφών, και οι μετρήσεις πρέπει να γίνονται στη γραμματοσειρά που πράγματι αποδίδεται στην οθόνη, αλλιώς οι γραμμές δεν γεμίζουν το πλάτος της στήλης.";
     document.getElementById("host")!.append(p);
-    const first = window.__justif.justify(p, { protrusion: false, hangingPunctuation: "none", expansion: false });
+    const first = window.__justif.justify(p, {
+      protrusion: false,
+      hangingPunctuation: "none",
+      expansion: false,
+    });
     first.destroy(); // face still in flight
     await document.fonts.load('18px "GreekLate"', "γλ");
-    const ctl = window.__justif.justify(p, { protrusion: false, hangingPunctuation: "none", expansion: false });
+    const ctl = window.__justif.justify(p, {
+      protrusion: false,
+      hangingPunctuation: "none",
+      expansion: false,
+    });
     await ctl.ready;
     const g = window.__justifLines(p);
-    const maxDev = Math.max(
-      ...g.lines.slice(0, -1).map((l) => Math.abs(l.right - g.contentRight)),
-    );
+    const maxDev = Math.max(...g.lines.slice(0, -1).map((l) => Math.abs(l.right - g.contentRight)));
     ctl.destroy();
     p.remove();
     style.remove();

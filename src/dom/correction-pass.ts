@@ -127,7 +127,8 @@ export function createCorrectionPass(host: CorrectionHost) {
     // IntersectionObserver cannot populate nearViewport synchronously. Until
     // its first report, classify this batch directly so visible corrections
     // land in the same task as their initial patch.
-    if (host.drain.tracksViewport && !host.drain.viewportReady()) host.drain.seedNearViewport(batch);
+    if (host.drain.tracksViewport && !host.drain.viewportReady())
+      host.drain.seedNearViewport(batch);
     let active = batch.filter((entry) => entry.p.isConnected);
     // Terminates on the filter below: past SETTLE_PASSES a mismatch is left
     // alone rather than negotiated, so a further pass can only be triggered by

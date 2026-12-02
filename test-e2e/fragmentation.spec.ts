@@ -46,17 +46,9 @@ async function readFragmentedGeometry(page: Page, selector: string): Promise<Fra
       let bestDistance = Infinity;
       for (const candidate of fragments) {
         const dx =
-          x < candidate.left
-            ? candidate.left - x
-            : x > candidate.right
-              ? x - candidate.right
-              : 0;
+          x < candidate.left ? candidate.left - x : x > candidate.right ? x - candidate.right : 0;
         const dy =
-          y < candidate.top
-            ? candidate.top - y
-            : y > candidate.bottom
-              ? y - candidate.bottom
-              : 0;
+          y < candidate.top ? candidate.top - y : y > candidate.bottom ? y - candidate.bottom : 0;
         const distance = dx * dx + dy * dy;
         if (distance < bestDistance) {
           fragment = candidate;

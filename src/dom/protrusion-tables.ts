@@ -42,9 +42,11 @@ export interface ProtrusionSettings {
   hang: HangingPunctuationMode;
   characters: HangingCharacters;
 }
-type ComposedTables =
-  | { rest: ProtrusionTable; first?: ProtrusionTable; credit?: ProtrusionTable }
-  | null;
+type ComposedTables = {
+  rest: ProtrusionTable;
+  first?: ProtrusionTable;
+  credit?: ProtrusionTable;
+} | null;
 /** Weakly keyed on the settings object, so two live controllers don't evict
  * each other and a destroyed one's tables are collectable. */
 let composedBySettings = new WeakMap<ProtrusionSettings, Map<string, ComposedTables>>();

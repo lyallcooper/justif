@@ -61,11 +61,7 @@ describe("composeProtrusion (hanging-punctuation scoping)", () => {
   });
 
   it("first-line-and-line-ends: r-hangs everywhere, full l-hang on line 0, flush after", () => {
-    const { rest, first } = composeProtrusion(
-      latinProtrusion,
-      null,
-      "first-line-and-line-ends",
-    );
+    const { rest, first } = composeProtrusion(latinProtrusion, null, "first-line-and-line-ends");
     expect(first).not.toBe(rest);
     // Stops hang fully at every line end.
     expect(rest[","]).toEqual({ r: 1000 });
@@ -177,16 +173,10 @@ describe("composeProtrusion (hanging-punctuation scoping)", () => {
     // continuous with 999, and the magnitude path matches every other
     // implementation.
     expect(composeProtrusion(latinProtrusion, null, "none").credit).toBeUndefined();
-    expect(
-      composeProtrusion(latinProtrusion, { "“": { l: 1000 } }, "none").credit,
-    ).toBeUndefined();
+    expect(composeProtrusion(latinProtrusion, { "“": { l: 1000 } }, "none").credit).toBeUndefined();
     // "line-end-only" hangs at line ENDS, so it needs one too: the glyph
     // before a hung mark protrudes on its own account.
-    for (const mode of [
-      "line-end-only",
-      "first-line-and-line-ends",
-      "all-line-edges",
-    ] as const) {
+    for (const mode of ["line-end-only", "first-line-and-line-ends", "all-line-edges"] as const) {
       const { credit } = composeProtrusion(latinProtrusion, null, mode);
       // The model as it stands with hanging off: the overlay's 1000 is absent,
       // so a neighbouring mark takes an ordinary optical depth rather than

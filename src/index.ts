@@ -768,9 +768,7 @@ export function justify(
       // Whose answer could actually change. A paragraph this controller has
       // released — unjustify(), a teardown from outside — is neither managed nor
       // declined, and stays released: that was a decision, not a state.
-      const considered = candidates.filter(
-        (p) => ownedState(p) !== undefined || bailed.has(p),
-      );
+      const considered = candidates.filter((p) => ownedState(p) !== undefined || bailed.has(p));
       // Before the re-read, so that a paragraph it re-enhances is measured
       // with caches that describe the faces rendering now.
       reconcileFonts();

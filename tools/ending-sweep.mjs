@@ -43,11 +43,9 @@ await page.evaluate(() => {
   sel.value = "alice";
   sel.dispatchEvent(new Event("change", { bubbles: true }));
 });
-await page.waitForFunction(
-  () => document.querySelectorAll(".article p").length > 400,
-  null,
-  { timeout: 30000 },
-);
+await page.waitForFunction(() => document.querySelectorAll(".article p").length > 400, null, {
+  timeout: 30000,
+});
 const texts = await page.evaluate(() =>
   [...document.querySelectorAll(".article p")]
     .filter((p) => !p.hasAttribute("data-justif") && p.closest("[data-justif]") === null)

@@ -288,7 +288,9 @@ html {
      whichever column the engine didn't pick). */
   overflow-anchor: none;
 }
-html.fonts-loading body { visibility: hidden; }
+html.fonts-loading body {
+  visibility: hidden;
+}
 body {
   --dock-space: 4.5rem;
   --page-gutter: 1.5rem;
@@ -301,7 +303,10 @@ body {
 }
 
 /* ── Masthead ─────────────────────────────────────────────── */
-.masthead { text-align: center; margin-bottom: 1.2rem; }
+.masthead {
+  text-align: center;
+  margin-bottom: 1.2rem;
+}
 .masthead h1 {
   margin: 0;
   font-size: 3rem;
@@ -346,7 +351,9 @@ body {
   cursor: pointer;
   white-space: nowrap;
 }
-.view-toggle button + button { border-left: none; }
+.view-toggle button + button {
+  border-left: none;
+}
 .view-toggle button[aria-pressed="true"] {
   background: var(--ink);
   color: var(--paper);
@@ -395,14 +402,20 @@ body {
   white-space: nowrap;
   border: 0;
 }
-#flicker-hint .touch-action { display: none; }
+#flicker-hint .touch-action {
+  display: none;
+}
 @media (pointer: coarse) {
-  #flicker-hint .pointer-action { display: none; }
-  #flicker-hint .touch-action { display: inline; }
+  #flicker-hint .pointer-action {
+    display: none;
+  }
+  #flicker-hint .touch-action {
+    display: inline;
+  }
 }
 body.flicker-mode .panes {
-  -webkit-touch-callout: none;    /* no long-press link/text callouts */
-  touch-action: manipulation;     /* no double-tap zoom mid-comparison */
+  -webkit-touch-callout: none; /* no long-press link/text callouts */
+  touch-action: manipulation; /* no double-tap zoom mid-comparison */
 }
 /* Selection is suppressed only WHILE a hold is active (body.show-browser
    lands on pointerdown, or a tap-length delay later for touch, either way
@@ -412,7 +425,7 @@ body.flicker-mode .panes {
    every match in flicker mode. */
 body.flicker-mode.show-browser .panes {
   user-select: none;
-  -webkit-user-select: none;      /* iOS Safari needs the prefix */
+  -webkit-user-select: none; /* iOS Safari needs the prefix */
 }
 
 .ornament {
@@ -512,8 +525,12 @@ body.flicker-mode.show-browser .panes {
   white-space: nowrap;
 }
 .controls input[type="checkbox"],
-.controls input[type="range"] { accent-color: var(--ink); }
-.controls label:has(input:disabled) { opacity: 0.45; }
+.controls input[type="range"] {
+  accent-color: var(--ink);
+}
+.controls label:has(input:disabled) {
+  opacity: 0.45;
+}
 .controls input[type="checkbox"] {
   width: 0.85em;
   height: 0.85em;
@@ -524,7 +541,9 @@ body.flicker-mode.show-browser .panes {
   width: 8.5rem;
   transform: translateY(0.12em);
 }
-.controls .info[hidden] { display: none; }
+.controls .info[hidden] {
+  display: none;
+}
 .controls .info {
   width: 1.05em;
   height: 1.05em;
@@ -593,14 +612,25 @@ body.flicker-mode.show-browser .panes {
   border-radius: 0;
   padding: 0.05rem 0.55rem;
 }
-.controls .theme-toggle button + button { border-left: none; }
-.controls .theme-toggle button:first-child { border-radius: 3px 0 0 3px; }
-.controls .theme-toggle button:last-child { border-radius: 0 3px 3px 0; }
+.controls .theme-toggle button + button {
+  border-left: none;
+}
+.controls .theme-toggle button:first-child {
+  border-radius: 3px 0 0 3px;
+}
+.controls .theme-toggle button:last-child {
+  border-radius: 0 3px 3px 0;
+}
 .controls .theme-toggle button[aria-pressed="true"] {
   color: var(--paper);
   background: var(--ink);
 }
-#measure-out, #lastline-out { font-variant-numeric: lining-nums tabular-nums; color: var(--muted); min-width: 3.2em; }
+#measure-out,
+#lastline-out {
+  font-variant-numeric: lining-nums tabular-nums;
+  color: var(--muted);
+  min-width: 3.2em;
+}
 
 /* ── The comparison spread ────────────────────────────────── */
 .panes {
@@ -618,12 +648,20 @@ body.flicker-mode.show-browser .panes {
   overflow-x: auto;
   margin-top: 1.2rem;
 }
-.pane { flex: 0 0 auto; }
-@media (max-width: 1100px) {
-  .panes { gap: 1.5rem; }
+.pane {
+  flex: 0 0 auto;
 }
-.pane:first-child { margin-left: auto; }
-.pane:last-child { margin-right: auto; }
+@media (max-width: 1100px) {
+  .panes {
+    gap: 1.5rem;
+  }
+}
+.pane:first-child {
+  margin-left: auto;
+}
+.pane:last-child {
+  margin-right: auto;
+}
 /* Flicker comparison (A/B): both renderings occupy the same position and
    alternate — human vision spots change far better than static
    difference. The browser pane is absolutely stacked over the justif
@@ -636,7 +674,10 @@ body.flicker-mode .panes {
   padding: 0 0 0.5rem;
   overflow-x: visible;
 }
-body.flicker-mode .pane { margin: 0 auto; width: fit-content; }
+body.flicker-mode .pane {
+  margin: 0 auto;
+  width: fit-content;
+}
 body.flicker-mode .pane:first-child {
   position: absolute;
   left: 50%;
@@ -645,11 +686,17 @@ body.flicker-mode .pane:first-child {
   margin: 0;
   visibility: hidden;
 }
-body.flicker-mode.show-browser .pane:first-child { visibility: visible; }
-body.flicker-mode.show-browser .pane:last-child { visibility: hidden; }
+body.flicker-mode.show-browser .pane:first-child {
+  visibility: visible;
+}
+body.flicker-mode.show-browser .pane:last-child {
+  visibility: hidden;
+}
 /* Squint test: blur collapses text into gray "color" — uneven spacing
    reads as blotches and rivers as white channels. */
-body.blur-mode .article { filter: blur(2.5px); }
+body.blur-mode .article {
+  filter: blur(2.5px);
+}
 .pane h2 {
   margin: 0 0 1.2rem;
   text-align: center;
@@ -671,7 +718,9 @@ body.blur-mode .article { filter: blur(2.5px); }
   border-right: 1px solid transparent;
 }
 /* Margin truth lines (toggle): protruded glyphs visibly cross them. */
-body.rulers .article { border-color: var(--ink); }
+body.rulers .article {
+  border-color: var(--ink);
+}
 .article p {
   /* Hang headroom: engines can fail to repaint ink painted outside an
      element's box (protruded punctuation flickered at paragraph starts
@@ -693,8 +742,12 @@ body.rulers .article { border-color: var(--ink); }
 }
 /* The closest native hanging counterpart where the browser supports it
    (Safari), synced to the selected justif mode by syncHangPunct(). */
-body.native-hang-end .native p { hanging-punctuation: force-end; }
-body.native-hang-first .native p { hanging-punctuation: first force-end; }
+body.native-hang-end .native p {
+  hanging-punctuation: force-end;
+}
+body.native-hang-first .native p {
+  hanging-punctuation: first force-end;
+}
 body.native-hang-all .native p {
   hanging-punctuation: first force-end last;
 }
@@ -702,7 +755,9 @@ body.native-hang-all .native p {
 /* A pair of ordinary leading floats, deliberately less specialized than
    the specimen's drop cap. Fixed border-box dimensions give justif stable
    geometry to measure while logical float directions exercise both sides. */
-.article p.has-float-card { display: flow-root; }
+.article p.has-float-card {
+  display: flow-root;
+}
 .article .float-card {
   box-sizing: border-box;
   width: 5.5em;
@@ -715,7 +770,9 @@ body.native-hang-all .native p {
 /* At a specimen measure narrower than 16em, the full-size card leaves too
    little prose measure for useful justification. Scale the whole folio so
    its dimensions, type, and internal proportions continue to agree. */
-.article.narrow-float-cards .float-card { font-size: 0.78em; }
+.article.narrow-float-cards .float-card {
+  font-size: 0.78em;
+}
 .article .float-card-start {
   float: inline-start;
   margin-block: 0.16em 0.12em;
@@ -759,7 +816,9 @@ body.native-hang-all .native p {
    chosen deliberately over layout shift. The hang-headroom padding on
    .article p stays: it also guards against ink-repaint bugs and costs
    nothing. */
-.native.pretty p { text-wrap: pretty; }
+.native.pretty p {
+  text-wrap: pretty;
+}
 /* The specimen's drop cap: a floated ornate initial the enhancement sets
    the opening lines beside (the leading-element float path). The initial is
    drawn as an inline SVG path rather than set as text, because Chrome
@@ -775,7 +834,9 @@ body.native-hang-all .native p {
    line-height below are both explicit, so the box IS the letter and the art
    is positioned against it geometrically. Nothing here depends on font
    metrics any more. */
-.article p.has-dropcap { display: flow-root; }
+.article p.has-dropcap {
+  display: flow-root;
+}
 .article .dropcap-group {
   position: relative;
   float: left;
@@ -853,7 +914,9 @@ body.native-hang-all .native p {
    two faces that draw their caps as a separate font instead come in through
    --sc-family. The remaining options have no small caps in any build, and
    synthesise — as does Source Serif's italic, which has none of its own. */
-.article .smcp { font-variant-caps: small-caps; }
+.article .smcp {
+  font-variant-caps: small-caps;
+}
 body.sc-family .article .smcp {
   font-family: var(--sc-family), var(--demo-family, "Junicode"), serif;
   font-variant-caps: normal;
@@ -890,7 +953,9 @@ body.oldstyle-figures .article {
   font-variant-numeric: proportional-nums oldstyle-nums;
 }
 /* Nothing inside the columns is colored: the sample hyperlink inherits. */
-.article a { color: inherit; }
+.article a {
+  color: inherit;
+}
 .article code {
   --code-chip: color-mix(in srgb, var(--ink) var(--chip-mix), var(--paper));
   font-family: "Courier Prime", ui-monospace, Menlo, Consolas, "DejaVu Sans Mono", monospace;
@@ -993,10 +1058,18 @@ body.mono-body .article code {
 /* Identical content-sized column grids (em units, sized to the longest
    label) so the two tables align with each other — side by side AND
    stacked — without being wider than their content. */
-#metrics table { border-collapse: collapse; }
-#metrics thead th:nth-child(1) { width: 12em; }
-#metrics thead th:nth-child(2) { width: 5.2em; }
-#metrics thead th:nth-child(3) { width: 5.2em; }
+#metrics table {
+  border-collapse: collapse;
+}
+#metrics thead th:nth-child(1) {
+  width: 12em;
+}
+#metrics thead th:nth-child(2) {
+  width: 5.2em;
+}
+#metrics thead th:nth-child(3) {
+  width: 5.2em;
+}
 /* Compact drawers keep the paired choices together and move the width
    control below them. Feature and comparison controls form predictable
    two-column rows rather than wrapping wherever their text happens to fit. */
@@ -1004,12 +1077,16 @@ body.mono-body .article code {
   .text-controls {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .controls .measure-control { grid-column: 1 / -1; }
+  .controls .measure-control {
+    grid-column: 1 / -1;
+  }
   .feature-controls,
   .compare-controls {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .compare-controls #reset { grid-column: 1 / -1; }
+  .compare-controls #reset {
+    grid-column: 1 / -1;
+  }
 }
 
 /* Phone-width windows: scale the em grid down with the type and stack
@@ -1019,15 +1096,25 @@ body.mono-body .article code {
     --page-gutter: 1rem;
     padding-top: 1.6rem;
   }
-  .masthead h1 { font-size: 2.2rem; }
-  .masthead .subtitle { font-size: 1rem; }
+  .masthead h1 {
+    font-size: 2.2rem;
+  }
+  .masthead .subtitle {
+    font-size: 1rem;
+  }
   .view-toggle button {
     font-size: 0.78rem;
     padding: 0.15rem 0.35rem;
   }
-  #flicker-hint { font-size: 0.78rem; }
-  .panes { padding: 0 0.875rem 0.5rem; }
-  #metrics { font-size: 0.85rem; }
+  #flicker-hint {
+    font-size: 0.78rem;
+  }
+  .panes {
+    padding: 0 0.875rem 0.5rem;
+  }
+  #metrics {
+    font-size: 0.85rem;
+  }
   .controls {
     grid-template-columns: 1fr;
     gap: 0.4rem;
@@ -1037,11 +1124,17 @@ body.mono-body .article code {
     justify-self: start;
     padding-top: 0;
   }
-  .controls > b:not(:first-child) { margin-top: 0.35rem; }
-  .controls label { white-space: normal; }
+  .controls > b:not(:first-child) {
+    margin-top: 0.35rem;
+  }
+  .controls label {
+    white-space: normal;
+  }
   .text-controls,
   .feature-controls,
-  .compare-controls { gap: 0.45rem 0.7rem; }
+  .compare-controls {
+    gap: 0.45rem 0.7rem;
+  }
   .controls .hang-control {
     display: grid;
     grid-template-columns: max-content minmax(0, 1fr);
@@ -1051,25 +1144,36 @@ body.mono-body .article code {
     max-width: none;
   }
 }
-#metrics th, #metrics td {
+#metrics th,
+#metrics td {
   padding: 0.18rem 0 0.18rem 0.9rem;
   text-align: right;
 }
-#metrics th:first-child { text-align: left; padding-left: 0; }
+#metrics th:first-child {
+  text-align: left;
+  padding-left: 0;
+}
 #metrics thead th {
   font-weight: 500;
   border-bottom: 1px solid var(--ink);
 }
-#metrics tbody th { font-weight: inherit; }
-#metrics tbody tr:last-child > * { border-bottom: 1px solid var(--ink); }
-#metrics td.better { font-weight: 700; }
+#metrics tbody th {
+  font-weight: inherit;
+}
+#metrics tbody tr:last-child > * {
+  border-bottom: 1px solid var(--ink);
+}
+#metrics td.better {
+  font-weight: 700;
+}
 
 /* ── Bottom dock: controls & metrics, collapsed by default ─── */
 @media (pointer: coarse) {
   /* A finger-sized hit area for the width slider without shifting
      layout; touch-action keeps page-scroll from stealing the first
      drag gesture. */
-  #measure, #lastline {
+  #measure,
+  #lastline {
     touch-action: none;
     padding: 14px 0;
     margin: -14px 0;
@@ -1121,18 +1225,21 @@ body.mono-body .article code {
   background:
     linear-gradient(var(--paper) 30%, transparent) center top / 100% 24px,
     linear-gradient(transparent, var(--paper) 70%) center bottom / 100% 24px,
-    radial-gradient(farthest-side at 50% 0, var(--scroll-shadow), transparent)
-      center top / 100% 9px,
-    radial-gradient(farthest-side at 50% 100%, var(--scroll-shadow), transparent)
-      center bottom / 100% 9px;
+    radial-gradient(farthest-side at 50% 0, var(--scroll-shadow), transparent) center top / 100% 9px,
+    radial-gradient(farthest-side at 50% 100%, var(--scroll-shadow), transparent) center bottom /
+      100% 9px;
   background-repeat: no-repeat;
   background-attachment: local, local, scroll, scroll;
 }
-#dock-body #metrics { margin-top: 1.2rem; }
+#dock-body #metrics {
+  margin-top: 1.2rem;
+}
 /* The fixed dock covers the bottom of the document. When it is open, its
    height is measured by JS and reserved below the sample so the final
    lines can still be scrolled above the drawer. */
-body.dock-open { --dock-space: calc(var(--dock-height, 0px) + 1rem); }
+body.dock-open {
+  --dock-space: calc(var(--dock-height, 0px) + 1rem);
+}
 
 /* Forced colours drop author backgrounds, which would leave the pressed
    toggle indistinguishable and the uneven-space highlights invisible. */

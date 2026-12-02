@@ -76,26 +76,33 @@ export function manifestProblems(languages) {
     }
     if (subtags.length === 0) problems.push(`${id}: no subtags`);
     for (const subtag of subtags) {
-      if (!/^[a-z]{2,3}$/.test(subtag)) problems.push(`${id}: ${subtag} is not a primary language subtag`);
+      if (!/^[a-z]{2,3}$/.test(subtag))
+        problems.push(`${id}: ${subtag} is not a primary language subtag`);
       const claim = claims.get(subtag) ?? { fallback: null, regions: new Map() };
       claims.set(subtag, claim);
       if (regions === undefined) {
-        if (claim.fallback !== null) problems.push(`${subtag} is the default of both ${claim.fallback} and ${id}`);
+        if (claim.fallback !== null)
+          problems.push(`${subtag} is the default of both ${claim.fallback} and ${id}`);
         claim.fallback = id;
         continue;
       }
       if (regions.length === 0) problems.push(`${id}: an empty regions list; leave it out instead`);
       for (const region of regions) {
-        if (!/^(?:[a-z]{2}|\d{3})$/.test(region)) problems.push(`${id}: ${region} is not a region subtag`);
+        if (!/^(?:[a-z]{2}|\d{3})$/.test(region))
+          problems.push(`${id}: ${region} is not a region subtag`);
         const other = claim.regions.get(region);
-        if (other !== undefined) problems.push(`${subtag}-${region} goes to both ${other} and ${id}`);
+        if (other !== undefined)
+          problems.push(`${subtag}-${region} goes to both ${other} and ${id}`);
         claim.regions.set(region, id);
       }
     }
-    if (!samples.some((sample) => sample.includes("-"))) problems.push(`${id}: no sample with a break`);
+    if (!samples.some((sample) => sample.includes("-")))
+      problems.push(`${id}: no sample with a break`);
     for (const sample of samples) {
       if (sample !== sample.toLowerCase() || sample.split("-").includes("")) {
-        problems.push(`${id}: "${sample}" is not a lowercase word with single hyphens between parts`);
+        problems.push(
+          `${id}: "${sample}" is not a lowercase word with single hyphens between parts`,
+        );
       }
     }
   }
@@ -200,7 +207,9 @@ export function moduleFileProblems(files, languages) {
   const ids = new Set(languages.map((language) => language.id));
   return [
     ...[...ids].filter((id) => !modules.has(id)).map((id) => `src/hyphenation/${id}.ts is missing`),
-    ...[...modules].filter((id) => !ids.has(id)).map((id) => `src/hyphenation/${id}.ts has no manifest entry`),
+    ...[...modules]
+      .filter((id) => !ids.has(id))
+      .map((id) => `src/hyphenation/${id}.ts has no manifest entry`),
   ];
 }
 
@@ -271,10 +280,15 @@ if (isMain) {
     const problems = syncLanguages({ write: !check });
     for (const problem of problems) console.error(problem);
     if (problems.length > 0) {
-      if (check) console.error("Run `npm run sync:languages` (or `npm run gen:hyphenation` for new patterns).");
+      if (check)
+        console.error(
+          "Run `npm run sync:languages` (or `npm run gen:hyphenation` for new patterns).",
+        );
       process.exitCode = 1;
     } else {
-      console.log(`${LANGUAGES.length} hyphenation languages; package.json and tags.generated.ts match the manifest`);
+      console.log(
+        `${LANGUAGES.length} hyphenation languages; package.json and tags.generated.ts match the manifest`,
+      );
     }
   }
 }

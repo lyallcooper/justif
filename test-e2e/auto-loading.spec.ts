@@ -172,12 +172,16 @@ test("a late italic face converges to the same breaks and positions as a preload
     await page.goto("/test-e2e/fixture.html");
     await page.evaluate(async (delay) => {
       const style = document.createElement("style");
-      style.textContent = ["Roman", "Italic"].map((name) => `@font-face {
+      style.textContent = ["Roman", "Italic"]
+        .map(
+          (name) => `@font-face {
         font-family: Coelacanth;
         font-style: ${name === "Italic" ? "italic" : "normal"};
         font-display: swap;
         src: url("/demo/fonts/Coelacanth-${name}-0.9.0.woff2?${delay ? "late" : "control"}");
-      }`).join("\n");
+      }`,
+        )
+        .join("\n");
       document.head.append(style);
       await document.fonts.load("20px Coelacanth");
       if (!delay) await document.fonts.load("italic 20px Coelacanth");

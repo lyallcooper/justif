@@ -70,12 +70,7 @@ declare global {
     };
     __ready: boolean;
     /** Nonstandard find-in-page (all three engines implement it). */
-    find(
-      needle: string,
-      caseSensitive?: boolean,
-      backwards?: boolean,
-      wrap?: boolean,
-    ): boolean;
+    find(needle: string, caseSensitive?: boolean, backwards?: boolean, wrap?: boolean): boolean;
   }
 }
 

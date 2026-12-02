@@ -93,7 +93,12 @@ export const LANGUAGES: readonly Language[] = [
     name: "German (reformed orthography)",
     source: { kind: "hyph-utf8", file: "hyph-de-1996" },
     subtags: ["de"],
-    samples: ["sil-ben-tren-nung", "do-nau-dampf-schiff-fahrt", "stra-ßen-bahn", "ös-ter-rei-chisch"],
+    samples: [
+      "sil-ben-tren-nung",
+      "do-nau-dampf-schiff-fahrt",
+      "stra-ßen-bahn",
+      "ös-ter-rei-chisch",
+    ],
   },
   {
     id: "el",
@@ -116,7 +121,23 @@ export const LANGUAGES: readonly Language[] = [
      * absent on purpose: its spelling is mixed and its word division
      * American. Any region not listed, or none, keeps the American default.
      */
-    regions: ["gb", "uk", "ie", "au", "nz", "in", "za", "sg", "hk", "mt", "pk", "ng", "ke", "001", "150"],
+    regions: [
+      "gb",
+      "uk",
+      "ie",
+      "au",
+      "nz",
+      "in",
+      "za",
+      "sg",
+      "hk",
+      "mt",
+      "pk",
+      "ng",
+      "ke",
+      "001",
+      "150",
+    ],
     samples: ["hy-phen-a-tion", "col-our", "or-gan-isa-tion", "char-ac-ter-ist-ic-ally"],
   },
   {
@@ -149,7 +170,13 @@ export const LANGUAGES: readonly Language[] = [
     name: "French",
     source: { kind: "hyph-utf8", file: "hyph-fr" },
     subtags: ["fr"],
-    samples: ["ty-po-gra-phie", "dé-ve-lop-pe-ment", "an-ti-cons-ti-tu-tion-nel-le-ment", "bi-blio-thèque", "œuvre"],
+    samples: [
+      "ty-po-gra-phie",
+      "dé-ve-lop-pe-ment",
+      "an-ti-cons-ti-tu-tion-nel-le-ment",
+      "bi-blio-thèque",
+      "œuvre",
+    ],
   },
   {
     id: "hr",
@@ -170,7 +197,12 @@ export const LANGUAGES: readonly Language[] = [
     name: "Italian",
     source: { kind: "hyph-utf8", file: "hyph-it" },
     subtags: ["it"],
-    samples: ["ti-po-gra-fia", "pre-ci-pi-te-vo-lis-si-me-vol-men-te", "uni-ver-si-tà", "bi-blio-te-ca"],
+    samples: [
+      "ti-po-gra-fia",
+      "pre-ci-pi-te-vo-lis-si-me-vol-men-te",
+      "uni-ver-si-tà",
+      "bi-blio-te-ca",
+    ],
   },
   {
     id: "nb",

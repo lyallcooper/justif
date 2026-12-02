@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest";
 import { breakParagraph } from "../src/core/breaker.js";
 import { buildItems } from "../src/core/items.js";
 import { layoutLines } from "../src/core/layout.js";
-import { defaultBreakOptions, defaultBuildOptions, ItemType, type Line } from "../src/core/types.js";
+import {
+  defaultBreakOptions,
+  defaultBuildOptions,
+  ItemType,
+  type Line,
+} from "../src/core/types.js";
 import { frogKing } from "./fixtures/frogKing.js";
 import { mockMeasure, mockRun } from "./helpers/mock.js";
 
@@ -106,9 +111,10 @@ describe("lastLineFit (eTeX \\lastlinefit, layout-only)", () => {
     const para = buildItems([{ text: "one two", run: 0 }], [mockRun()], opts, mockMeasure);
     const result = breakParagraph(para, 51, defaultBreakOptions);
     expect(layoutLines(para, result, 51, opts)[0]!.glueRatio).toBe(0);
-    expect(
-      layoutLines(para, result, 51, opts, { sum: 0.5, count: 1 })[0]!.glueRatio,
-    ).toBeCloseTo(0.5, 9);
+    expect(layoutLines(para, result, 51, opts, { sum: 0.5, count: 1 })[0]!.glueRatio).toBeCloseTo(
+      0.5,
+      9,
+    );
   });
 });
 

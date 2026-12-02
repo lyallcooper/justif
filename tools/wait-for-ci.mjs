@@ -26,9 +26,7 @@ function gh(args) {
   });
   if (result.signal) throw new Interrupted(result.signal);
   if (result.status !== 0) {
-    throw new Error(
-      `gh ${args.join(" ")} failed\n${result.stderr.trim() || result.stdout.trim()}`,
-    );
+    throw new Error(`gh ${args.join(" ")} failed\n${result.stderr.trim() || result.stdout.trim()}`);
   }
   return result.stdout.trim();
 }
@@ -77,8 +75,7 @@ export function selectCiRun(runs) {
   return (
     runs
       .filter((run) => run.event === "push" && run.headBranch === "main")
-      .sort((left, right) => right.createdAt.localeCompare(left.createdAt))[0] ??
-    null
+      .sort((left, right) => right.createdAt.localeCompare(left.createdAt))[0] ?? null
   );
 }
 
@@ -116,9 +113,7 @@ export async function waitForCi(sha, workflow = "ci.yml") {
     return run;
   }
   if (run.conclusion !== "success") {
-    throw new Error(
-      `CI concluded ${run.conclusion || "without a result"} for ${sha}: ${run.url}`,
-    );
+    throw new Error(`CI concluded ${run.conclusion || "without a result"} for ${sha}: ${run.url}`);
   }
 
   console.log(`CI already passed for ${sha}: ${run.url}`);
@@ -130,19 +125,15 @@ async function main() {
   const shaIndex = args.indexOf("--sha");
   const workflowIndex = args.indexOf("--workflow");
   const sha = shaIndex === -1 ? null : args[shaIndex + 1];
-  const workflow =
-    workflowIndex === -1 ? "ci.yml" : args[workflowIndex + 1];
+  const workflow = workflowIndex === -1 ? "ci.yml" : args[workflowIndex + 1];
   if (!sha || !workflow) {
-    throw new Error(
-      "Usage: node tools/wait-for-ci.mjs --sha <commit> [--workflow ci.yml]",
-    );
+    throw new Error("Usage: node tools/wait-for-ci.mjs --sha <commit> [--workflow ci.yml]");
   }
   await waitForCi(sha, workflow);
 }
 
 const isMain =
-  process.argv[1] &&
-  resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
+  process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
 if (isMain) {
   try {
     await main();

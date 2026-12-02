@@ -42,8 +42,7 @@ test("hard breaks retain native structure, empty lines, and trailing-break heigh
     const output = {
       enhanced: p.hasAttribute("data-justif"),
       brCount: p.querySelectorAll("br").length,
-      markedNested:
-        p.querySelector("#hard-break-inline > br[data-token=kept]") !== null,
+      markedNested: p.querySelector("#hard-break-inline > br[data-token=kept]") !== null,
       nativeText,
       enhancedText: p.innerText,
       textAlignLast: getComputedStyle(p).textAlignLast,
@@ -83,9 +82,7 @@ test("author NBSP indentation stays fixed when a hard-break segment soft-wraps",
     p.style.cssText =
       'width:160px;margin:3000px 0 0;font:16px/1.45 "Junicode",Georgia,serif;' +
       "text-align:justify;padding:0;border:0";
-    p.innerHTML =
-      "Prelude.<br data-hard>" +
-      "\u00A0\u00A0\u00A0\u00A0With gently smiling jaws!”";
+    p.innerHTML = "Prelude.<br data-hard>" + "\u00A0\u00A0\u00A0\u00A0With gently smiling jaws!”";
     document.getElementById("host")!.replaceChildren(p);
     const sourceText = p.innerText;
     const j = window.__justif;
@@ -111,15 +108,14 @@ test("author NBSP indentation stays fixed when a hard-break segment soft-wraps",
       };
       const box = p.getBoundingClientRect();
       const cs = getComputedStyle(p);
-      const contentLeft =
-        box.left + parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft);
+      const contentLeft = box.left + parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft);
       const withRect = rectOf("With");
       const jawsRect = rectOf("jaws!”");
       const fixed = [...p.querySelectorAll<HTMLElement>(".justif-seg")].find((segment) =>
         (segment.textContent ?? "").startsWith("\u00A0\u00A0\u00A0\u00A0With"),
       )!;
-      const adjustable = [...p.querySelectorAll<HTMLElement>(".justif-seg")].find(
-        (segment) => (segment.textContent ?? "").includes("gently smiling"),
+      const adjustable = [...p.querySelectorAll<HTMLElement>(".justif-seg")].find((segment) =>
+        (segment.textContent ?? "").includes("gently smiling"),
       )!;
       return {
         enhanced: p.hasAttribute("data-justif"),
@@ -233,9 +229,7 @@ test("a leading hard break consumes first-line indentation", async ({ page }) =>
   expect(result.enhancedHeight).toBeCloseTo(result.nativeHeight, 1);
 });
 
-test("hard-break paragraphs re-layout on resize without losing their breaks", async ({
-  page,
-}) => {
+test("hard-break paragraphs re-layout on resize without losing their breaks", async ({ page }) => {
   const before = await page.evaluate(async () => {
     const p = document.createElement("p");
     p.id = "hard-break-resize";
@@ -282,9 +276,7 @@ test("hard-break paragraphs re-layout on resize without losing their breaks", as
       brCount: p.querySelectorAll("br[data-hard]").length,
       text: p.innerText,
       lines: geometry.lines.length,
-      maxOverflow: Math.max(
-        ...geometry.lines.map((line) => line.right - geometry.contentRight),
-      ),
+      maxOverflow: Math.max(...geometry.lines.map((line) => line.right - geometry.contentRight)),
     };
   });
 
@@ -295,9 +287,7 @@ test("hard-break paragraphs re-layout on resize without losing their breaks", as
   expect(after.maxOverflow).toBeLessThan(0.75);
 });
 
-test("hard-break segments keep their global line offset beside a drop cap", async ({
-  page,
-}) => {
+test("hard-break segments keep their global line offset beside a drop cap", async ({ page }) => {
   await page.evaluate(async () => {
     const style = document.createElement("style");
     style.textContent = `
@@ -351,8 +341,7 @@ test("text-align-last justify sets every hard-terminated segment as a rectangle"
   const result = await page.evaluate(async () => {
     const p = document.createElement("p");
     p.style.cssText = "text-align:justify;text-align-last:justify";
-    p.innerHTML =
-      "Alpha beta gamma delta epsilon<br data-hard>Alpha beta gamma delta epsilon";
+    p.innerHTML = "Alpha beta gamma delta epsilon<br data-hard>Alpha beta gamma delta epsilon";
     document.getElementById("host")!.append(p);
     p.style.textAlignLast = "auto";
     const range = document.createRange();

@@ -11,7 +11,9 @@ import { exportName } from "../tools/sync-languages.mjs";
 type Hyphenate = (word: string) => string[];
 
 /** A manifest entry's module, which must export its hyphenator and nothing else. */
-async function load(id: string): Promise<{ name: string; hyphenate: Hyphenate; exports: string[] }> {
+async function load(
+  id: string,
+): Promise<{ name: string; hyphenate: Hyphenate; exports: string[] }> {
   const module: Record<string, unknown> = await import(`../src/hyphenation/${id}.ts`);
   const name = exportName(id);
   const hyphenate = module[name];
@@ -20,26 +22,29 @@ async function load(id: string): Promise<{ name: string; hyphenate: Hyphenate; e
 }
 
 // Every language in the manifest; casing is covered by hyphenation-case.test.ts.
-describe.each(LANGUAGES.map((language) => [language.id, language] as const))("%s", (id, { samples }) => {
-  it("exports its hyphenator under the manifest's name, and nothing else", async () => {
-    const { name, exports } = await load(id);
-    expect(exports).toEqual([name]);
-  });
+describe.each(LANGUAGES.map((language) => [language.id, language] as const))(
+  "%s",
+  (id, { samples }) => {
+    it("exports its hyphenator under the manifest's name, and nothing else", async () => {
+      const { name, exports } = await load(id);
+      expect(exports).toEqual([name]);
+    });
 
-  // The samples record what the patterns produce now, so that a change to
-  // the engine or the data cannot shift any language's breaks unnoticed.
-  it("splits its samples as the manifest pins them", async () => {
-    const { hyphenate } = await load(id);
-    for (const sample of samples) {
-      expect(hyphenate(sample.replace(/-/g, "")).join("-")).toBe(sample);
-    }
-  });
+    // The samples record what the patterns produce now, so that a change to
+    // the engine or the data cannot shift any language's breaks unnoticed.
+    it("splits its samples as the manifest pins them", async () => {
+      const { hyphenate } = await load(id);
+      for (const sample of samples) {
+        expect(hyphenate(sample.replace(/-/g, "")).join("-")).toBe(sample);
+      }
+    });
 
-  it("returns a short word whole", async () => {
-    const { hyphenate } = await load(id);
-    expect(hyphenate("ab")).toEqual(["ab"]);
-  });
-});
+    it("returns a short word whole", async () => {
+      const { hyphenate } = await load(id);
+      expect(hyphenate("ab")).toEqual(["ab"]);
+    });
+  },
+);
 
 describe("bundled hyph-utf8 languages", () => {
   it("known-correct splits (canonical dictionary hyphenations)", () => {

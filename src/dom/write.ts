@@ -21,10 +21,7 @@
  * paragraph is handed to as a `PendingParagraph`.
  */
 
-import {
-  GENERATED_STYLE_PROPERTIES,
-  type GeneratedText,
-} from "./generated-content.js";
+import { GENERATED_STYLE_PROPERTIES, type GeneratedText } from "./generated-content.js";
 import type { AtomicBox } from "./read.js";
 import { disableTextAutosizing } from "./paragraph-state.js";
 import {
@@ -151,7 +148,10 @@ const SHEET_TEXT =
 const rootSheets = new WeakMap<Document | ShadowRoot, CSSStyleSheet | HTMLStyleElement>();
 
 /** Whether the sheet recorded for `root` still applies there. */
-function sheetInForce(root: Document | ShadowRoot, sheet: CSSStyleSheet | HTMLStyleElement): boolean {
+function sheetInForce(
+  root: Document | ShadowRoot,
+  sheet: CSSStyleSheet | HTMLStyleElement,
+): boolean {
   // Duck-typed like the root check below: another realm's sheet would fail
   // an instanceof.
   return "replaceSync" in sheet
@@ -240,7 +240,7 @@ function holdFocus(p: HTMLElement): HeldFocus | null {
   const active = (root as Document | ShadowRoot).activeElement;
   if (active === null || active === p || !p.contains(active)) return null;
   const path: number[] = [];
-  for (let el: Element = active; el !== p; ) {
+  for (let el: Element = active; el !== p;) {
     const source = cloneSources.get(el);
     if (source !== undefined) {
       let visible = false;
@@ -393,10 +393,7 @@ function holdSelection(p: HTMLElement): HeldSelection | null {
 function restoreSelection(p: HTMLElement, held: HeldSelection): void {
   const sel = p.ownerDocument.getSelection();
   if (sel === null) return;
-  const settle = (
-    end: number | [Node, number],
-    other: number | [Node, number],
-  ): [Node, number] => {
+  const settle = (end: number | [Node, number], other: number | [Node, number]): [Node, number] => {
     if (typeof end !== "number") return end;
     // The start of a range (or a caret) settles later at a node boundary.
     const isStart =
@@ -474,7 +471,6 @@ export interface PendingParagraph {
     snapshots: readonly [GeneratedText | null, GeneratedText | null];
   }[];
 }
-
 
 /** Write phase: build and install the segment DOM. No layout reads. */
 export function writeParagraph(
@@ -616,16 +612,12 @@ export function writeParagraph(
 
   let prevContainer: ParentNode = fragment;
   let floatSource: HTMLElement | null = null;
-  const segments = contents.filter(
-    (content): content is RenderSegment => !("kind" in content),
-  );
+  const segments = contents.filter((content): content is RenderSegment => !("kind" in content));
   const floatBaseStyle = new Map(
     segments.find((segment) => segment.floatedStyle !== undefined)?.floatedStyle ?? [],
   );
   const floatInnerProperties = new Set(
-    segments.flatMap((segment) =>
-      (segment.floatedInnerStyle ?? []).map(([property]) => property),
-    ),
+    segments.flatMap((segment) => (segment.floatedInnerStyle ?? []).map(([property]) => property)),
   );
   let lastWasHardBreak = false;
   for (const content of contents) {
@@ -782,7 +774,9 @@ export function writeParagraph(
       segment.weldEnd === true ? "justif-weld-end" : "",
       segment.generatedWeldStart === true ? "justif-generated-weld-start" : "",
       segment.generatedWeldEnd === true ? "justif-generated-weld-end" : "",
-    ].filter(Boolean).join(" ");
+    ]
+      .filter(Boolean)
+      .join(" ");
     disableTextAutosizing(el);
     // Always written (even "0px"): an inherited word-spacing from ancestor
     // CSS must not leak into a segment whose computed adjustment is zero.

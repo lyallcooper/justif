@@ -217,23 +217,18 @@ const FIRST_LETTER_INNER_PROPERTIES = [
 ] as const;
 
 function firstLetterStyle(style: CSSStyleDeclaration): FirstLetterFloatIntrusion["style"] {
-  return FIRST_LETTER_PROPERTIES.map((property) => [
-    property,
-    style.getPropertyValue(property),
-  ] as const).filter((entry) => entry[1] !== "");
+  return FIRST_LETTER_PROPERTIES.map(
+    (property) => [property, style.getPropertyValue(property)] as const,
+  ).filter((entry) => entry[1] !== "");
 }
 
 export function firstLetterInnerStyle(
   style: CSSStyleDeclaration,
   paragraph: CSSStyleDeclaration,
 ): FirstLetterFloatIntrusion["style"] {
-  return FIRST_LETTER_INNER_PROPERTIES.map((property) => [
-    property,
-    style.getPropertyValue(property),
-  ] as const).filter(
-    ([property, value]) =>
-      value !== "" && value !== paragraph.getPropertyValue(property),
-  );
+  return FIRST_LETTER_INNER_PROPERTIES.map(
+    (property) => [property, style.getPropertyValue(property)] as const,
+  ).filter(([property, value]) => value !== "" && value !== paragraph.getPropertyValue(property));
 }
 
 /**
@@ -354,8 +349,7 @@ export function visualLines(
       return (
         topDelta < lineHeight * 1.25 &&
         candidate.fragments.some((fragment) => {
-          const overlap =
-            Math.min(fragment.bottom, rect.bottom) - Math.max(fragment.top, rect.top);
+          const overlap = Math.min(fragment.bottom, rect.bottom) - Math.max(fragment.top, rect.top);
           const smallerHeight = Math.min(fragment.bottom - fragment.top, rect.height);
           const largerHeight = Math.max(fragment.bottom - fragment.top, rect.height);
           const compact = smallerHeight < lineHeight * 0.8;
@@ -393,7 +387,8 @@ function paragraphContentBox(
   const rect = p.getBoundingClientRect();
   return {
     left: rect.left + pxValue(paragraphStyle.borderLeftWidth) + pxValue(paragraphStyle.paddingLeft),
-    right: rect.right - pxValue(paragraphStyle.borderRightWidth) - pxValue(paragraphStyle.paddingRight),
+    right:
+      rect.right - pxValue(paragraphStyle.borderRightWidth) - pxValue(paragraphStyle.paddingRight),
     top: rect.top + pxValue(paragraphStyle.borderTopWidth) + pxValue(paragraphStyle.paddingTop),
     lineHeight: parseFloat(paragraphStyle.lineHeight) || pxValue(paragraphStyle.fontSize) * 1.2,
   };
@@ -420,7 +415,10 @@ export function displacedFloatLines(
   const paragraphStyle = view.getComputedStyle(p);
   const content = paragraphContentBox(p, paragraphStyle);
   const bottom = rect.bottom + pxValue(style.marginBottom);
-  const edge = side === "left" ? rect.right + pxValue(style.marginRight) : rect.left - pxValue(style.marginLeft);
+  const edge =
+    side === "left"
+      ? rect.right + pxValue(style.marginRight)
+      : rect.left - pxValue(style.marginLeft);
   const tolerance = Math.max(1, pxValue(paragraphStyle.fontSize));
   for (let i = 0; i < Math.min(affected, lines.length); i++) {
     if (content.top + (i + 1) * content.lineHeight >= bottom) break;
@@ -431,7 +429,8 @@ export function displacedFloatLines(
       if (line.top >= bottom + 0.5) return true;
       // Optical hanging may cross the slot boundary by a glyph advance.
       // Anything beyond that is a placement error, not optical alignment.
-      if (side === "left" ? line.left < edge - tolerance : line.right > edge + tolerance) return true;
+      if (side === "left" ? line.left < edge - tolerance : line.right > edge + tolerance)
+        return true;
     }
   }
   return false;
@@ -489,8 +488,7 @@ export function intrudedLineCount(
     // Only vertical geometry can say whether the float reaches a line that
     // is short at its ragged edge anyway.
     if (skipLastLine && i === lines.length - 1) break;
-    const observed =
-      floatSide === "left" ? line.left - content.left : content.right - line.right;
+    const observed = floatSide === "left" ? line.left - content.left : content.right - line.right;
     // An ordinary first-line indent can move one line, but not by anything
     // close to the whole float. Half the measured margin-box width cleanly
     // separates the intruded lines from the full-width lines below it.
@@ -546,12 +544,10 @@ function floatedFirstLetter(
   // first letter. Its height exposes that the Range missed the pseudo box;
   // measure with the pseudo's resolved font instead. Firefox's compact
   // 49px Range and Chromium's used pseudo geometry pass this guard.
-  const rangeRepresentsPseudo =
-    glyphRect.width > 0 && glyphRect.height >= pseudoLineHeight * 0.5;
-  const glyphWidth =
-    rangeRepresentsPseudo
-      ? glyphRect.width
-      : measureWidth(text.slice(span.start, span.end), fontSpecOf(style));
+  const rangeRepresentsPseudo = glyphRect.width > 0 && glyphRect.height >= pseudoLineHeight * 0.5;
+  const glyphWidth = rangeRepresentsPseudo
+    ? glyphRect.width
+    : measureWidth(text.slice(span.start, span.end), fontSpecOf(style));
   const contentWidth = Number.isFinite(specifiedWidth) ? specifiedWidth : glyphWidth;
   const inlineExtras =
     pxValue(style.paddingLeft) +
@@ -605,10 +601,7 @@ function floatedFirstLetter(
       pxValue(style.paddingBottom) +
       pxValue(style.borderBottomWidth) +
       pxValue(style.marginBottom)
-    : content.top +
-      pxValue(style.marginTop) +
-      borderBoxHeight +
-      pxValue(style.marginBottom);
+    : content.top + pxValue(style.marginTop) + borderBoxHeight + pxValue(style.marginBottom);
   const affected = intrudedLineCount(
     lines,
     content,
@@ -638,10 +631,7 @@ const UNSAFE_FLOAT_CONTENT = [
   "style",
 ].join(",");
 
-function borderBoxSize(
-  style: CSSStyleDeclaration,
-  axis: "inline" | "block",
-): number | null {
+function borderBoxSize(style: CSSStyleDeclaration, axis: "inline" | "block"): number | null {
   const size = parseFloat(axis === "inline" ? style.width : style.height);
   if (!Number.isFinite(size)) return null;
   if (style.boxSizing === "border-box") return Math.max(0, size);
@@ -705,8 +695,7 @@ function elementFloatGeometry(
   const inlineSize = marginBoxInlineSize(style);
   const borderBlock = borderBoxSize(style, "block");
   if (inlineSize === null || borderBlock === null) return null;
-  const blockSize =
-    borderBlock + pxValue(style.marginTop) + pxValue(style.marginBottom);
+  const blockSize = borderBlock + pxValue(style.marginTop) + pxValue(style.marginBottom);
   if (inlineSize <= 0 || blockSize <= 0) return null;
 
   const content = paragraphContentBox(p, paragraphStyle);
@@ -825,14 +814,7 @@ export function floatDetailsOf(
   if (floatSide === null) return `unsupported ::first-letter float: ${style.float}`;
   const span = firstLetterRange(text);
   if (span === null) return "could not locate floated ::first-letter text";
-  const intrusion = floatedFirstLetter(
-    p,
-    cs,
-    style,
-    floatSide,
-    text,
-    span,
-  );
+  const intrusion = floatedFirstLetter(p, cs, style, floatSide, text, span);
   return intrusion === null ? "could not measure floated ::first-letter" : { intrusion, span };
 }
 
@@ -870,14 +852,7 @@ export function renderedElementFloatIntrusionOf(
   const direction: "ltr" | "rtl" = paragraphStyle.direction === "rtl" ? "rtl" : "ltr";
   const side = physicalFloatSide(style.float, direction);
   if (side === null) return null;
-  const geometry = elementFloatGeometry(
-    p,
-    source,
-    paragraphStyle,
-    style,
-    side,
-    verify,
-  );
+  const geometry = elementFloatGeometry(p, source, paragraphStyle, style, side, verify);
   return geometry === null ? null : { ...previous, ...geometry };
 }
 

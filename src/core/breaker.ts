@@ -136,7 +136,8 @@ export function breakParagraph(
         strictEnding: false,
       });
     }
-    if (e === null) e = attempt(para, widths, o, {
+    if (e === null)
+      e = attempt(para, widths, o, {
         tolerance: INF_BAD,
         hyphens: true,
         extraStretch: emergency,
@@ -196,8 +197,7 @@ export function breakParagraph(
   // escaping the container; artificial demerits, TeX §854, then fire only
   // at genuinely unbreakable material, which overflows exactly like an
   // unbreakable word does in a browser).
-  const ladder = (o: BreakOptions): { end: Node | null; pass: 1 | 2 | 3 } =>
-    escalate(o, false);
+  const ladder = (o: BreakOptions): { end: Node | null; pass: 1 | 2 | 3 } => escalate(o, false);
   if (opts.lastLineMinWidth > 0 && end !== null && achieved < opts.lastLineMinWidth) {
     // A DESCENT winner still faces the off comparison, at its achieved
     // threshold: if the off arrangement's ending renders at least as long
@@ -246,8 +246,7 @@ export function breakParagraph(
     if (
       bounded !== null &&
       (off.end === null ||
-        endingWidth(para, widths, bounded, v) >
-          endingWidth(para, widths, off.end, v) + 1e-9)
+        endingWidth(para, widths, bounded, v) > endingWidth(para, widths, off.end, v) + 1e-9)
     ) {
       end = bounded;
       pass = 2;

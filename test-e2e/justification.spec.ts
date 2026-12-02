@@ -17,16 +17,22 @@ test("enhances paragraphs into inline nowrap segments", async ({ page }) => {
   const segs = await page.locator(".justif-seg").count();
   expect(segs).toBeGreaterThan(10);
   // Inline flow: no block-level wrappers inside the paragraphs.
-  const blocks = await page.evaluate(() =>
-    [...document.querySelectorAll("#host p .justif-seg")].filter(
-      (el) => getComputedStyle(el).display !== "inline",
-    ).length,
+  const blocks = await page.evaluate(
+    () =>
+      [...document.querySelectorAll("#host p .justif-seg")].filter(
+        (el) => getComputedStyle(el).display !== "inline",
+      ).length,
   );
   expect(blocks).toBe(0);
 });
 
 test("justified lines end flush within 0.5px (no protrusion/expansion)", async ({ page }) => {
-  await enhance(page, { hyphenate: true, protrusion: false, hangingPunctuation: "none", expansion: false });
+  await enhance(page, {
+    hyphenate: true,
+    protrusion: false,
+    hangingPunctuation: "none",
+    expansion: false,
+  });
   const paragraphs = await readGeometry(page);
   expect(paragraphs.length).toBe(2);
   for (const para of paragraphs) {
@@ -34,13 +40,18 @@ test("justified lines end flush within 0.5px (no protrusion/expansion)", async (
     for (const line of para.lines) {
       if (line.last) continue;
       expect
-        .soft(Math.abs(line.right - para.contentRight), `${para.paragraph}: "${line.text.slice(0, 40)}"`)
+        .soft(
+          Math.abs(line.right - para.contentRight),
+          `${para.paragraph}: "${line.text.slice(0, 40)}"`,
+        )
         .toBeLessThan(0.5);
     }
   }
 });
 
-test("lastLineMinWidth: 1 justifies paragraph endings flush (rectangular paragraphs)", async ({ page }) => {
+test("lastLineMinWidth: 1 justifies paragraph endings flush (rectangular paragraphs)", async ({
+  page,
+}) => {
   // Control: with the option explicitly OFF (it defaults to 0.33 now) at
   // least one fixture ending must be genuinely short, or the flush
   // assertions below would pass vacuously.
@@ -76,7 +87,10 @@ test("lastLineMinWidth: 1 justifies paragraph endings flush (rectangular paragra
   for (const para of after) {
     for (const line of para.lines) {
       expect
-        .soft(Math.abs(line.right - para.contentRight), `${para.paragraph}: "${line.text.slice(0, 40)}"`)
+        .soft(
+          Math.abs(line.right - para.contentRight),
+          `${para.paragraph}: "${line.text.slice(0, 40)}"`,
+        )
         .toBeLessThan(0.5);
     }
   }
@@ -182,7 +196,9 @@ test("one-line native elements promote and demote as their measure changes", asy
       onRelayout: () => relayouts++,
     });
     await controller.ready;
-    Object.assign(window, { __singleLineCase: { wrapper, p, controller, before, relayouts: () => relayouts } });
+    Object.assign(window, {
+      __singleLineCase: { wrapper, p, controller, before, relayouts: () => relayouts },
+    });
     return {
       enhanced: p.hasAttribute("data-justif"),
       html: p.innerHTML,
@@ -196,7 +212,8 @@ test("one-line native elements promote and demote as their measure changes", asy
   expect(initial.relayouts).toBe(0);
 
   await page.evaluate(() => {
-    const c = (window as unknown as { __singleLineCase: { wrapper: HTMLElement } }).__singleLineCase;
+    const c = (window as unknown as { __singleLineCase: { wrapper: HTMLElement } })
+      .__singleLineCase;
     c.wrapper.style.width = "230px";
   });
   await page.waitForFunction(() =>
@@ -215,7 +232,8 @@ test("one-line native elements promote and demote as their measure changes", asy
   expect(narrow.relayouts).toBe(1);
 
   await page.evaluate(() => {
-    const c = (window as unknown as { __singleLineCase: { wrapper: HTMLElement } }).__singleLineCase;
+    const c = (window as unknown as { __singleLineCase: { wrapper: HTMLElement } })
+      .__singleLineCase;
     c.wrapper.style.width = "1000px";
   });
   await page.waitForFunction(
@@ -247,7 +265,9 @@ test("one-line native elements promote and demote as their measure changes", asy
   expect(wideAgain.relayouts).toBe(2);
 });
 
-test("lastLineMinWidth never renders a shorter ending than OFF (real-text sweep)", async ({ page }) => {
+test("lastLineMinWidth never renders a shorter ending than OFF (real-text sweep)", async ({
+  page,
+}) => {
   // Regression for the bounded-fallback plateau inversion: capped ending
   // costs tie, and before the compare-and-pick fallback the tie resolved
   // against a different candidate set than OFF's, sometimes choosing
@@ -315,10 +335,18 @@ test("text-indent paragraphs: indented first line, all lines flush", async ({ pa
     "far hills and the fields grow dark and still and the last light fades " +
     "from the evening sky.";
   for (const c of [
-    { name: "positive indent", style: "width:416px; text-indent: 2em; font-family: Georgia, serif", delta: 32 },
+    {
+      name: "positive indent",
+      style: "width:416px; text-indent: 2em; font-family: Georgia, serif",
+      delta: 32,
+    },
     // The classic hanging-indent idiom — padding-left gives the negative
     // indent room to start left of the other lines' edge.
-    { name: "hanging indent", style: "width:416px; text-indent: -24px; padding-left: 24px; font-family: Georgia, serif", delta: -24 },
+    {
+      name: "hanging indent",
+      style: "width:416px; text-indent: -24px; padding-left: 24px; font-family: Georgia, serif",
+      delta: -24,
+    },
   ]) {
     await page.evaluate(
       async ([style, content]) => {
@@ -350,7 +378,10 @@ test("text-indent paragraphs: indented first line, all lines flush", async ({ pa
     for (const [i, line] of g.lines.entries()) {
       if (i === g.lines.length - 1) continue;
       expect
-        .soft(Math.abs(line.right - g.contentRight), `${c.name}: line ${i} "${line.texts.slice(0, 5).join(" ")}"`)
+        .soft(
+          Math.abs(line.right - g.contentRight),
+          `${c.name}: line ${i} "${line.texts.slice(0, 5).join(" ")}"`,
+        )
         .toBeLessThan(1.5);
     }
   }

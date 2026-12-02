@@ -16,13 +16,33 @@ import { expect, test } from "@playwright/test";
 
 /** Content shapes with materially different enhancement paths. */
 const PARAGRAPHS = [
-  { id: "soak-plain", html: "The extraordinarily complicated development of unquestionably international typographical conventions demonstrates considerable responsibility, naturally, whenever compositors compare alternatives with one another." },
-  { id: "soak-inline", html: "A paragraph with <em>emphasis</em>, a <a href='#x'>link</a>, and <code>inline_code()</code> that must survive being taken apart and put back together again by every single re-read." },
-  { id: "soak-quotes", html: "“Alpha beta gamma delta epsilon zeta,” she said, and the sentence continues past the margin with commas, full stops. And more besides." },
-  { id: "soak-break", html: "A line that ends deliberately<br>and continues underneath it, which is the hard-break path through the breaker and the writer both." },
+  {
+    id: "soak-plain",
+    html: "The extraordinarily complicated development of unquestionably international typographical conventions demonstrates considerable responsibility, naturally, whenever compositors compare alternatives with one another.",
+  },
+  {
+    id: "soak-inline",
+    html: "A paragraph with <em>emphasis</em>, a <a href='#x'>link</a>, and <code>inline_code()</code> that must survive being taken apart and put back together again by every single re-read.",
+  },
+  {
+    id: "soak-quotes",
+    html: "“Alpha beta gamma delta epsilon zeta,” she said, and the sentence continues past the margin with commas, full stops. And more besides.",
+  },
+  {
+    id: "soak-break",
+    html: "A line that ends deliberately<br>and continues underneath it, which is the hard-break path through the breaker and the writer both.",
+  },
   { id: "soak-short", html: "“Short enough for one line.”" },
-  { id: "soak-cjk", html: "吾輩は猫である。名前はまだ無い。どこで生れたかとんと見当がつかぬ。何でも薄暗いじめじめした所でニャーニャー泣いていた事だけは記憶している。", lang: "ja" },
-  { id: "soak-rtl", html: "ויאמר אלהים יהי רקיע בתוך המים ויהי מבדיל בין מים למים. ויעש אלהים את הרקיע ויבדל בין המים אשר מתחת לרקיע.", dir: "rtl" },
+  {
+    id: "soak-cjk",
+    html: "吾輩は猫である。名前はまだ無い。どこで生れたかとんと見当がつかぬ。何でも薄暗いじめじめした所でニャーニャー泣いていた事だけは記憶している。",
+    lang: "ja",
+  },
+  {
+    id: "soak-rtl",
+    html: "ויאמר אלהים יהי רקיע בתוך המים ויהי מבדיל בין מים למים. ויעש אלהים את הרקיע ויבדל בין המים אשר מתחת לרקיע.",
+    dir: "rtl",
+  },
 ];
 
 /** One author change each round. Some of these make a paragraph ineligible — the
@@ -281,9 +301,7 @@ test("the drop-in survives randomised author CSS churn", { tag: "@timing" }, asy
     const sheet = document.createElement("style");
     document.head.append(sheet);
     const paragraphs = [...document.querySelectorAll<HTMLElement>(".col p")];
-    const text = new Map(
-      paragraphs.map((p) => [p.id, p.textContent!.replace(/\s+/g, " ").trim()]),
-    );
+    const text = new Map(paragraphs.map((p) => [p.id, p.textContent!.replace(/\s+/g, " ").trim()]));
     const global = window as Window & { justif?: { controllers: unknown[] } };
 
     let seed = 0x1f2e3d4c;

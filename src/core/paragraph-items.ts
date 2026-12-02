@@ -23,7 +23,13 @@ export function withSums(items: Item[], runs: readonly RunMetrics[]): ParagraphI
   for (let i = 0; i < n; i++) {
     const it = items[i]!;
     lastBoxBefore[i + 1] = it.type === ItemType.Box ? i : lastBoxBefore[i]!;
-    let w = 0, y = 0, yFil = 0, z = 0, ey = 0, ez = 0, ty = 0;
+    let w = 0,
+      y = 0,
+      yFil = 0,
+      z = 0,
+      ey = 0,
+      ez = 0,
+      ty = 0;
     if (it.type === ItemType.Box) {
       w = it.width;
       ey = it.expStretch;

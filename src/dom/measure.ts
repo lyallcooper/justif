@@ -361,7 +361,7 @@ export function probeAdvance(font: string, text: string): number {
   }
   probeCtx.font = font;
   let width = 0;
-  for (let at = 0; at < text.length; ) {
+  for (let at = 0; at < text.length;) {
     let end = Math.min(text.length, at + 2048);
     const code = text.charCodeAt(end - 1);
     if (code >= 0xd800 && code <= 0xdbff && end < text.length) end++;
@@ -776,7 +776,10 @@ export function measureInkBearings(ch: string, spec: FontSpec): { l: number; r: 
     const glyph = m.width - tracking;
     if (glyph > 0) {
       const scale = (rendered - spec.letterSpacingPx) / glyph;
-      bearings = { l: bearings.l * scale, r: Math.max(0, (bearings.r - tracking) * scale + tracking) };
+      bearings = {
+        l: bearings.l * scale,
+        r: Math.max(0, (bearings.r - tracking) * scale + tracking),
+      };
     }
   }
   perFont.set(ch, bearings);

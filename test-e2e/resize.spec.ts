@@ -65,7 +65,12 @@ test("content-visibility paragraphs get corrected when scrolled into view", asyn
 });
 
 test("resize re-layouts through the ResizeObserver fast path", async ({ page }) => {
-  await enhance(page, { hyphenate: true, protrusion: false, hangingPunctuation: "none", expansion: false });
+  await enhance(page, {
+    hyphenate: true,
+    protrusion: false,
+    hangingPunctuation: "none",
+    expansion: false,
+  });
   const before = await readGeometry(page);
   await page.evaluate(() => {
     document.getElementById("host")!.style.width = "340px";
@@ -82,7 +87,10 @@ test("resize re-layouts through the ResizeObserver fast path", async ({ page }) 
     for (const line of para.lines) {
       if (line.last) continue;
       expect
-        .soft(Math.abs(line.right - para.contentRight), `${para.paragraph}: "${line.text.slice(0, 40)}"`)
+        .soft(
+          Math.abs(line.right - para.contentRight),
+          `${para.paragraph}: "${line.text.slice(0, 40)}"`,
+        )
         .toBeLessThan(0.5);
     }
   }
@@ -96,8 +104,7 @@ test("transformed resize measurements stay in one coordinate space", async ({ pa
     const wrapper = document.createElement("div");
     wrapper.style.cssText = "transform:scale(1.5);transform-origin:top left";
     const p = document.createElement("p");
-    p.style.cssText =
-      "box-sizing:border-box;width:400px;padding:10px;font:17px/1.4 Georgia,serif";
+    p.style.cssText = "box-sizing:border-box;width:400px;padding:10px;font:17px/1.4 Georgia,serif";
     p.textContent =
       "A transformed paragraph must keep ResizeObserver and correction geometry in the same " +
       "coordinate space without acquiring an unrelated intrinsic-size guard after every resize.";
@@ -209,7 +216,10 @@ test("observeResize:false applies wrap-guarantee corrections before returning", 
     for (const line of para.lines) {
       if (line.last) continue;
       expect
-        .soft(Math.abs(line.right - para.contentRight), `${para.paragraph}: "${line.text.slice(0, 40)}"`)
+        .soft(
+          Math.abs(line.right - para.contentRight),
+          `${para.paragraph}: "${line.text.slice(0, 40)}"`,
+        )
         .toBeLessThan(0.5);
     }
   }
@@ -222,7 +232,12 @@ test("refresh() during queued corrections does not strand stale entries", async 
   // re-patch, clobber the fresh entries, and re-park forever (detached nodes
   // measure all-zero rects, classifying as "hidden") — poisoning the
   // correction queue for every later resize.
-  await enhance(page, { hyphenate: true, protrusion: false, hangingPunctuation: "none", expansion: false });
+  await enhance(page, {
+    hyphenate: true,
+    protrusion: false,
+    hangingPunctuation: "none",
+    expansion: false,
+  });
   await waitForQuiescence(page);
   await page.evaluate(async () => {
     const host = document.getElementById("host")!;
@@ -252,7 +267,10 @@ test("refresh() during queued corrections does not strand stale entries", async 
       for (const line of para.lines) {
         if (line.last) continue;
         expect
-          .soft(Math.abs(line.right - para.contentRight), `${para.paragraph}: "${line.text.slice(0, 40)}"`)
+          .soft(
+            Math.abs(line.right - para.contentRight),
+            `${para.paragraph}: "${line.text.slice(0, 40)}"`,
+          )
           .toBeLessThan(1.5);
       }
     }

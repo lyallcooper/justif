@@ -12,7 +12,12 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("find-in-page matches phrases across line breaks", async ({ page }) => {
-  await enhance(page, { hyphenate: true, protrusion: false, hangingPunctuation: "none", expansion: false });
+  await enhance(page, {
+    hyphenate: true,
+    protrusion: false,
+    hangingPunctuation: "none",
+    expansion: false,
+  });
   const result = await page.evaluate(() => {
     // Build a cross-line phrase from rendered geometry: last word of line 1
     // + first word of line 2 of p1. __justifLines orders each line's texts
@@ -81,12 +86,7 @@ test("copy cleanup removes line-boundary spaces for every range shape", async ({
       sel.removeAllRanges();
       return result;
     };
-    const range = (
-      start: Node,
-      startOffset: number,
-      end: Node,
-      endOffset: number,
-    ): Range => {
+    const range = (start: Node, startOffset: number, end: Node, endOffset: number): Range => {
       const result = document.createRange();
       result.setStart(start, startOffset);
       result.setEnd(end, endOffset);
@@ -99,7 +99,9 @@ test("copy cleanup removes line-boundary spaces for every range shape", async ({
     const leadingElement = copy([range(p, boundaryIndex, followingText, followingText.length)]);
     // The start endpoint contributes no text; the boundary is the first
     // non-empty text node in the copied range.
-    const leadingEmpty = copy([range(previousText, previousText.length, followingText, followingText.length)]);
+    const leadingEmpty = copy([
+      range(previousText, previousText.length, followingText, followingText.length),
+    ]);
 
     // Mirror the three shapes at the range end.
     const trailingText = copy([range(previousText, 0, boundary, 1)]);
@@ -396,13 +398,13 @@ test("copied HTML carries the author's markup, not the layout scaffolding", asyn
     p.setAttribute("style", "width: 210px; color: rgb(1, 2, 3);");
     p.innerHTML =
       '<code style="background:#eee;padding:0 7px">justify()</code> calls ' +
-      "<code style=\"background:#eee\">fetch()</code> and " +
-      "<code style=\"background:#eee\">read()</code> may each return early, so " +
-      "every caller of <code style=\"background:#eee\">open()</code> has to check " +
-      "for <code style=\"background:#eee\">null</code> before it touches " +
-      "<code style=\"background:#eee\">data</code>, and only then hand it on to " +
-      "<code style=\"background:#eee\">write()</code> for the final " +
-      "<code style=\"background:#eee\">flush()</code> of the stream.";
+      '<code style="background:#eee">fetch()</code> and ' +
+      '<code style="background:#eee">read()</code> may each return early, so ' +
+      'every caller of <code style="background:#eee">open()</code> has to check ' +
+      'for <code style="background:#eee">null</code> before it touches ' +
+      '<code style="background:#eee">data</code>, and only then hand it on to ' +
+      '<code style="background:#eee">write()</code> for the final ' +
+      '<code style="background:#eee">flush()</code> of the stream.';
     document.getElementById("host")!.append(p);
   });
   const source = await page.evaluate(() => {

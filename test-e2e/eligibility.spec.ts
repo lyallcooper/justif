@@ -157,7 +157,10 @@ test("paragraphs that are flex, grid or box-less containers stay native", async 
     "inline-table",
   ];
   const markup = declined
-    .map((display) => `<p data-case="${display}" style="${CASE_STYLE};display:${display}">${PROSE}</p>`)
+    .map(
+      (display) =>
+        `<p data-case="${display}" style="${CASE_STYLE};display:${display}">${PROSE}</p>`,
+    )
     .join("");
   const result = await verdicts(page, markup);
   for (const display of declined) {
@@ -190,12 +193,9 @@ test("scripts whose line breaks need dictionary or syllable segmentation stay na
   // only at spaces, so it would set each run of words as one overfull box.
   const samples: Record<string, string> = {
     thai: "ประเทศไทยเป็นประเทศในภูมิภาคเอเชียตะวันออกเฉียงใต้ มีพรมแดนติดกับประเทศเพื่อนบ้านหลายประเทศ",
-    khmer:
-      "ព្រះរាជាណាចក្រកម្ពុជាជាប្រទេសមួយនៅអាស៊ីអាគ្នេយ៍ ដែលមានព្រំដែនជាប់នឹងប្រទេសថៃ ឡាវ និងវៀតណាម",
-    myanmar:
-      "မြန်မာနိုင်ငံသည်အရှေ့တောင်အာရှတွင်တည်ရှိသောနိုင်ငံတစ်ခုဖြစ်ပြီး အိန္ဒိယနှင့်တရုတ်နိုင်ငံတို့ကြားတွင်ရှိသည်",
-    tibetan:
-      "བོད་ཀྱི་སྐད་ཡིག་ནི་བོད་ཡུལ་དང་ཧི་མ་ལ་ཡའི་ཁུལ་གྱི་མི་རྣམས་ཀྱིས་བེད་སྤྱོད་གཏོང་བའི་སྐད་ཡིག་ཅིག་ཡིན།",
+    khmer: "ព្រះរាជាណាចក្រកម្ពុជាជាប្រទេសមួយនៅអាស៊ីអាគ្នេយ៍ ដែលមានព្រំដែនជាប់នឹងប្រទេសថៃ ឡាវ និងវៀតណាម",
+    myanmar: "မြန်မာနိုင်ငံသည်အရှေ့တောင်အာရှတွင်တည်ရှိသောနိုင်ငံတစ်ခုဖြစ်ပြီး အိန္ဒိယနှင့်တရုတ်နိုင်ငံတို့ကြားတွင်ရှိသည်",
+    tibetan: "བོད་ཀྱི་སྐད་ཡིག་ནི་བོད་ཡུལ་དང་ཧི་མ་ལ་ཡའི་ཁུལ་གྱི་མི་རྣམས་ཀྱིས་བེད་སྤྱོད་གཏོང་བའི་སྐད་ཡིག་ཅིག་ཡིན།",
     taitham: "ᨣᩤᩴᨾᩯᩬᩢᨠ᩠ᨡᩁᨵᨾ᩠ᨾᩃ᩶ᩣᨶᨶᩤ ᨣᩤᩴᨾᩯᩬᩢᨠ᩠ᨡᩁᨵᨾ᩠ᨾᩃ᩶ᩣᨶᨶᩤ",
   };
   const markup = Object.entries(samples)
@@ -396,7 +396,10 @@ test("an atomic box with an image still sizing itself stays native", async ({ pa
       onSkip: (el: HTMLElement, reason: string) => reasons.set(el, reason),
     });
     return Object.fromEntries(
-      cases.map((el) => [el.dataset.case!, { enhanced: el.hasAttribute("data-justif"), reason: reasons.get(el) ?? null }]),
+      cases.map((el) => [
+        el.dataset.case!,
+        { enhanced: el.hasAttribute("data-justif"), reason: reasons.get(el) ?? null },
+      ]),
     );
   }, markup);
   expect(declined["undimensioned"]!.enhanced).toBe(false);
@@ -647,9 +650,7 @@ test("onSkip reports one reason per declined paragraph", async ({ page }) => {
   expect(reasons.skips["stretch"]).toContain("font-stretch");
 });
 
-test("Unicode line and paragraph separators leave paragraphs native", async ({
-  page,
-}) => {
+test("Unicode line and paragraph separators leave paragraphs native", async ({ page }) => {
   const sources = [
     "A line separator\u2028must remain under native browser layout.",
     "A paragraph separator\u2029must remain under native browser layout.",
@@ -669,16 +670,12 @@ test("Unicode line and paragraph separators leave paragraphs native", async ({
 
   await enhance(page, {}, "#forced-separator-host p");
 
-  const result = await page
-    .locator("#forced-separator-host p")
-    .evaluateAll((paragraphs) =>
-      paragraphs.map((p) => ({
-        enhanced: p.hasAttribute("data-justif"),
-        text: p.textContent,
-        segments: p.querySelectorAll(".justif-seg").length,
-      })),
-    );
-  expect(result).toEqual(
-    sources.map((text) => ({ enhanced: false, text, segments: 0 })),
+  const result = await page.locator("#forced-separator-host p").evaluateAll((paragraphs) =>
+    paragraphs.map((p) => ({
+      enhanced: p.hasAttribute("data-justif"),
+      text: p.textContent,
+      segments: p.querySelectorAll(".justif-seg").length,
+    })),
   );
+  expect(result).toEqual(sources.map((text) => ({ enhanced: false, text, segments: 0 })));
 });

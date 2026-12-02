@@ -29,12 +29,7 @@ describe("publishing the release tarball", () => {
     expect(result.output).toContain("visible with the expected integrity");
     expect(result.status).toBe(0);
     expect(commands(result.calls)).toEqual(["view", "publish", "view"]);
-    expect(result.calls[0]).toEqual([
-      "view",
-      "justif@1.2.3",
-      "dist.integrity",
-      "--json",
-    ]);
+    expect(result.calls[0]).toEqual(["view", "justif@1.2.3", "dist.integrity", "--json"]);
     expect(result.calls[1]).toEqual([
       "publish",
       sandbox.tarball,
@@ -69,11 +64,7 @@ describe("publishing the release tarball", () => {
   it("requires a well-formed package spec", () => {
     const base = ["--tarball", "a.tgz", "--integrity", "sha512-a"];
     expect(() => parseArgs(base)).toThrow("Usage");
-    expect(() => parseArgs([...base, "--spec", "justif@"])).toThrow(
-      "Invalid package spec",
-    );
-    expect(parseArgs([...base, "--spec", "justif@1.2.3-rc.1"]).spec).toBe(
-      "justif@1.2.3-rc.1",
-    );
+    expect(() => parseArgs([...base, "--spec", "justif@"])).toThrow("Invalid package spec");
+    expect(parseArgs([...base, "--spec", "justif@1.2.3-rc.1"]).spec).toBe("justif@1.2.3-rc.1");
   });
 });

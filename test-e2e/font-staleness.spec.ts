@@ -203,7 +203,12 @@ test("a font event after a silent width change re-measures, though no face chang
   // against, or it re-lays out from stale widths and then adopts the new
   // ones as its baseline, after which nothing would ever correct it.
   const release = await gateFont(page, "stale-after-event");
-  await startControllers(page, "StaleAfterEvent", "/demo/fonts/Junicode-Roman.ttf?stale-after-event", 1);
+  await startControllers(
+    page,
+    "StaleAfterEvent",
+    "/demo/fonts/Junicode-Roman.ttf?stale-after-event",
+    1,
+  );
   release();
   expect(await allReady(page)).toBe(1);
   await waitForQuiescence(page);
@@ -216,7 +221,10 @@ test("a font event after a silent width change re-measures, though no face chang
   const after = await report(page);
   const expected = await refreshed(page);
 
-  expect(expected[0]!.lines.length, "fixture did not produce a multi-line paragraph").toBeGreaterThan(2);
+  expect(
+    expected[0]!.lines.length,
+    "fixture did not produce a multi-line paragraph",
+  ).toBeGreaterThan(2);
   expect(after[0]!.enhanced).toBe(true);
   expect(after[0]!.lines, "re-laid out from widths measured before the change").toEqual(
     expected[0]!.lines,
@@ -262,14 +270,18 @@ async function expectCurrent(page: Page, what: string): Promise<void> {
   const after = await report(page);
   const expected = await refreshed(page);
   for (const [i, para] of after.entries()) {
-    expect(expected[i]!.lines.length, "fixture did not produce a multi-line paragraph")
-      .toBeGreaterThan(2);
+    expect(
+      expected[i]!.lines.length,
+      "fixture did not produce a multi-line paragraph",
+    ).toBeGreaterThan(2);
     expect(para.enhanced, `paragraph ${i} was given back to the engine`).toBe(true);
-    expect(para.lines, `paragraph ${i}: ${what} used widths measured before the change`)
-      .toEqual(expected[i]!.lines);
+    expect(para.lines, `paragraph ${i}: ${what} used widths measured before the change`).toEqual(
+      expected[i]!.lines,
+    );
     for (const [li, gap] of para.gaps.entries()) {
-      expect(Math.abs(gap - expected[i]!.gaps[li]!), `paragraph ${i}, line ${li}`)
-        .toBeLessThan(0.5);
+      expect(Math.abs(gap - expected[i]!.gaps[li]!), `paragraph ${i}, line ${li}`).toBeLessThan(
+        0.5,
+      );
     }
   }
 }
@@ -325,7 +337,9 @@ test("a resize that finds a silent change re-measures what it did not reach, qui
     document.getElementById("host")!.style.width = "400px";
   });
   await expectCurrent(page, "the resize");
-  errors.push(...(await page.evaluate(() => (window as unknown as { __errors: string[] }).__errors)));
+  errors.push(
+    ...(await page.evaluate(() => (window as unknown as { __errors: string[] }).__errors)),
+  );
   expect(errors).toEqual([]);
 });
 
@@ -359,9 +373,7 @@ test("applyLayoutOptions() after a silent width change re-measures", async ({ pa
   await expectCurrent(page, "applyLayoutOptions()");
 });
 
-test("an object resized by its image after a silent width change re-measures", async ({
-  page,
-}) => {
+test("an object resized by its image after a silent width change re-measures", async ({ page }) => {
   // An image settling inside an atomic box re-lays out its paragraph from the
   // measurements on record, with only the object's width refreshed.
   let release!: () => void;
@@ -526,7 +538,10 @@ test("a full-page screenshot's fallback switch is followed by the resize it come
 
   await page.screenshot({ fullPage: true });
   await waitForQuiescence(page, "#he");
-  const moved = await page.evaluate((before) => Math.abs(window.__hebrew!.advance() - before), before);
+  const moved = await page.evaluate(
+    (before) => Math.abs(window.__hebrew!.advance() - before),
+    before,
+  );
   // The switch is between system fonts, so it depends on which ones the
   // machine has: macOS goes from Lucida Grande to Times New Roman.
   test.skip(moved < 1, "this machine's Hebrew fallback did not switch during the capture");

@@ -1,8 +1,22 @@
 // Remember control settings across refreshes. Restore before the first
 // setSample()/apply() so the initial render already uses them.
 const PARAM_STORE = "justif-demo-params";
-export const PARAM_IDS = ["sample", "font", "measure", "hyphenate", "protrusion", "hangpunct",
-                          "expansion", "tracking", "lastline", "lastlinefit", "pretty", "blur", "rulers", "deviation"];
+export const PARAM_IDS = [
+  "sample",
+  "font",
+  "measure",
+  "hyphenate",
+  "protrusion",
+  "hangpunct",
+  "expansion",
+  "tracking",
+  "lastline",
+  "lastlinefit",
+  "pretty",
+  "blur",
+  "rulers",
+  "deviation",
+];
 
 /** Puts the saved settings back into their controls and returns everything
  * saved, or null when nothing (readable) was. */
@@ -16,8 +30,9 @@ export function restoreSavedParams() {
       // stacks stored the bare ui-*/system-ui keyword; match it to the
       // option that now starts with it.
       if (/^(ui-serif|system-ui|ui-monospace)$/.test(saved.font ?? "")) {
-        const opt = [...document.getElementById("font").options]
-          .find((o) => o.value.startsWith(saved.font));
+        const opt = [...document.getElementById("font").options].find((o) =>
+          o.value.startsWith(saved.font),
+        );
         if (opt !== undefined) saved.font = opt.value;
       }
       // "avoid short last lines" was a checkbox before it became a slider:
@@ -40,7 +55,9 @@ export function restoreSavedParams() {
         }
       }
     }
-  } catch { /* corrupt or unavailable storage: fall through to defaults */ }
+  } catch {
+    /* corrupt or unavailable storage: fall through to defaults */
+  }
   return savedParams;
 }
 
@@ -55,11 +72,15 @@ export function saveParams(extra) {
   Object.assign(state, extra);
   try {
     localStorage.setItem(PARAM_STORE, JSON.stringify(state));
-  } catch { /* private mode / quota: settings just won't persist */ }
+  } catch {
+    /* private mode / quota: settings just won't persist */
+  }
 }
 
 export function clearSavedParams() {
   try {
     localStorage.removeItem(PARAM_STORE);
-  } catch { /* nothing to clear */ }
+  } catch {
+    /* nothing to clear */
+  }
 }

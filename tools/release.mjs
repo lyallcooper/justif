@@ -10,12 +10,7 @@ import {
 } from "./release-metadata.mjs";
 import { Interrupted, waitForCi } from "./wait-for-ci.mjs";
 
-const RELEASE_FILES = [
-  "package.json",
-  "package-lock.json",
-  "CHANGELOG.md",
-  "README.md",
-];
+const RELEASE_FILES = ["package.json", "package-lock.json", "CHANGELOG.md", "README.md"];
 const BUMPS = new Set(["patch", "minor", "major"]);
 const FLAGS = new Set(["--dry-run", "--yes", "-y"]);
 
@@ -41,12 +36,8 @@ function run(command, args, options = {}) {
   });
   if (result.signal) throw new Interrupted(result.signal);
   if (result.status !== 0) {
-    const detail = options.capture
-      ? `\n${result.stderr.trim() || result.stdout.trim()}`
-      : "";
-    throw new Error(
-      `${command} ${args.join(" ")} failed with exit code ${result.status}${detail}`,
-    );
+    const detail = options.capture ? `\n${result.stderr.trim() || result.stdout.trim()}` : "";
+    throw new Error(`${command} ${args.join(" ")} failed with exit code ${result.status}${detail}`);
   }
   return options.capture ? result.stdout.trimEnd() : "";
 }
@@ -80,19 +71,11 @@ function assertMain() {
 
 function authenticateAndFetch() {
   run("gh", ["auth", "status"]);
-  git([
-    "fetch",
-    "origin",
-    "+refs/heads/main:refs/remotes/origin/main",
-    "--tags",
-  ]);
+  git(["fetch", "origin", "+refs/heads/main:refs/remotes/origin/main", "--tags"]);
 }
 
 function assertExpectedChanges() {
-  const changed = git(
-    ["status", "--porcelain", "--untracked-files=all"],
-    { capture: true },
-  )
+  const changed = git(["status", "--porcelain", "--untracked-files=all"], { capture: true })
     .split("\n")
     .filter(Boolean)
     .map((line) => line.slice(3).split(" -> ").at(-1) ?? "")
@@ -106,20 +89,13 @@ function assertExpectedChanges() {
  */
 function assertReleasePaths(paths, context) {
   const expected = [...RELEASE_FILES].sort();
-  if (
-    paths.length !== expected.length ||
-    paths.some((path, index) => path !== expected[index])
-  ) {
-    throw new Error(
-      `${context} unexpected files: ${paths.join(", ") || "(none)"}`,
-    );
+  if (paths.length !== expected.length || paths.some((path, index) => path !== expected[index])) {
+    throw new Error(`${context} unexpected files: ${paths.join(", ") || "(none)"}`);
   }
 }
 
 function takeSnapshots() {
-  snapshots = new Map(
-    RELEASE_FILES.map((path) => [path, readFileSync(path)]),
-  );
+  snapshots = new Map(RELEASE_FILES.map((path) => [path, readFileSync(path)]));
 }
 
 function restoreSnapshots() {
@@ -144,9 +120,7 @@ async function confirmRelease(version, assumeYes) {
     return true;
   }
   if (!input.isTTY || !output.isTTY) {
-    throw new Error(
-      "Confirmation requires an interactive terminal; pass --yes to skip the prompt",
-    );
+    throw new Error("Confirmation requires an interactive terminal; pass --yes to skip the prompt");
   }
   const prompt = createInterface({ input, output });
   try {
@@ -181,19 +155,16 @@ function headSha() {
  */
 function ensureTag(version, sha) {
   const tag = `v${version}`;
-  const existing = spawnSync(
-    "git",
-    ["rev-parse", "--verify", "--quiet", `${tag}^{}`],
-    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
-  );
+  const existing = spawnSync("git", ["rev-parse", "--verify", "--quiet", `${tag}^{}`], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  });
   if (existing.status === 0) {
     const tagType = git(["cat-file", "-t", `refs/tags/${tag}`], {
       capture: true,
     });
     if (tagType !== "tag") {
-      throw new Error(
-        `${tag} already exists as a lightweight tag; it will not be replaced`,
-      );
+      throw new Error(`${tag} already exists as a lightweight tag; it will not be replaced`);
     }
     if (existing.stdout.trim() !== sha) {
       throw new Error(
@@ -205,9 +176,7 @@ function ensureTag(version, sha) {
     git(["tag", "-a", tag, "-m", `justif ${version}`, sha]);
   }
   git(["push", "origin", `refs/tags/${tag}`]);
-  console.log(
-    `Pushed ${tag}; GitHub Actions will publish npm and create the GitHub release`,
-  );
+  console.log(`Pushed ${tag}; GitHub Actions will publish npm and create the GitHub release`);
 }
 
 /**
@@ -230,12 +199,7 @@ async function prepareRelease(bump, dryRun, assumeYes) {
 
   takeSnapshots();
   mutated = true;
-  run("npm", [
-    "version",
-    bump,
-    "--no-git-tag-version",
-    "--ignore-scripts",
-  ]);
+  run("npm", ["version", bump, "--no-git-tag-version", "--ignore-scripts"]);
   const version = packageJson().version;
   const changelog = promoteUnreleased(
     readFileSync("CHANGELOG.md", "utf8"),
@@ -277,10 +241,9 @@ async function prepareRelease(bump, dryRun, assumeYes) {
   git(["commit", "-m", `Release ${version}`]);
   committed = true;
   staged = false;
-  const committedFiles = git(
-    ["diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD"],
-    { capture: true },
-  )
+  const committedFiles = git(["diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD"], {
+    capture: true,
+  })
     .split("\n")
     .filter(Boolean)
     .sort();
@@ -300,9 +263,7 @@ async function resumeRelease() {
   const version = packageJson().version;
   const subject = git(["log", "-1", "--format=%s"], { capture: true });
   if (subject !== `Release ${version}`) {
-    throw new Error(
-      `HEAD is not the “Release ${version}” commit; refusing to tag unrelated work`,
-    );
+    throw new Error(`HEAD is not the “Release ${version}” commit; refusing to tag unrelated work`);
   }
   validateReleaseMetadata({
     tag: `v${version}`,
@@ -311,16 +272,13 @@ async function resumeRelease() {
     readme: readFileSync("README.md", "utf8"),
   });
 
-  const [behind, ahead] = git(
-    ["rev-list", "--left-right", "--count", "origin/main...HEAD"],
-    { capture: true },
-  )
+  const [behind, ahead] = git(["rev-list", "--left-right", "--count", "origin/main...HEAD"], {
+    capture: true,
+  })
     .split(/\s+/)
     .map(Number);
   if (behind !== 0 || ahead === undefined || ahead > 1) {
-    throw new Error(
-      `main has diverged from origin/main (behind ${behind}, ahead ${ahead})`,
-    );
+    throw new Error(`main has diverged from origin/main (behind ${behind}, ahead ${ahead})`);
   }
 
   run("npm", ["run", "typecheck"]);

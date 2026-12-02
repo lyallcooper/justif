@@ -11,14 +11,11 @@ import { spawnSync } from "node:child_process";
  * the TypeScript under test-e2e, deliberately does not.
  */
 export default function globalSetup() {
-  const result = spawnSync(
-    "npx",
-    ["tsup", "--config", "test-e2e/tsup.optical.config.ts"],
-    { stdio: "inherit", shell: process.platform === "win32" },
-  );
+  const result = spawnSync("npx", ["tsup", "--config", "test-e2e/tsup.optical.config.ts"], {
+    stdio: "inherit",
+    shell: process.platform === "win32",
+  });
   if (result.status !== 0) {
-    throw new Error(
-      `Building the e2e measurement bundle failed with exit code ${result.status}`,
-    );
+    throw new Error(`Building the e2e measurement bundle failed with exit code ${result.status}`);
   }
 }

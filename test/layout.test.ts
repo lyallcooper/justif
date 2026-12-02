@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest";
 import { breakParagraph } from "../src/core/breaker.js";
 import { buildItems } from "../src/core/items.js";
 import { layoutLines } from "../src/core/layout.js";
-import { defaultBreakOptions, defaultBuildOptions, ItemType, type Line } from "../src/core/types.js";
+import {
+  defaultBreakOptions,
+  defaultBuildOptions,
+  ItemType,
+  type Line,
+} from "../src/core/types.js";
 import { frogKing } from "./fixtures/frogKing.js";
 import { mockMeasure, mockRun } from "./helpers/mock.js";
 
@@ -187,7 +192,8 @@ describe("lastLineMinWidth floor with continuous expansion", () => {
       const it = para.items[i]!;
       if (it.type === ItemType.Box) {
         width += it.width;
-        width += pct >= 0 ? it.expStretch * (pct / (100 * max)) : -it.expShrink * (-pct / (100 * shrink));
+        width +=
+          pct >= 0 ? it.expStretch * (pct / (100 * max)) : -it.expShrink * (-pct / (100 * shrink));
         width += line.trackRatio * (line.trackRatio >= 0 ? it.trackStretch : it.trackShrink);
       } else if (it.type === ItemType.Glue && it.stretchFil === 0) {
         width += it.width + line.glueRatio * (line.glueRatio >= 0 ? it.stretch : it.shrink);

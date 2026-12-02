@@ -485,9 +485,9 @@ test("an author hyphens change right after a re-read is not swallowed", async ({
     document.getElementById("a")!.style.letterSpacing = "0.4px";
   });
   await expect.poll(() => hyphenCount(page, "b")).toBe(0);
-  expect(
-    await page.evaluate(() => document.getElementById("b")!.hasAttribute("data-justif")),
-  ).toBe(true);
+  expect(await page.evaluate(() => document.getElementById("b")!.hasAttribute("data-justif"))).toBe(
+    true,
+  );
 });
 
 test("an author's inline write over a masked property is honoured", async ({ page }) => {
@@ -574,67 +574,73 @@ function stopChurn(page: Page): Promise<void> {
   });
 }
 
-test("an unrelated per-frame style animation costs at most a slice of comparisons a frame", { tag: "@timing" }, async ({
-  page,
-}) => {
-  test.setTimeout(60_000);
-  await open(page, CHURN_PAGE);
-  await bootLive(page);
-  await frames(page, 30);
-  await countRescans(page);
-  const churnFrames = 60;
-  const reads = await page.evaluate(async (count) => {
-    // Every comparison starts with one computed-style read of the paragraph.
-    let reads = 0;
-    const original = window.getComputedStyle;
-    window.getComputedStyle = (el, pseudo) => {
-      if (el instanceof HTMLParagraphElement) reads++;
-      return original.call(window, el, pseudo);
-    };
-    const header = document.getElementById("hdr")!;
-    for (let i = 0; i < count; i++) {
-      header.style.transform = `translateY(${i % 7}px)`;
-      await new Promise(requestAnimationFrame);
-    }
-    for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
-    window.getComputedStyle = original;
-    return reads;
-  }, churnFrames);
-  // One whole-page pass for the first write, which follows a quiet spell, then
-  // at most 64 paragraphs a frame; the second whole pass allowed is for a
-  // machine that stalls the page past a quiet spell mid-run. Uncapped, the
-  // watcher compared the whole page at every pass: about 19,000 reads here.
-  expect(reads).toBeLessThanOrEqual(2 * CHURN_PARAGRAPHS + (churnFrames + 2) * 64);
-  expect(await rescans(page)).toEqual([]);
-});
+test(
+  "an unrelated per-frame style animation costs at most a slice of comparisons a frame",
+  { tag: "@timing" },
+  async ({ page }) => {
+    test.setTimeout(60_000);
+    await open(page, CHURN_PAGE);
+    await bootLive(page);
+    await frames(page, 30);
+    await countRescans(page);
+    const churnFrames = 60;
+    const reads = await page.evaluate(async (count) => {
+      // Every comparison starts with one computed-style read of the paragraph.
+      let reads = 0;
+      const original = window.getComputedStyle;
+      window.getComputedStyle = (el, pseudo) => {
+        if (el instanceof HTMLParagraphElement) reads++;
+        return original.call(window, el, pseudo);
+      };
+      const header = document.getElementById("hdr")!;
+      for (let i = 0; i < count; i++) {
+        header.style.transform = `translateY(${i % 7}px)`;
+        await new Promise(requestAnimationFrame);
+      }
+      for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
+      window.getComputedStyle = original;
+      return reads;
+    }, churnFrames);
+    // One whole-page pass for the first write, which follows a quiet spell, then
+    // at most 64 paragraphs a frame; the second whole pass allowed is for a
+    // machine that stalls the page past a quiet spell mid-run. Uncapped, the
+    // watcher compared the whole page at every pass: about 19,000 reads here.
+    expect(reads).toBeLessThanOrEqual(2 * CHURN_PARAGRAPHS + (churnFrames + 2) * 64);
+    expect(await rescans(page)).toEqual([]);
+  },
+);
 
-test("a real change during that churn is still found within a second", { tag: "@timing" }, async ({ page }) => {
-  test.setTimeout(60_000);
-  await open(page, CHURN_PAGE);
-  await bootLive(page);
-  await startChurn(page);
-  await frames(page, 20);
-  await countRescans(page);
-  const elapsed = await page.evaluate(
-    () =>
-      new Promise<number>((resolve) => {
-        const controller = window.justif!.controllers[0]!;
-        const target = document.getElementById("p600")!;
-        const original = controller.rescan.bind(controller);
-        let start = 0;
-        controller.rescan = (targets) => {
-          if (targets !== undefined && [...targets].includes(target)) {
-            resolve(performance.now() - start);
-          }
-          return original(targets);
-        };
-        start = performance.now();
-        target.classList.add("wide");
-      }),
-  );
-  await frames(page, 30);
-  await stopChurn(page);
-  // 640 paragraphs at 64 a frame: ten frames, well inside a second.
-  expect(elapsed).toBeLessThan(1000);
-  expect(await rescans(page)).toEqual([["p600"]]);
-});
+test(
+  "a real change during that churn is still found within a second",
+  { tag: "@timing" },
+  async ({ page }) => {
+    test.setTimeout(60_000);
+    await open(page, CHURN_PAGE);
+    await bootLive(page);
+    await startChurn(page);
+    await frames(page, 20);
+    await countRescans(page);
+    const elapsed = await page.evaluate(
+      () =>
+        new Promise<number>((resolve) => {
+          const controller = window.justif!.controllers[0]!;
+          const target = document.getElementById("p600")!;
+          const original = controller.rescan.bind(controller);
+          let start = 0;
+          controller.rescan = (targets) => {
+            if (targets !== undefined && [...targets].includes(target)) {
+              resolve(performance.now() - start);
+            }
+            return original(targets);
+          };
+          start = performance.now();
+          target.classList.add("wide");
+        }),
+    );
+    await frames(page, 30);
+    await stopChurn(page);
+    // 640 paragraphs at 64 a frame: ten frames, well inside a second.
+    expect(elapsed).toBeLessThan(1000);
+    expect(await rescans(page)).toEqual([["p600"]]);
+  },
+);

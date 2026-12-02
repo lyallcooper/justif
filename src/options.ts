@@ -414,11 +414,7 @@ export function resolveOptions(options: JustifyOptions): ResolvedOptions {
   const breakOpts: BreakOptions = {
     ...defaultBreakOptions,
     tolerance: numberOption(options.tolerance, defaultBreakOptions.tolerance, UNBOUNDED),
-    pretolerance: numberOption(
-      options.pretolerance,
-      defaultBreakOptions.pretolerance,
-      UNBOUNDED,
-    ),
+    pretolerance: numberOption(options.pretolerance, defaultBreakOptions.pretolerance, UNBOUNDED),
     linePenalty: numberOption(options.linePenalty, defaultBreakOptions.linePenalty),
     adjDemerits: numberOption(options.adjDemerits, defaultBreakOptions.adjDemerits),
     doubleHyphenDemerits: numberOption(
@@ -447,10 +443,7 @@ export function resolveOptions(options: JustifyOptions): ResolvedOptions {
   const protrusionUser: ProtrusionTable | null =
     typeof protrusionOption === "object"
       ? Object.fromEntries(
-          Object.entries(protrusionOption).map(([character, codes]) => [
-            character,
-            { ...codes },
-          ]),
+          Object.entries(protrusionOption).map(([character, codes]) => [character, { ...codes }]),
         )
       : null;
   const requestedHang = options.hangingPunctuation as unknown;

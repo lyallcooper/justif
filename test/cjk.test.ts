@@ -52,7 +52,21 @@ const NOT_END = new Set(kinsokuNotAtLineEnd);
 
 describe("CJK script detection", () => {
   it("classifies Han, kana, Hangul, fullwidth and CJK punctuation as CJK", () => {
-    for (const ch of ["吾", "の", "ネ", "ー", "。", "「", "・", "한", "𠮷", "！", "Ａ", "ｱ", "　"]) {
+    for (const ch of [
+      "吾",
+      "の",
+      "ネ",
+      "ー",
+      "。",
+      "「",
+      "・",
+      "한",
+      "𠮷",
+      "！",
+      "Ａ",
+      "ｱ",
+      "　",
+    ]) {
       expect(CJK_CHAR.test(ch), ch).toBe(true);
     }
     for (const ch of ["a", "Z", "é", ",", "–", "«", "…"]) {
@@ -139,9 +153,7 @@ describe("buildItems on CJK text", () => {
 
   it("strips soft hyphens inside CJK tokens instead of boxing them", () => {
     const para = build("吾­輩");
-    expect(shape(para.items)).toBe(
-      "box(吾) pen(0·) glue· box(輩) pen(10000) fil pen(-10000)",
-    );
+    expect(shape(para.items)).toBe("box(吾) pen(0·) glue· box(輩) pen(10000) fil pen(-10000)");
   });
 
   it("measures clusters in ISOLATION — no cross-cluster kerning in the model", () => {
@@ -175,14 +187,13 @@ describe("buildItems on CJK text", () => {
       { ...defaultBuildOptions, protrusion: { ...latinProtrusion, ...hangingPunctuation } },
       mockMeasure,
     );
-    const stop = para.items.find(
-      (it) => it.type === ItemType.Box && it.text === "。",
-    ) as { rp: number };
+    const stop = para.items.find((it) => it.type === ItemType.Box && it.text === "。") as {
+      rp: number;
+    };
     // r:1000 = the whole advance hangs — the classical hanging stop. The
     // break penalty after 。 is zero-width, so breakRp resolves to this rp.
     expect(stop.rp).toBeCloseTo(charWidth("。"));
   });
-
 });
 
 describe("breaking CJK paragraphs", () => {
@@ -211,9 +222,7 @@ describe("breaking CJK paragraphs", () => {
       for (const line of lines) {
         const text = lineText(para, line);
         const chars = graphemes(text);
-        expect(NOT_START.has(chars[0]!), `line starts with "${chars[0]}" @ ${width}px`).toBe(
-          false,
-        );
+        expect(NOT_START.has(chars[0]!), `line starts with "${chars[0]}" @ ${width}px`).toBe(false);
         expect(
           NOT_END.has(chars[chars.length - 1]!),
           `line ends with "${chars[chars.length - 1]}" @ ${width}px`,

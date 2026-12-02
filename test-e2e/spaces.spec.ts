@@ -11,9 +11,7 @@ test.beforeEach(async ({ page }) => {
   await openFixture(page);
 });
 
-test("author NBSP and NNBSP boxes keep authored spacing and inline ancestry", async ({
-  page,
-}) => {
+test("author NBSP and NNBSP boxes keep authored spacing and inline ancestry", async ({ page }) => {
   await page.evaluate(async () => {
     const p = document.createElement("p");
     p.id = "author-no-break-boxes";
@@ -66,9 +64,7 @@ test("author NBSP and NNBSP boxes keep authored spacing and inline ancestry", as
   expect(result.narrowRects).toBe(1);
 });
 
-test("a divergent-NBSP font's run-boundary space renders one space wide", async ({
-  page,
-}) => {
+test("a divergent-NBSP font's run-boundary space renders one space wide", async ({ page }) => {
   // The space at a styling-run boundary renders as U+00A0 so the boundary can
   // never become a stray wrap point, and the model prices it as an ordinary
   // space. Charter, Hoefler Text, Geneva and Skia each give U+00A0 an advance
@@ -160,9 +156,7 @@ test("fixed no-break segments preserve dash-junction word joiners on both sides"
   expect(result.fixedSegments).toEqual(["\u2060Fig.\u00A07", "No.\u202F12—"]);
 });
 
-test("fixed-width Unicode spaces retain their text and native advances", async ({
-  page,
-}) => {
+test("fixed-width Unicode spaces retain their text and native advances", async ({ page }) => {
   const source =
     "Alpha\u2002beta marks an en space while gamma\u2003delta marks an em space " +
     "inside a paragraph long enough to require several carefully justified lines. " +
@@ -174,8 +168,7 @@ test("fixed-width Unicode spaces retain their text and native advances", async (
     host.style.width = "420px";
     const p = document.createElement("p");
     p.id = "fixed-space-paragraph";
-    p.style.cssText =
-      "font:20px/1.5 Georgia,serif;text-align:justify;word-spacing:11px;margin:0";
+    p.style.cssText = "font:20px/1.5 Georgia,serif;text-align:justify;word-spacing:11px;margin:0";
     p.textContent = text;
     host.append(p);
     document.body.append(host);
@@ -257,8 +250,7 @@ test("figure-space breaks preserve adjacent source spaces and fit", async ({ pag
     host.id = "figure-space-break-host";
     for (let width = 70; width <= 180; width += 5) {
       const p = document.createElement("p");
-      p.style.cssText =
-        `width:${width}px;font:16px/1.5 Georgia,serif;text-align:justify;margin:0`;
+      p.style.cssText = `width:${width}px;font:16px/1.5 Georgia,serif;text-align:justify;margin:0`;
       p.textContent = text;
       host.append(p);
     }
@@ -342,9 +334,7 @@ test("fixed-width spaces never open a soft-wrapped line", async ({ page }) => {
   }
 });
 
-test("fixed-width spaces introduce no artificial body-line slack", async ({
-  page,
-}) => {
+test("fixed-width spaces introduce no artificial body-line slack", async ({ page }) => {
   const source =
     "AAAA \u2003BBBB begins the first example. CCCC \u2003DDDD follows it, then " +
     "EEEE \u2002FFFF and GGGG \u2003HHHH make the wrapping choice visible as " +
@@ -409,9 +399,7 @@ test("fixed-width spaces introduce no artificial body-line slack", async ({
   }
 });
 
-test("adjacent fixed-space runs wrap only after the complete run", async ({
-  page,
-}) => {
+test("adjacent fixed-space runs wrap only after the complete run", async ({ page }) => {
   const source =
     "Adjacent spaces stay intact: AAAA\u2003\u2003BBBB, CCCC\u2002\u2003DDDD, " +
     "and EEEE\u2003\u2002\u2003FFFF all remain complete fixed-space runs when a line wraps.";
@@ -430,9 +418,7 @@ test("adjacent fixed-space runs wrap only after the complete run", async ({
 
   const result = await page.evaluate(() => {
     const p = document.querySelector<HTMLElement>("#adjacent-fixed-space-quality-host p")!;
-    const segments = [
-      ...p.querySelectorAll<HTMLElement>(":scope > .justif-seg"),
-    ];
+    const segments = [...p.querySelectorAll<HTMLElement>(":scope > .justif-seg")];
     const lines = new Map<number, { first: string; last: string }>();
     let adjacentPairs = 0;
     let adjacentPairsShareLine = true;
@@ -471,9 +457,7 @@ test("adjacent fixed-space runs wrap only after the complete run", async ({
   }
 });
 
-test("fixed-space paragraphs remain stable with tracking and expansion", async ({
-  page,
-}) => {
+test("fixed-space paragraphs remain stable with tracking and expansion", async ({ page }) => {
   const source =
     "Variable-width letters surround AAAA\u2003BBBB and CCCC\u2002\u2003DDDD " +
     "while ordinary spaces retain enough flexibility for several balanced lines.";
@@ -483,8 +467,7 @@ test("fixed-space paragraphs remain stable with tracking and expansion", async (
     host.id = "fixed-space-expansion-host";
     host.style.width = "280px";
     const p = document.createElement("p");
-    p.style.cssText =
-      'font:18px/1.5 "Junicode",Georgia,serif;text-align:justify;margin:0';
+    p.style.cssText = 'font:18px/1.5 "Junicode",Georgia,serif;text-align:justify;margin:0';
     p.textContent = text;
     host.append(p);
     document.body.append(host);
@@ -526,9 +509,7 @@ test("fixed-space paragraphs remain stable with tracking and expansion", async (
   }
 });
 
-test("a fixed-space run ending a line beside a float hangs whole", async ({
-  page,
-}) => {
+test("a fixed-space run ending a line beside a float hangs whole", async ({ page }) => {
   // Beside a float the engines fit a line by its physical ink width, so its
   // hang has to leave the line box for real rather than ride on an end
   // margin. A trailing separator run hangs SEVERAL boxes: hang one of them
@@ -554,8 +535,7 @@ test("a fixed-space run ending a line beside a float hangs whole", async ({
       p.style.cssText = "font:20px/1.35 Georgia,serif;text-align:justify;margin:0 0 24px";
       const marker = document.createElement("span");
       marker.className = "marker";
-      marker.style.cssText =
-        "float:left;width:80px;height:80px;margin-right:8px;background:#ddd";
+      marker.style.cssText = "float:left;width:80px;height:80px;margin-right:8px;background:#ddd";
       p.append(marker, document.createTextNode(text));
       host.append(p);
     }
@@ -611,54 +591,51 @@ test("a fixed-space run ending a line beside a float hangs whole", async ({
         const space = spaced - probe.getBoundingClientRect().width;
         probe.remove();
 
-        return [...document.querySelectorAll<HTMLElement>("#float-fixed-space-host p")].map(
-          (p) => {
-            const box = p.getBoundingClientRect();
-            const markerWidth = p
-              .querySelector<HTMLElement>(".marker")!
-              .getBoundingClientRect().width;
-            const lines = new Map<
-              number,
-              { top: number; left: number; right: number; last: string; gap: number }
-            >();
-            for (const segment of p.querySelectorAll<HTMLElement>(".justif-seg")) {
-              const rect = segment.getBoundingClientRect();
-              const text = segment.textContent ?? "";
-              const top = Math.round(rect.top);
-              const line = lines.get(top) ?? {
-                top,
-                left: rect.left,
-                right: rect.right,
-                last: text,
-                gap: Infinity,
-              };
-              line.right = Math.max(line.right, rect.right);
-              line.last = text;
-              if (text.includes(" ")) {
-                const wordSpacing =
-                  Number.parseFloat(getComputedStyle(segment).wordSpacing) || 0;
-                line.gap = Math.min(line.gap, space + wordSpacing);
-              }
-              lines.set(top, line);
+        return [...document.querySelectorAll<HTMLElement>("#float-fixed-space-host p")].map((p) => {
+          const box = p.getBoundingClientRect();
+          const markerWidth = p
+            .querySelector<HTMLElement>(".marker")!
+            .getBoundingClientRect().width;
+          const lines = new Map<
+            number,
+            { top: number; left: number; right: number; last: string; gap: number }
+          >();
+          for (const segment of p.querySelectorAll<HTMLElement>(".justif-seg")) {
+            const rect = segment.getBoundingClientRect();
+            const text = segment.textContent ?? "";
+            const top = Math.round(rect.top);
+            const line = lines.get(top) ?? {
+              top,
+              left: rect.left,
+              right: rect.right,
+              last: text,
+              gap: Infinity,
+            };
+            line.right = Math.max(line.right, rect.right);
+            line.last = text;
+            if (text.includes(" ")) {
+              const wordSpacing = Number.parseFloat(getComputedStyle(segment).wordSpacing) || 0;
+              line.gap = Math.min(line.gap, space + wordSpacing);
             }
-            const tops = [...lines.keys()].sort((a, b) => a - b);
-            let topStep = 0;
-            for (let i = 1; i < tops.length; i++) {
-              topStep = Math.max(topStep, tops[i]! - tops[i - 1]!);
-            }
-            const runEnds = [...lines.values()]
-              .filter(
-                (line) =>
-                  /^[\u1680\u2000-\u200A\u205F\u3000]+$/u.test(line.last) &&
-                  line.left > box.left + markerWidth * 0.8,
-              )
-              .map((line) => ({
-                gapRatio: line.gap === Infinity ? 1 : line.gap / space,
-                endGap: box.right - line.right,
-              }));
-            return { paragraph: p.id, width: w, topStep, runEnds };
-          },
-        );
+            lines.set(top, line);
+          }
+          const tops = [...lines.keys()].sort((a, b) => a - b);
+          let topStep = 0;
+          for (let i = 1; i < tops.length; i++) {
+            topStep = Math.max(topStep, tops[i]! - tops[i - 1]!);
+          }
+          const runEnds = [...lines.values()]
+            .filter(
+              (line) =>
+                /^[\u1680\u2000-\u200A\u205F\u3000]+$/u.test(line.last) &&
+                line.left > box.left + markerWidth * 0.8,
+            )
+            .map((line) => ({
+              gapRatio: line.gap === Infinity ? 1 : line.gap / space,
+              endGap: box.right - line.right,
+            }));
+          return { paragraph: p.id, width: w, topStep, runEnds };
+        });
       }, width)),
     );
   }
@@ -690,9 +667,7 @@ test("a fixed-space run ending a line beside a float hangs whole", async ({
         expect
           .soft(line.gapRatio, `${shape} at ${entry.width}px keeps its word spaces`)
           .toBeGreaterThan(0.5);
-        expect
-          .soft(line.endGap, `${shape} at ${entry.width}px fills the measure`)
-          .toBeLessThan(2);
+        expect.soft(line.endGap, `${shape} at ${entry.width}px fills the measure`).toBeLessThan(2);
         expect
           .soft(line.endGap, `${shape} at ${entry.width}px stays inside the measure`)
           .toBeGreaterThan(-2);
@@ -748,8 +723,7 @@ test("a parked line beside a float still fits beside it", async ({ page }) => {
       p.style.cssText = "font:20px/1.35 Georgia,serif;text-align:justify;margin:0 0 24px";
       const marker = document.createElement("span");
       marker.className = "marker";
-      marker.style.cssText =
-        "float:left;width:80px;height:80px;margin-right:8px;background:#ddd";
+      marker.style.cssText = "float:left;width:80px;height:80px;margin-right:8px;background:#ddd";
       p.append(marker, document.createTextNode(text));
       host.append(p);
     }

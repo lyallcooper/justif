@@ -1,10 +1,4 @@
-import {
-  appendFileSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-} from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -51,22 +45,16 @@ export function validatePackResult(packResult, packageJson) {
     throw new Error("npm pack did not return a package file list");
   }
   if (packResult.name !== packageJson.name) {
-    throw new Error(
-      `Packed name ${packResult.name} does not match ${packageJson.name}`,
-    );
+    throw new Error(`Packed name ${packResult.name} does not match ${packageJson.name}`);
   }
   if (packResult.version !== packageJson.version) {
-    throw new Error(
-      `Packed version ${packResult.version} does not match ${packageJson.version}`,
-    );
+    throw new Error(`Packed version ${packResult.version} does not match ${packageJson.version}`);
   }
   if (!packResult.filename || !packResult.integrity) {
     throw new Error("npm pack did not report a filename and integrity");
   }
 
-  const files = new Set(
-    packResult.files.map((file) => normalizePackagePath(file.path)),
-  );
+  const files = new Set(packResult.files.map((file) => normalizePackagePath(file.path)));
   for (const required of ["package.json", "README.md", "LICENSE"]) {
     if (!files.has(required)) {
       throw new Error(`Packed artifact is missing ${required}`);
@@ -99,9 +87,7 @@ export function validatePackResult(packResult, packageJson) {
   }
 
   const forbidden = [...files].filter((file) =>
-    ["src/", "test/", "test-e2e/", "tools/", ".github/"].some((prefix) =>
-      file.startsWith(prefix),
-    ),
+    ["src/", "test/", "test-e2e/", "tools/", ".github/"].some((prefix) => file.startsWith(prefix)),
   );
   if (forbidden.length > 0) {
     throw new Error(`Packed artifact contains private source: ${forbidden[0]}`);
@@ -139,9 +125,7 @@ export function legacyTypeResolutionProblems(packageJson) {
         : resolveTypesVersions(packageJson.typesVersions, subpath.slice(2));
     if (legacy !== types) {
       const field = subpath === "." ? "types" : "typesVersions";
-      problems.push(
-        `${field} resolves ${subpath} to ${legacy ?? "nothing"}, not ${types}`,
-      );
+      problems.push(`${field} resolves ${subpath} to ${legacy ?? "nothing"}, not ${types}`);
     }
   }
   return problems;
@@ -172,7 +156,9 @@ export function unexportedModuleProblems(files, packageJson) {
         ? /** @type {Record<string, unknown>} */ (target)[condition]
         : undefined;
     if (typeof published !== "string" || normalizePackagePath(published) !== file) {
-      problems.push(`${file} is packed but exports ./hyphenate/${name} does not publish it as "${condition}"`);
+      problems.push(
+        `${file} is packed but exports ./hyphenate/${name} does not publish it as "${condition}"`,
+      );
     }
   }
   return problems;
@@ -290,8 +276,7 @@ function main() {
   const temporaryPackDestination = options.dryRun
     ? mkdtempSync(join(tmpdir(), "justif-package-"))
     : null;
-  const packDestination =
-    options["pack-destination"] ?? temporaryPackDestination;
+  const packDestination = options["pack-destination"] ?? temporaryPackDestination;
   if (!packDestination) {
     throw new Error("Pass --dry-run or --pack-destination <directory>");
   }
@@ -346,8 +331,7 @@ function main() {
 }
 
 const isMain =
-  process.argv[1] &&
-  resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
+  process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
 if (isMain) {
   try {
     main();

@@ -200,9 +200,7 @@ test("forced layout does not scale with the content", async ({ page, browserName
   // creeping into the write phase is what this catches, and it would show as
   // hundreds.
   expect(large.layouts, "forced layouts for 300 paragraphs").toBeLessThan(30);
-  expect(large.layouts - small.layouts, "layouts added by 200 more paragraphs").toBeLessThan(
-    15,
-  );
+  expect(large.layouts - small.layouts, "layouts added by 200 more paragraphs").toBeLessThan(15);
 
   // And a re-read that finds nothing forces no layout at all: the comparison is
   // a computed-style read per paragraph, nothing more.
@@ -297,7 +295,5 @@ test("memory stops growing once the caches are warm", async ({ page, browserName
 
   // Measured: ~110KB across these cycles, and flat from there. A per-document
   // leak — the kind 0.6.4 fixed — grows by megabytes over this many.
-  expect(later - warm, "heap growth (KB) over 8 justify/rescan/destroy cycles").toBeLessThan(
-    600,
-  );
+  expect(later - warm, "heap growth (KB) over 8 justify/rescan/destroy cycles").toBeLessThan(600);
 });

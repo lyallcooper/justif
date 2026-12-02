@@ -14,7 +14,10 @@ import { hyphenateEnUS } from "../src/hyphenation/en-us.js";
 import { frogKing } from "./fixtures/frogKing.js";
 import { charWidth, mockMeasure, mockRun } from "./helpers/mock.js";
 
-function layoutAt(width: number, opts: Partial<BuildOptions>): { para: ParagraphItems; lines: Line[] } {
+function layoutAt(
+  width: number,
+  opts: Partial<BuildOptions>,
+): { para: ParagraphItems; lines: Line[] } {
   const buildOpts = { ...defaultBuildOptions, ...opts };
   const para = buildItems([{ text: frogKing, run: 0 }], [mockRun()], buildOpts, mockMeasure);
   const result = breakParagraph(para, width, defaultBreakOptions);
@@ -26,9 +29,7 @@ describe("character protrusion", () => {
     const { para, lines } = layoutAt(300, { protrusion: latinProtrusion });
     // The last line never reaches the margin (parfillskip), so its right
     // protrusion is deliberately zero — exclude it.
-    const punctLines = lines
-      .slice(0, -1)
-      .filter((l) => /[.,;]$/.test(lineText(para, l)));
+    const punctLines = lines.slice(0, -1).filter((l) => /[.,;]$/.test(lineText(para, l)));
     expect(punctLines.length).toBeGreaterThan(0);
     for (const line of punctLines) {
       const last = lineText(para, line).slice(-1);

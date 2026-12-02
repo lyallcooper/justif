@@ -427,11 +427,7 @@ export function nativeHangIndent(state: ParaState, hangPx: number): number | nul
   return Number((firstLineIndentPx(state) - hangPx).toFixed(3));
 }
 
-export function applyNativeHang(
-  p: HTMLElement,
-  state: ParaState,
-  indent: number | null,
-): boolean {
+export function applyNativeHang(p: HTMLElement, state: ParaState, indent: number | null): boolean {
   if (indent === null) return clearNativeHang(p, state);
   if (indent === state.nativeIndent) return false;
   state.nativeIndent = indent;

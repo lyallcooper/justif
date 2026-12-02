@@ -43,24 +43,31 @@ describe("float placement validation", () => {
       getBoundingClientRect: () => rect(0, 100, 0, 300),
       ownerDocument: {
         defaultView: {
-          getComputedStyle: (el: Element) => el === source
-            ? { float: "left", direction: "ltr", marginBottom: "0px", marginRight: "0px" }
-            : {
-              borderLeftWidth: "0px", paddingLeft: "0px",
-              borderRightWidth: "0px", paddingRight: "0px",
-              borderTopWidth: "0px", paddingTop: "0px",
-              lineHeight: "31.2px", fontSize: "24px",
-            },
+          getComputedStyle: (el: Element) =>
+            el === source
+              ? { float: "left", direction: "ltr", marginBottom: "0px", marginRight: "0px" }
+              : {
+                  borderLeftWidth: "0px",
+                  paddingLeft: "0px",
+                  borderRightWidth: "0px",
+                  paddingRight: "0px",
+                  borderTopWidth: "0px",
+                  paddingTop: "0px",
+                  lineHeight: "31.2px",
+                  fontSize: "24px",
+                },
         },
       },
     } as unknown as HTMLElement;
-    const lines = tops.map((top) => [{
-      el: {
-        isConnected: true,
-        getBoundingClientRect: () => rect(top, top + 24, 50, 300),
-      } as HTMLElement,
-      seg: {},
-    }]);
+    const lines = tops.map((top) => [
+      {
+        el: {
+          isConnected: true,
+          getBoundingClientRect: () => rect(top, top + 24, 50, 300),
+        } as HTMLElement,
+        seg: {},
+      },
+    ]);
     return displacedFloatLines(p, source, lines, 2);
   }
 

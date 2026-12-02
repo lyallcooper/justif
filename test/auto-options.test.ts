@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  CSS_PROPERTIES,
-  type CssProperty,
-  parseCssOptions,
-} from "../src/auto-options.js";
+import { CSS_PROPERTIES, type CssProperty, parseCssOptions } from "../src/auto-options.js";
 import { hangingCharacters } from "../src/core/protrusion.js";
 import { layoutDefaults } from "../src/index.js";
 
@@ -49,9 +45,9 @@ describe("--justif-* parsing", () => {
   it("takes an arbitrary set as a CSS string, escapes resolved", () => {
     // Groups are the ergonomic path; a quoted string is the escape hatch for a
     // set no combination of groups expresses.
-    expect(
-      from({ "--justif-hanging-characters-end": '".,\u201D\u2019"' }).options,
-    ).toEqual({ hangingPunctuation: { characters: { end: ".,\u201D\u2019" } } });
+    expect(from({ "--justif-hanging-characters-end": '".,\u201D\u2019"' }).options).toEqual({
+      hangingPunctuation: { characters: { end: ".,\u201D\u2019" } },
+    });
     // CSS escapes and literal characters are the same set, so one key.
     const escaped = from({ "--justif-hanging-characters-end": '"\\2E\\2C\u201D\u2019"' });
     const literal = from({ "--justif-hanging-characters-end": '".,\u201D\u2019"' });
@@ -89,9 +85,7 @@ describe("--justif-* parsing", () => {
     // An unterminated string is reported, not silently taken as a group name.
     const bad = from({ "--justif-hanging-characters-end": '".,' });
     expect(bad.options).toEqual({});
-    expect(bad.invalid).toEqual([
-      { property: "--justif-hanging-characters-end", value: '".,' },
-    ]);
+    expect(bad.invalid).toEqual([{ property: "--justif-hanging-characters-end", value: '".,' }]);
   });
 
   it("follows CSS Syntax for line continuations and string boundaries", () => {
@@ -145,9 +139,9 @@ describe("--justif-* parsing", () => {
     expect(from({ "--justif-hanging-punctuation": "all-line-edges" }).options).toEqual({
       hangingPunctuation: "all-line-edges",
     });
-    expect(
-      from({ "--justif-hanging-punctuation": "first-line-and-line-ends" }).options,
-    ).toEqual({ hangingPunctuation: "first-line-and-line-ends" });
+    expect(from({ "--justif-hanging-punctuation": "first-line-and-line-ends" }).options).toEqual({
+      hangingPunctuation: "first-line-and-line-ends",
+    });
     expect(from({ "--justif-hanging-punctuation": "none" }).options).toEqual({
       hangingPunctuation: "none",
     });
