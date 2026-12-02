@@ -68,9 +68,8 @@ export interface FontSpec {
    * `text-transform`, else null. Part of the cache key and set on the probe:
    * engines case-map by the content language, and a probe left to inherit
    * the body's would measure `ά` uppercased to `Ά` in a Greek run that
-   * renders `Α`. Without a transform the language changes nothing measured
-   * here, so it stays null and such runs share their widths across
-   * languages.
+   * renders `Α`. Case mapping is all it answers for: the language glyphs
+   * are shaped in, transform or not, is `locale`.
    */
   lang: string | null;
   /**
@@ -101,6 +100,16 @@ export interface FontSpec {
    */
   direction: "ltr" | "rtl";
   /**
+   * The language the run is shaped in, lower-cased: the engine's own computed
+   * `-webkit-locale`, which follows `lang` attributes and a document's
+   * `Content-Language` default. "" when there is none, or the engine does not
+   * expose it. Part of the cache key, because fonts tailor glyphs by language
+   * through OpenType `locl`: a Turkish lookup keeps `f` and `i` apart, so a
+   * Turkish line of fi-words is several percent wider than an English one in
+   * the same face, and Catalan `l·l` is narrower.
+   */
+  locale: string;
+  /**
    * Canonical cache key. Two specs sharing it must be interchangeable for
    * EVERY measurement: the reader can hand out either one (a paragraph holds
    * separate entries for runs differing only in `hyphens`, and the per-key
@@ -124,6 +133,13 @@ export interface FontSpec {
 function spacingPx(value: string): number | null {
   if (value === "" || value === "normal") return 0;
   return /^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?(?:px)?$/i.test(value) ? parseFloat(value) : null;
+}
+
+/** A computed `-webkit-locale` as a language tag: Chromium serializes it as a
+ * quoted string, WebKit bare, and both say "auto" when there is none. */
+function localeOf(value: string): string {
+  const tag = value.replace(/^["']|["']$/g, "").toLowerCase();
+  return tag === "auto" ? "" : tag;
 }
 
 /** `style` as a FontSpec; `el`, the element it was computed for, supplies
@@ -170,6 +186,7 @@ export function fontSpecOf(style: CSSStyleDeclaration, el?: Element): FontSpec {
     kerning: computed("font-kerning", "auto"),
     textRendering: computed("text-rendering", "auto").toLowerCase(),
     direction: style.direction === "rtl" ? "rtl" : "ltr",
+    locale: localeOf(computed("-webkit-locale", "auto")),
     key: "",
     needsDomMeasurement: false,
   };
@@ -200,6 +217,7 @@ export function fontSpecOf(style: CSSStyleDeclaration, el?: Element): FontSpec {
     spec.lang === null ? "" : `lang=${spec.lang}`,
     spec.kerning,
     spec.textRendering,
+    spec.locale,
   ].join("|");
   spec.needsDomMeasurement =
     (spec.kerning !== "auto" && !canvasHas("fontKerning")) ||
@@ -227,9 +245,56 @@ export function ctxFontOf(spec: FontSpec): string {
 type MeasureCtx = CanvasRenderingContext2D;
 
 let sharedCtx: MeasureCtx | null = null;
-let currentKey = "";
-/** Tracked separately from the key (direction is not in it — see FontSpec). */
-let currentDirection: "ltr" | "rtl" = "ltr";
+/** The spec key and direction (which the key leaves out, see FontSpec) each
+ * context was last set up for, so repeated lookups under one spec skip it. */
+let contextSpecs = new WeakMap<MeasureCtx, string>();
+
+/**
+ * Contexts whose font was resolved in a language, for engines whose canvas
+ * has no `lang` (WebKit). There a context takes its language from its canvas
+ * element, only while that element is in a document, and only when `font` is
+ * assigned: the assignment captures it, and it survives detaching the canvas
+ * and every later state write except a different `font`. So each context here
+ * holds one language and one font shorthand for good. Few pages use more than
+ * a handful of either; the cap only bounds a pathological one.
+ */
+const localeContexts = new Map<string, MeasureCtx>();
+const MAX_LOCALE_CONTEXTS = 32;
+
+/** The context to measure `spec` with, set up for it. */
+function contextFor(spec: FontSpec): MeasureCtx {
+  const shared = getCtx();
+  const body = typeof document === "undefined" ? null : document.body;
+  if (spec.locale === "" || "lang" in shared || body === null) {
+    setFont(shared, spec);
+    return shared;
+  }
+  const font = ctxFontOf(spec);
+  const id = `${spec.locale}|${font}`;
+  let ctx = localeContexts.get(id);
+  if (ctx === undefined) {
+    if (localeContexts.size >= MAX_LOCALE_CONTEXTS) {
+      localeContexts.delete(localeContexts.keys().next().value!);
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 0;
+    canvas.lang = spec.locale;
+    canvas.style.cssText = "position:absolute;visibility:hidden;pointer-events:none";
+    const created = canvas.getContext("2d");
+    if (created === null) throw new Error("justif: no 2d canvas context");
+    ctx = created;
+    body.append(canvas);
+    try {
+      ctx.font = font;
+    } finally {
+      canvas.remove();
+    }
+    localeContexts.set(id, ctx);
+  }
+  // Assigns the same shorthand again, which leaves the captured language be.
+  setFont(ctx, spec);
+  return ctx;
+}
 
 function getCtx(): MeasureCtx {
   if (sharedCtx === null) {
@@ -274,7 +339,7 @@ const CANVAS_TEXT_RENDERING: Record<string, CanvasTextRendering> = {
 /** Dedicated context for raw font-string probes (font readiness / change
  * detection). Separate from the shared measuring context on purpose:
  * probes set `ctx.font` from a bare shorthand, which would silently
- * desync setFont's currentKey memoization and skip its caps/spacing
+ * desync setFont's per-context memoization and skip its caps/spacing
  * resets. Element-backed for the same Firefox reason as getCtx. */
 let probeCtx: MeasureCtx | null = null;
 
@@ -306,11 +371,15 @@ export function probeAdvance(font: string, text: string): number {
 }
 
 function setFont(ctx: MeasureCtx, spec: FontSpec): void {
-  if (currentKey === spec.key && currentDirection === spec.direction) return;
+  const setup = `${spec.key}|${spec.direction}`;
+  if (contextSpecs.get(ctx) === setup) return;
   // Base direction for shaping; the default "inherit" would follow the
   // (detached) canvas element rather than the run being measured.
   if ("direction" in ctx) ctx.direction = spec.direction;
-  currentDirection = spec.direction;
+  // Language for shaping, likewise ("inherit" is the unlabelled default).
+  // Engines without the property get a context of their own per language
+  // (see `contextFor`).
+  if ("lang" in ctx) (ctx as { lang: string }).lang = spec.locale || "inherit";
   ctx.font = ctxFontOf(spec);
   if ("letterSpacing" in ctx) ctx.letterSpacing = spec.letterSpacingPx + "px";
   if ("wordSpacing" in ctx) ctx.wordSpacing = spec.wordSpacingPx + "px";
@@ -329,7 +398,7 @@ function setFont(ctx: MeasureCtx, spec: FontSpec): void {
   if ("fontVariantCaps" in ctx) {
     (ctx as { fontVariantCaps: string }).fontVariantCaps = "normal";
   }
-  currentKey = spec.key;
+  contextSpecs.set(ctx, setup);
 }
 
 /** Apply every width-affecting font property represented by FontSpec to a
@@ -344,6 +413,8 @@ export function applyFontSpec(el: HTMLElement, spec: FontSpec): void {
   el.style.letterSpacing = spec.letterSpacingPx + "px";
   el.style.wordSpacing = spec.wordSpacingPx + "px";
   el.style.direction = spec.direction;
+  // Probes sit under the body, whose language need not be the run's.
+  if (spec.locale !== "") el.lang = spec.locale;
   el.style.fontStretch = spec.stretch;
   el.style.setProperty("font-size-adjust", spec.sizeAdjust);
   el.style.setProperty("font-kerning", spec.kerning);
@@ -478,8 +549,7 @@ function measureCanvasWidth(text: string, spec: FontSpec): number {
   const hit = perFont.get(text);
   if (hit !== undefined) return hit;
 
-  const ctx = getCtx();
-  setFont(ctx, spec);
+  const ctx = contextFor(spec);
   let width = ctx.measureText(text).width;
   if (!("letterSpacing" in ctx)) {
     // Arithmetic fallback (pre-2025 Safari): CSS adds tracking after every
@@ -704,8 +774,7 @@ export function measureInkBearings(ch: string, spec: FontSpec): { l: number; r: 
   const hit = perFont.get(ch);
   if (hit !== undefined) return hit;
 
-  const ctx = getCtx();
-  setFont(ctx, spec);
+  const ctx = contextFor(spec);
   // Bearings belong to the glyph that RENDERS, and canvas has no
   // text-transform to apply — so map the character before measuring it.
   // Cached under the source character, which is safe because the transform
@@ -748,5 +817,8 @@ export function clearMeasureCache(): void {
   cachedWidths = 0;
   pendingDomWidths.clear();
   bearingCache.clear();
-  currentKey = "";
+  contextSpecs = new WeakMap();
+  // These never get their font assigned again, so none resolved before a
+  // face loaded is kept past the caches it filled.
+  localeContexts.clear();
 }

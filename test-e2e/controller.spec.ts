@@ -616,3 +616,72 @@ for (const strict of [true, false]) {
     expect(r.edited.attr).toContain("rgb(0, 0, 200)");
   });
 }
+
+/** Turkish prose dense in `fi`, which EB Garamond's Turkish `locl` keeps
+ * from forming a ligature, so the language visibly widens every line. */
+const FI_PROSE =
+  "Fikir filizlenince firma fiyatı fiilen fizik fişi ile fidanlık fincanı fitili fırlattı; " +
+  "filozof fikri film fiyaskosu figüran fiil fihrist fiyort filiz fiske fistan fişek " +
+  "fikirleri fiyatlar filmler firmalar fizikçi fidanlar fincanlar filozoflar finali fiziği.";
+
+test("each language is measured as it is shaped", async ({ page }) => {
+  const r = await page.evaluate(async (text) => {
+    const face = new FontFace("LangGaramond", "url(/demo/fonts/EBGaramond-Roman-1.003.woff2)");
+    document.fonts.add(face);
+    await face.load();
+    const host = document.getElementById("host")!;
+    host.innerHTML = "";
+    host.style.width = "420px";
+    const out: Record<string, { enhanced: boolean; worstCorrectionPx: number; lines: number }> =
+      {};
+    // English first, so that a cache shared across languages would hand its
+    // widths to the Turkish paragraph.
+    for (const lang of ["en", "tr"]) {
+      const p = document.createElement("p");
+      p.lang = lang;
+      p.style.cssText = "font: 20px/1.4 LangGaramond; text-align: justify; margin: 0";
+      p.textContent = text;
+      host.append(p);
+      // The correction pass rewrites a line's word spacing by whatever its
+      // measured edge misses the modelled one by, so the spacing each
+      // segment was first written with, against the one it ends with, is how
+      // far the model was off.
+      const firstStyle = new Map<Element, string>();
+      const watch = new MutationObserver((records) => {
+        for (const record of records) {
+          if (record.type !== "attributes") continue;
+          const el = record.target as Element;
+          if (!el.classList.contains("justif-seg") || firstStyle.has(el)) continue;
+          firstStyle.set(el, record.oldValue ?? "");
+        }
+      });
+      watch.observe(p, { subtree: true, attributes: true, attributeFilter: ["style"], attributeOldValue: true });
+      const c = window.__justif.justify(p, { hyphenate: undefined });
+      await c.ready;
+      await new Promise((res) => setTimeout(res, 500));
+      watch.disconnect();
+      const wordSpacing = (style: string) =>
+        parseFloat(/word-spacing:\s*(-?[\d.]+)px/.exec(style)?.[1] ?? "0");
+      const segs = [...p.querySelectorAll<HTMLElement>(".justif-seg")];
+      let worst = 0;
+      for (const seg of segs) {
+        const first = firstStyle.get(seg);
+        if (first === undefined) continue;
+        const spaces = (seg.textContent!.trim().match(/ /g) ?? []).length;
+        worst = Math.max(worst, Math.abs(wordSpacing(seg.style.cssText) - wordSpacing(first)) * spaces);
+      }
+      out[lang] = { enhanced: p.hasAttribute("data-justif"), worstCorrectionPx: worst, lines: segs.length };
+      c.destroy();
+      p.remove();
+    }
+    return out;
+  }, FI_PROSE);
+  expect(r.en!.enhanced && r.tr!.enhanced, "test precondition: both enhanced").toBe(true);
+  expect(r.en!.lines, "test precondition: several lines").toBeGreaterThan(2);
+  // Without the paragraph's language the model misses a Turkish line by about
+  // 20px here, the width of the ligatures the language forbids. What is left
+  // either way (about 1px on an English line) is the ordinary residual the
+  // correction pass exists for.
+  expect(r.tr!.worstCorrectionPx).toBeLessThan(2);
+  expect(r.en!.worstCorrectionPx).toBeLessThan(2);
+});
