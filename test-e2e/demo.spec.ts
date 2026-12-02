@@ -1230,7 +1230,7 @@ test("punctuation protrudes at an internal slice of the technical code halo", as
   // measurement absorbs this Courier Prime colon's modeled credit entirely
   // (0.002px), so all that can be required there is that correcting the line
   // never pulls the punctuation back inside the measure. The cross-font
-  // fixture in justif.spec verifies material internal-slice hangs in every
+  // fixture in inline-elements.spec verifies material internal-slice hangs in every
   // engine.
   expect(geometry!.overhang).toBeGreaterThan(browserName === "webkit" ? -0.5 : 2);
   expect(geometry!.background).not.toBe("rgba(0, 0, 0, 0)");
