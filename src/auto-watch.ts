@@ -38,6 +38,7 @@
  */
 
 import { CSS_PROPERTIES, KNOWN_PROPERTIES, PROPERTY_SYNTAX } from "./auto-options.js";
+import { states } from "./dom/paragraph-state.js";
 
 /** What the watcher does with what it notices. */
 export interface WatchHost {
@@ -228,6 +229,30 @@ function watcherViable(style: CSSStyleDeclaration): boolean {
   return style.transitionProperty === "all" && parseFloat(style.transitionDuration) === 0;
 }
 
+/**
+ * The scan properties `p`'s value for which is justif's own right now, not the
+ * author's: the ones an enhancement's inline declaration still covers.
+ *
+ * An inline declaration outranks every stylesheet rule, so while one is in
+ * place the computed value says nothing about the author's, and it changes when
+ * the ENGINE writes or lifts it. Comparing such a property would read
+ * enhancement, promotion to and from one-line layout, and every rescan's own
+ * lift as author changes; skipping it is what keeps them from ever being
+ * mistaken for one. An author write over the declaration ends this: the value is
+ * then theirs again, and compared against the last one they had.
+ */
+function engineHeld(p: HTMLElement): Set<string> | null {
+  const masked = states.get(p)?.masked;
+  if (masked === undefined || masked.length === 0) return null;
+  const held = new Set<string>();
+  for (const mask of masked) {
+    if (p.style.getPropertyValue(mask.property) !== mask.ours) continue;
+    // One property under two names; the comparison reads the standard one.
+    held.add(mask.property === "-webkit-hyphens" ? "hyphens" : mask.property);
+  }
+  return held;
+}
+
 /** Is `el`, or any element above it, in `set`? */
 function reaches(el: Element, set: ReadonlySet<Element>): boolean {
   for (let node: Element | null = el; node !== null; node = node.parentElement) {
@@ -327,17 +352,24 @@ export function createWatcher(host: WatchHost): Watcher | null {
 
   /** Every paragraph armed, marked for the `--justif-*` rule or not. */
   const watched = new Set<HTMLElement>();
-  /** The last value of each scan property, per paragraph, aligned with
-   * SCAN_PROPERTIES. */
+  /**
+   * The last value of each scan property that was the AUTHOR's, per paragraph,
+   * aligned with SCAN_PROPERTIES. A slot the engine holds keeps the value from
+   * before it took over, so an author change made underneath is still found the
+   * moment the engine lets go.
+   */
   const baselines = new WeakMap<HTMLElement, Array<string | undefined>>();
 
   /** Read `p`'s scan properties into its baseline, and report whether any of
-   * them moved since the last read. */
+   * the author's moved since the last read. */
   const moved = (p: HTMLElement, style: CSSStyleDeclaration = getComputedStyle(p)): boolean => {
+    const held = engineHeld(p);
     const baseline = baselines.get(p) ?? [];
     let changed = false;
     for (let index = 0; index < SCAN_PROPERTIES.length; index++) {
-      const value = style.getPropertyValue(SCAN_PROPERTIES[index]!);
+      const property = SCAN_PROPERTIES[index]!;
+      if (held?.has(property)) continue;
+      const value = style.getPropertyValue(property);
       if (baseline[index] !== undefined && baseline[index] !== value) changed = true;
       baseline[index] = value;
     }

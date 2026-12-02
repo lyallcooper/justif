@@ -71,6 +71,7 @@ const PROSE =
 const COLUMN_STYLE = `<style>
   .col p { width: 230px; font: 17px/1.45 Georgia, serif; text-align: justify; margin: 0 0 1em }
   .col.big p { font: 24px/1.5 monospace }
+  .nohyph { hyphens: none }
 </style>`;
 
 /** Font size and family of the first rendered segment, or null if none. */
@@ -81,6 +82,10 @@ function segmentFont(page: Page, id: string) {
     const cs = getComputedStyle(seg);
     return { size: cs.fontSize, family: cs.fontFamily };
   }, id);
+}
+
+function hyphenCount(page: Page, id: string): Promise<number> {
+  return page.evaluate((pid) => document.querySelectorAll(`#${pid} .justif-hyphen`).length, id);
 }
 
 test("a class change reads back its new font synchronously", async ({ page }) => {
@@ -305,4 +310,93 @@ test("a change transitioned on an ancestor is read once, at its settled value", 
   await page.waitForTimeout(300);
   // One re-read, after the transition ended: none of its intermediate sizes.
   expect(await rescans(page)).toEqual([["p"]]);
+});
+
+test("the engine's own masking never reads as an author change", async ({ page }) => {
+  // `hyphens: auto` makes every enhanced paragraph carry justif's own `hyphens`
+  // declaration, and the short paragraph's opening quote gets a native one-line
+  // hang written as `text-indent`. Narrowing the column then promotes it to a full
+  // enhancement, which takes the hang off and puts the `hyphens` mask on.
+  await open(
+    page,
+    `${COLUMN_STYLE}
+    <style>.col p { hyphens: auto } .col.narrow p { width: 120px }</style>
+    <div class="col" id="col">
+      <p id="long">${PROSE}</p>
+      <p id="short">“Quoted words, briefly.”</p>
+    </div>
+    <script type="module" src="/dist/auto.js"></script>`,
+  );
+  await bootLive(page);
+  const masks = () =>
+    page.evaluate(() => {
+      const style = (id: string) => document.getElementById(id)!.style;
+      return {
+        longHyphens: style("long").getPropertyValue("hyphens"),
+        shortIndent: style("short").getPropertyValue("text-indent") !== "",
+        shortEnhanced: document.getElementById("short")!.hasAttribute("data-justif"),
+      };
+    });
+  // The premise: both kinds of mask are in place.
+  expect(await masks()).toEqual({ longHyphens: "manual", shortIndent: true, shortEnhanced: false });
+  await countRescans(page);
+  await page.evaluate(() => document.getElementById("col")!.classList.add("narrow"));
+  await expect.poll(async () => (await masks()).shortEnhanced).toBe(true);
+  await page.waitForTimeout(400);
+  expect(await masks()).toEqual({ longHyphens: "manual", shortIndent: false, shortEnhanced: true });
+  // A width change is the ResizeObserver's to answer; nothing the engine wrote
+  // along the way may come back as a re-read.
+  expect(await rescans(page)).toEqual([]);
+});
+
+test("an author hyphens change right after a re-read is not swallowed", async ({ page }) => {
+  await open(
+    page,
+    `${COLUMN_STYLE}
+    <div class="col" id="col"><p id="a">${PROSE}</p><p id="b">${PROSE}</p></div>
+    <script type="module" src="/dist/auto.js"></script>`,
+  );
+  await bootLive(page);
+  expect(await hyphenCount(page, "b")).toBeGreaterThan(0);
+  await page.evaluate(() => {
+    // The moment the watcher's re-read of #a returns, the author turns
+    // hyphenation off on #b. A `hyphens` change landing just after a re-read
+    // has to be answered like any other: its timing does not make it justif's.
+    const controller = window.justif!.controllers[0]!;
+    const original = controller.rescan.bind(controller);
+    let armed = true;
+    controller.rescan = (targets) => {
+      const result = original(targets);
+      if (armed) {
+        armed = false;
+        document.getElementById("b")!.classList.add("nohyph");
+      }
+      return result;
+    };
+    document.getElementById("a")!.style.letterSpacing = "0.4px";
+  });
+  await expect.poll(() => hyphenCount(page, "b")).toBe(0);
+  expect(
+    await page.evaluate(() => document.getElementById("b")!.hasAttribute("data-justif")),
+  ).toBe(true);
+});
+
+test("an author's inline write over a masked property is honoured", async ({ page }) => {
+  await open(
+    page,
+    `${COLUMN_STYLE}
+    <style>.col p { hyphens: auto }</style>
+    <div class="col" id="col"><p id="p">${PROSE}</p></div>
+    <script type="module" src="/dist/auto.js"></script>`,
+  );
+  await bootLive(page);
+  // The premise: justif's own declaration covers the author's `auto`.
+  expect(
+    await page.evaluate(() => document.getElementById("p")!.style.getPropertyValue("hyphens")),
+  ).toBe("manual");
+  expect(await hyphenCount(page, "p")).toBeGreaterThan(0);
+  await page.evaluate(() => {
+    document.getElementById("p")!.style.hyphens = "none";
+  });
+  await expect.poll(() => hyphenCount(page, "p")).toBe(0);
 });
