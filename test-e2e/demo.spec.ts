@@ -780,6 +780,9 @@ test("metrics read the drop cap as neither a word space nor a line", async ({ pa
 
   // The initial and its hanging quote sit outside the flow, so neither adds
   // a line to the count: it matches the body lines a reader can count.
+  // Retried until it holds: the table is re-analysed a moment after the text
+  // changes, and until then it still describes the sample shown before.
+  await expect(async () => {
   const counts = await page.evaluate(() => {
     const bodyLines = (article: Element) => {
       const range = document.createRange();
@@ -816,6 +819,7 @@ test("metrics read the drop cap as neither a word space nor a line", async ({ pa
   });
   expect(counts.native.reported).toBe(counts.native.measured);
   expect(counts.enhanced.reported).toBe(counts.enhanced.measured);
+  }).toPass({ timeout: 15_000 });
 });
 
 test("metrics that do not apply to unspaced text are left out and unranked", async ({
