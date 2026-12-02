@@ -94,6 +94,34 @@ describe("--justif-* parsing", () => {
     ]);
   });
 
+  it("follows CSS Syntax for line continuations and string boundaries", () => {
+    // An escaped newline is a line continuation: it contributes nothing, and
+    // CRLF, CR and form feed are all the one newline CSS preprocessing makes them.
+    for (const newline of ["\n", "\r\n", "\r", "\f"]) {
+      expect(
+        from({ "--justif-hanging-characters-end": `".\\${newline},"` }).options,
+        JSON.stringify(newline),
+      ).toEqual({ hangingPunctuation: { characters: { end: ".," } } });
+    }
+    // Anything but exactly one string token is invalid, and the default applies.
+    for (const spelling of [
+      '"." ","',
+      '".""," ',
+      "'.'\",\"",
+      '"." x',
+      // An unescaped newline ends the string as a bad string.
+      '".\n,"',
+      // The closing quote is escaped, so the string never ends.
+      '".,\\"',
+    ]) {
+      const parsed = from({ "--justif-hanging-characters-end": spelling });
+      expect(parsed.options, spelling).toEqual({});
+      expect(parsed.invalid, spelling).toEqual([
+        { property: "--justif-hanging-characters-end", value: spelling.trim() },
+      ]);
+    }
+  });
+
   it("merges the three hanging declarations into one setting", () => {
     expect(
       from({

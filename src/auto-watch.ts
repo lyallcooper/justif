@@ -23,7 +23,7 @@
  * loose and the arming deliberately conservative.
  */
 
-import { CSS_PROPERTIES, PROPERTY_SYNTAX } from "./auto-options.js";
+import { CSS_PROPERTIES, KNOWN_PROPERTIES, PROPERTY_SYNTAX } from "./auto-options.js";
 
 /** What the watcher does with what it notices. */
 export interface WatchHost {
@@ -39,8 +39,8 @@ export interface WatchHost {
 export interface Watcher {
   /**
    * Make one paragraph watchable: preflight its transition longhands, mark it
-   * only if nothing would be replaced, and ensure its root carries the rule and
-   * the listener. Re-run on every scan, which is what notices an author
+   * only if nothing would be replaced, and ensure the document carries the rule
+   * and the listeners. Re-run on every scan, which is what notices an author
    * transition introduced after boot.
    */
   arm(el: HTMLElement, style: CSSStyleDeclaration): void;
@@ -53,8 +53,6 @@ export interface Watcher {
    * registrations, marks — and drop any pass still queued. */
   destroy(): void;
 }
-
-const KNOWN_PROPERTIES = new Set<string>(CSS_PROPERTIES);
 
 /**
  * The standard properties a paragraph's SCAN depends on, watched the same way the
@@ -146,31 +144,31 @@ function liveUpdatesSupported(): boolean {
   );
 }
 
-/** Install `cssText` at a root, preferring a constructable sheet: it also works
- * under a strict Content-Security-Policy, where an inline `<style>` is blocked
- * by `style-src` without 'unsafe-inline'. Returns the uninstall. */
-function adopt(root: Document | ShadowRoot, cssText: string): () => void {
+/** Install `cssText` in the document, preferring a constructable sheet: it also
+ * works under a strict Content-Security-Policy, where an inline `<style>` is
+ * blocked by `style-src` without 'unsafe-inline'. Returns the uninstall.
+ *
+ * The document is the only root needed: the drop-in finds its paragraphs with
+ * `document.querySelectorAll`, which never reaches into a shadow root. */
+function adopt(cssText: string): () => void {
   try {
     const sheet = new CSSStyleSheet();
     sheet.replaceSync(cssText);
-    root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
     return () => {
-      root.adoptedStyleSheets = root.adoptedStyleSheets.filter((s) => s !== sheet);
+      document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => s !== sheet);
     };
   } catch {
     // Pre-2023 engines: fall through to an element.
   }
   const style = document.createElement("style");
   style.textContent = cssText;
-  (root instanceof Document ? root.head : root).append(style);
+  document.head.append(style);
   return () => style.remove();
 }
 
 /**
- * Register the properties, once, at DOCUMENT level — measured behavior, not a
- * guess: a document-level registration applies to elements inside shadow roots,
- * while an `@property` rule inside a shadow root is ignored entirely, in every
- * engine. Installing it per root would therefore silently do nothing there.
+ * Register the properties.
  *
  * Must run before the first computed read, or `calc()`, value validity, and
  * pages whose paragraphs all stay one-line would behave differently depending on
@@ -178,7 +176,6 @@ function adopt(root: Document | ShadowRoot, cssText: string): () => void {
  */
 function registerProperties(): () => void {
   return adopt(
-    document,
     CSS_PROPERTIES.map(
       (property) =>
         `@property ${property}{syntax:"${PROPERTY_SYNTAX[property]}";` +
@@ -238,8 +235,8 @@ export function createWatcher(host: WatchHost): Watcher | null {
   /** Everything `destroy()` has to undo, in installation order. */
   const uninstall: Array<() => void> = [registerProperties()];
 
-  /** Roots already carrying the watcher rule and its listener. */
-  const watchedRoots = new WeakSet<Document | ShadowRoot>();
+  /** Whether the document carries the watcher rule and its listeners yet. */
+  let installed = false;
   let frame = 0;
 
   /**
@@ -307,14 +304,11 @@ export function createWatcher(host: WatchHost): Watcher | null {
       return;
     }
     el.setAttribute(WATCH_ATTRIBUTE, "");
-    const root = el.getRootNode();
-    if (!(root instanceof Document || root instanceof ShadowRoot)) return;
-    if (watchedRoots.has(root)) return;
-    watchedRoots.add(root);
-    // Plain rules do not pierce shadow boundaries and neither does
-    // `transitionstart` — measured in all three engines — so the rule AND the
-    // listener are per root, even though the registration above is not.
-    uninstall.push(adopt(root, watcherRule));
+    // Installed with the first paragraph armed, so a page with nothing to watch
+    // gets neither the rule nor the listeners.
+    if (installed) return;
+    installed = true;
+    uninstall.push(adopt(watcherRule));
     const onStart = (event: Event): void => {
       if (KNOWN_PROPERTIES.has((event as TransitionEvent).propertyName)) scheduleReconcile();
     };
@@ -343,9 +337,9 @@ export function createWatcher(host: WatchHost): Watcher | null {
       ["transitionend", onEnd],
       ["transitioncancel", onEnd],
     ];
-    for (const [type, listener] of listeners) root.addEventListener(type, listener);
+    for (const [type, listener] of listeners) document.addEventListener(type, listener);
     uninstall.push(() => {
-      for (const [type, listener] of listeners) root.removeEventListener(type, listener);
+      for (const [type, listener] of listeners) document.removeEventListener(type, listener);
     });
   };
 

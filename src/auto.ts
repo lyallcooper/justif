@@ -49,7 +49,7 @@
 import { justify, unjustify } from "./index.js";
 import type { LayoutOptions } from "./options.js";
 import { hyphenationFor, moduleFor } from "./auto-languages.js";
-import { CSS_PROPERTIES, parseCssOptions } from "./auto-options.js";
+import { KNOWN_PROPERTIES, parseCssOptions } from "./auto-options.js";
 import { createWatcher } from "./auto-watch.js";
 
 type Controller = ReturnType<typeof justify>;
@@ -110,8 +110,6 @@ declare global {
     };
   }
 }
-
-const KNOWN_PROPERTIES = new Set<string>(CSS_PROPERTIES);
 
 /**
  * Under `data-justif-debug`, report `--justif-*` properties we do not recognize.
@@ -350,9 +348,13 @@ async function boot(): Promise<void> {
         console.warn(`justif: invalid ${property} value "${value}" — using the default`);
       }
       if (debug) reportUnknownProperties(style, el);
-      // U+0000 separates the two halves and U+0001 stands in for "no pattern
-      // module": neither can appear in a BCP 47 tag or a configuration key, so
-      // no language and configuration pair can collide into the wrong group.
+      // U+0000 separates the two halves and can appear in neither: module ids
+      // are plain ASCII, and CSS turns every NUL in a value, escaped or not,
+      // into U+FFFD. U+0001 stands in for "no pattern module" in the first
+      // half, where no module id contains it. The configuration half can
+      // contain U+0001 (a hanging-characters string may spell it), but only
+      // after the separator, so no language and configuration pair can
+      // collide into the wrong group.
       const groupKey = `${id ?? "\u0001"}\u0000${key}`;
       const group = groups.get(groupKey);
       if (group === undefined) groups.set(groupKey, { key: groupKey, id, options, els: [el] });

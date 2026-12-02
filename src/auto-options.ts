@@ -3,8 +3,8 @@
  * properties read off each candidate paragraph's computed style.
  *
  * Pure by construction — the caller supplies the values, so nothing here
- * touches the DOM. Only `auto.ts` imports this; it is bundled into the drop-in
- * rather than shipped as its own file.
+ * touches the DOM. Only the drop-in (`auto.ts` and `auto-watch.ts`) imports
+ * this; it is bundled into the drop-in rather than shipped as its own file.
  *
  * Values are ordinary CSS: keywords, percentages, and the plain fractions the
  * JavaScript API takes — `33%` and `0.33` are one configuration, not two.
@@ -34,6 +34,9 @@ export const CSS_PROPERTIES = [
 ] as const;
 
 export type CssProperty = (typeof CSS_PROPERTIES)[number];
+
+/** The same list, for membership tests on names read from the page. */
+export const KNOWN_PROPERTIES: ReadonlySet<string> = new Set<string>(CSS_PROPERTIES);
 
 /**
  * `@property` syntax per property, for the registration the live-update path
@@ -126,28 +129,47 @@ function parseFraction(raw: string): number | undefined {
   return value;
 }
 
+/** The length of the newline starting at `raw[i]`, or 0: CSS preprocessing
+ * makes CRLF, CR and form feed each one newline. */
+function newlineAt(raw: string, i: number): number {
+  const c = raw[i];
+  if (c === "\r") return raw[i + 1] === "\n" ? 2 : 1;
+  return c === "\n" || c === "\f" ? 1 : 0;
+}
+
 /**
  * A CSS string's value: outer quotes removed and escapes resolved, so that
  * `"\\2E\\2C\u201D"` and `".,\u201D"` are one set. Undefined when the value is not a
- * well-formed string — with `syntax:"*"` nothing rejects that before we see it.
+ * single well-formed string token (CSS Syntax §4.3.5). With `syntax:"*"` nothing
+ * rejects anything else before we see it, so two adjacent strings, an
+ * unescaped newline, or a missing closing quote are all caught here.
  */
 function parseCssString(raw: string): string | undefined {
   const quote = raw[0];
-  if (raw.length < 2 || (quote !== '"' && quote !== "'") || raw[raw.length - 1] !== quote) {
-    return undefined;
-  }
-  const body = raw.slice(1, -1);
+  if (quote !== '"' && quote !== "'") return undefined;
   let out = "";
-  for (let i = 0; i < body.length; i++) {
-    if (body[i] !== "\\") {
-      out += body[i];
+  for (let i = 1; i < raw.length; i++) {
+    const c = raw[i]!;
+    // The closing quote ends the token, and nothing may follow it.
+    if (c === quote) return i === raw.length - 1 ? out : undefined;
+    // An unescaped newline makes a bad string.
+    if (newlineAt(raw, i) > 0) return undefined;
+    if (c !== "\\") {
+      out += c;
       continue;
     }
-    const hex = /^[0-9a-fA-F]{1,6}/.exec(body.slice(i + 1));
+    // An escaped newline is a line continuation: it contributes nothing.
+    const continuation = newlineAt(raw, i + 1);
+    if (continuation > 0) {
+      i += continuation;
+      continue;
+    }
+    const hex = /^[0-9a-fA-F]{1,6}/.exec(raw.slice(i + 1));
     if (hex === null) {
-      // A backslash escapes the character after it, including the quote.
+      // A backslash escapes the character after it, including the quote. One
+      // with nothing after it leaves the string unterminated.
       i += 1;
-      out += body[i] ?? "";
+      out += raw[i] ?? "";
       continue;
     }
     const code = Number.parseInt(hex[0], 16);
@@ -162,11 +184,12 @@ function parseCssString(raw: string): string | undefined {
     // — any whitespace, not just a space, and CRLF counts as the one newline
     // it is. Registered `*` keeps the author's own spelling, so a tab written
     // here really does arrive as a tab.
-    const after = body[i + 1];
-    if (after === " " || after === "\t" || after === "\n" || after === "\f") i += 1;
-    else if (after === "\r") i += body[i + 2] === "\n" ? 2 : 1;
+    const after = raw[i + 1];
+    if (after === " " || after === "\t") i += 1;
+    else i += newlineAt(raw, i + 1);
   }
-  return out;
+  // Ran out before the closing quote.
+  return undefined;
 }
 
 /** A set's canonical spelling: sorted, deduplicated code points. Membership is
