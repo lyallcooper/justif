@@ -582,7 +582,7 @@ export function measureCorrections(
           seen ??= new Set();
           if (seen.has(box)) continue;
           seen.add(box);
-          if (atomicWidthStale(box)) atomicResized = true;
+          if (atomicWidthStale(box, fragments.scale)) atomicResized = true;
         }
       }
       if (atomicResized) {

@@ -108,10 +108,12 @@ function activeAtomicElement(box: AtomicBox): Element | null {
 }
 
 /** Margin-box advance of an in-flow atomic object in its current rendering,
- * in the paragraph's CSS pixels. Null means the number this reads is not the
- * object's advance — the paragraph is layout-skipped or has no single scale,
- * no live rendering exists, or a transform has appeared on the object. */
-function atomicAdvance(box: AtomicBox): number | null {
+ * in the paragraph's CSS pixels. `scale` is the paragraph's (see
+ * `fragmentBoxesOf`), read once by the caller for all of its objects, or null
+ * when it has none. Null means the number this reads is not the object's
+ * advance — the paragraph is layout-skipped or has no single scale, no live
+ * rendering exists, or a transform has appeared on the object. */
+function atomicAdvance(box: AtomicBox, scale: number | null): number | null {
   if (!box.inFlow) return 0;
   const el = activeAtomicElement(box);
   if (el === null) return null;
@@ -121,8 +123,7 @@ function atomicAdvance(box: AtomicBox): number | null {
   // content-visibility can make a connected descendant report a zero rect.
   // Never replace a real modeled object with that placeholder measurement.
   if (box.widthPx > 0 && rect.width === 0 && rect.height === 0) return null;
-  const fragments = fragmentBoxesOf(box.paragraph);
-  if (!fragments.ok) return null;
+  if (scale === null) return null;
   const style = view.getComputedStyle(el);
   // A scaled or rotated box is why readAtomicBox rejects such an object
   // outright: the rect is not the advance. One that appears AFTER the scan —
@@ -131,7 +132,7 @@ function atomicAdvance(box: AtomicBox): number | null {
   if (boxTransformed(style)) return null;
   const margins =
     (parseFloat(style.marginLeft) || 0) + (parseFloat(style.marginRight) || 0);
-  return Math.max(0, rect.width / fragments.scale + margins);
+  return Math.max(0, rect.width / scale + margins);
 }
 
 /** Whether this object's live rendering disagrees with its modeled advance.
@@ -139,14 +140,14 @@ function atomicAdvance(box: AtomicBox): number | null {
  * to compare the batch against, and one that answers "yes" and then cannot act
  * on it (out of settling budget, no longer ours) has to leave the discrepancy
  * detectable for the pass that can. */
-export function atomicWidthStale(box: AtomicBox): boolean {
-  const width = atomicAdvance(box);
+export function atomicWidthStale(box: AtomicBox, scale: number | null): boolean {
+  const width = atomicAdvance(box, scale);
   return width !== null && Math.abs(width - box.widthPx) > ATOMIC_WIDTH_EPSILON_PX;
 }
 
 /** Refresh one object's modeled advance from its live rendering. */
-export function refreshAtomicBox(box: AtomicBox): boolean {
-  const width = atomicAdvance(box);
+export function refreshAtomicBox(box: AtomicBox, scale: number | null): boolean {
+  const width = atomicAdvance(box, scale);
   if (width === null || Math.abs(width - box.widthPx) <= ATOMIC_WIDTH_EPSILON_PX) return false;
   box.widthPx = width;
   return true;
@@ -159,8 +160,16 @@ const ATOMIC_WIDTH_EPSILON_PX = 0.01;
 /** Refresh every atomic object in a paragraph scan. */
 export function refreshAtomicWidths(scan: ParagraphScan): boolean {
   let changed = false;
+  // Every object in a scan sits in the same paragraph, so its scale is read
+  // once, and only for a scan that has objects at all.
+  let scale: number | null | undefined;
   for (const run of scan.runs) {
-    if (run.atomic !== undefined && refreshAtomicBox(run.atomic)) changed = true;
+    if (run.atomic === undefined) continue;
+    if (scale === undefined) {
+      const fragments = fragmentBoxesOf(run.atomic.paragraph);
+      scale = fragments.ok ? fragments.scale : null;
+    }
+    if (refreshAtomicBox(run.atomic, scale)) changed = true;
   }
   return changed;
 }
