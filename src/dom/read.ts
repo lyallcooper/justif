@@ -928,7 +928,9 @@ export function readParagraph(p: HTMLElement, batch?: ScanBatch): ParagraphScan 
   if (p.isContentEditable) return "content-editable";
   if (p.shadowRoot !== null) return "element hosts a shadow root";
 
-  const fragments = fragmentBoxesOf(p, cs);
+  // Checked through the ancestry even at an unscaled width, which a mirrored
+  // or half-turned paragraph reports.
+  const fragments = fragmentBoxesOf(p, cs, batch?.transforms ?? new Map());
   if (!fragments.ok) return fragments.reason;
   const elementFloat = leadingElementFloatOf(p, cs, fragments.rects.length);
   if (typeof elementFloat === "string") return elementFloat;

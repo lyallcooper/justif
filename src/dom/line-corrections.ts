@@ -25,7 +25,12 @@
 
 import { describeError } from "../core/errors.js";
 import { GENERATED_STYLE_PROPERTIES } from "./generated-content.js";
-import { FRAGMENT_WIDTH_TOLERANCE_PX, type FragmentBoxes, fragmentBoxesOf } from "./geometry.js";
+import {
+  FRAGMENT_WIDTH_TOLERANCE_PX,
+  type FragmentBoxes,
+  fragmentBoxesOf,
+  type TransformChecks,
+} from "./geometry.js";
 import { type AtomicBox, atomicWidthStale } from "./read.js";
 import { endWithoutCollapsibleSpaces } from "./whitespace.js";
 import {
@@ -473,6 +478,10 @@ export function measureCorrections(
 ): ParagraphOutcome[] {
   const outcomes: ParagraphOutcome[] = [];
   let range: Range | null = null;
+  // Nothing observes a transform or zoom that arrives after enhancement (it
+  // changes no layout size), so this read, which every re-layout ends in, is
+  // where the ancestry is checked again; the batch shares the walk.
+  const transforms: TransformChecks = new Map();
   for (let i = 0; i < pending.length; i++) {
     try {
       const {
@@ -482,6 +491,8 @@ export function measureCorrections(
         lineWidths,
         contentWidth,
         physicalFitLines,
+        renderedFloat,
+        floatSource,
         generatedOwners,
       } = pending[i]!;
       // A pending whose nodes were detached (the paragraph was re-patched,
@@ -496,7 +507,7 @@ export function measureCorrections(
       range ??= doc.createRange();
       const paragraphStyle = doc.defaultView?.getComputedStyle(paragraph);
       const rtl = paragraphStyle?.direction === "rtl";
-      const fragments = fragmentBoxesOf(paragraph, paragraphStyle);
+      const fragments = fragmentBoxesOf(paragraph, paragraphStyle, transforms);
       if (!fragments.ok) {
         outcomes.push(
           fragments.reason === "not rendered"
@@ -505,6 +516,14 @@ export function measureCorrections(
               ? { status: "collapsed" }
               : { status: "invalid", reason: fragments.reason },
         );
+        continue;
+      }
+      // The scan declines a float in a scaled paragraph, because its geometry
+      // is read in client rects against CSS-pixel line widths. A scale that
+      // arrives later reaches the same mix on the next re-read, so it is
+      // declined here on the same terms, before anything is read from it.
+      if (fragments.scale !== 1 && (renderedFloat !== null || floatSource !== null)) {
+        outcomes.push({ status: "invalid", reason: "float in a scaled or zoomed paragraph" });
         continue;
       }
       if (Math.abs(fragments.contentWidth - contentWidth) > FRAGMENT_WIDTH_TOLERANCE_PX) {

@@ -61,9 +61,27 @@ export type FragmentBoxResult = FragmentBoxes | UnsupportedFragmentBoxes;
 const NON_UNIFORM_TRANSFORM = "rotated, skewed or unevenly scaled by a transform";
 const UNREADABLE_SCALE = "transformed or zoomed box whose layout width cannot be read";
 
+/**
+ * Answers to "is this element's ancestry free of anything but uniform scales
+ * and translations?", shared by every paragraph one pass reads so that
+ * siblings walk their common ancestors once. Valid only while nothing can
+ * restyle the page: for the length of one scan or one correction read.
+ */
+export type TransformChecks = Map<Element, boolean>;
+
+/**
+ * `transforms`, when given, asks for the ancestry to be checked even when the
+ * box reports its layout width, which a mirrored or half-turned box does: its
+ * lines are laid out correctly but every coordinate read from them runs the
+ * wrong way. That walk is what the decisions to enhance and to keep an
+ * enhancement (the scan and the correction pass) pay for; a caller that only
+ * needs the measure gets the cheap answer, and the next correction pass
+ * catches what it let through.
+ */
 export function fragmentBoxesOf(
   el: HTMLElement,
   style?: CSSStyleDeclaration,
+  transforms?: TransformChecks,
 ): FragmentBoxResult {
   const view = el.ownerDocument.defaultView;
   if (view === null) return { ok: false, reason: "not rendered" };
@@ -87,7 +105,14 @@ export function fragmentBoxesOf(
   const gutter = scrollbarGutterOf(el, cs, borderLeft, borderRight);
   const insetLeft = borderLeft + (parseFloat(cs.paddingLeft) || 0) + gutter.left;
   const insetRight = borderRight + (parseFloat(cs.paddingRight) || 0) + gutter.right;
-  const scale = rectScaleOf(el, cs, borderBoxWidth, insetLeft + insetRight, rects.length > 1);
+  const scale = rectScaleOf(
+    el,
+    cs,
+    borderBoxWidth,
+    insetLeft + insetRight,
+    rects.length > 1,
+    transforms,
+  );
   if (typeof scale === "string") return { ok: false, reason: scale };
   const contentWidth = borderBoxWidth / scale - insetLeft - insetRight;
   return contentWidth > 0
@@ -109,14 +134,15 @@ export function fragmentBoxesOf(
  *
  * The computed width (with the insets, for `content-box`) and `offsetWidth`
  * are both layout widths, untouched by transforms and zoom; a client rect
- * matching either is unscaled, which settles every ordinary paragraph. The
- * computed width is exact and is one fragment's width; `offsetWidth` is
- * rounded, and in Chromium a fragmented box's does not match its fragments,
- * so it is only consulted for an unfragmented box. Otherwise the factor is the
- * client rect over the computed width, once the box's ancestry has been
- * checked for anything other than a uniform scale: a rotated or skewed box's
- * client rect is the bounding box of a parallelogram, with no relation to
- * the length of a line.
+ * matching either is unscaled, which settles every ordinary paragraph unless
+ * `transforms` asks for the ancestry to be checked as well (see
+ * `fragmentBoxesOf`). The computed width is exact and is one fragment's
+ * width; `offsetWidth` is rounded, and in Chromium a fragmented box's does not
+ * match its fragments, so it is only consulted for an unfragmented box.
+ * Otherwise the factor is the client rect over the computed width, once the
+ * box's ancestry has been checked for anything other than a uniform scale: a
+ * rotated or skewed box's client rect is the bounding box of a parallelogram,
+ * with no relation to the length of a line.
  */
 function rectScaleOf(
   el: HTMLElement,
@@ -124,12 +150,16 @@ function rectScaleOf(
   rectWidth: number,
   insets: number,
   fragmented: boolean,
+  transforms: TransformChecks | undefined,
 ): number | typeof NON_UNIFORM_TRANSFORM | typeof UNREADABLE_SCALE {
   const width = parseFloat(cs.width);
   const local = cs.boxSizing === "border-box" ? width : width + insets;
-  if (Math.abs(rectWidth - local) < FRAGMENT_WIDTH_TOLERANCE_PX) return 1;
-  if (!fragmented && Math.abs(rectWidth - el.offsetWidth) < 1) return 1;
-  if (!uniformlyScaled(el)) return NON_UNIFORM_TRANSFORM;
+  const unscaled =
+    Math.abs(rectWidth - local) < FRAGMENT_WIDTH_TOLERANCE_PX ||
+    (!fragmented && Math.abs(rectWidth - el.offsetWidth) < 1);
+  if (unscaled && transforms === undefined) return 1;
+  if (!uniformlyScaled(el, transforms)) return NON_UNIFORM_TRANSFORM;
+  if (unscaled) return 1;
   if (!(local > 0) || (!fragmented && Math.abs(local - el.offsetWidth) >= 1)) {
     return UNREADABLE_SCALE;
   }
@@ -142,29 +172,50 @@ function rectScaleOf(
  * uniform by definition; `transform`, `scale` and `rotate` are each read
  * because the individual properties do not appear in computed `transform`.
  * Any 3D transform counts as non-uniform: a perspective projection scales
- * each point by its own depth.
+ * each point by its own depth. So does a negative scale, which is a mirror
+ * (or, on both axes, a half turn).
+ *
+ * `memo` records the answer for every element walked, which is the answer
+ * for its own ancestry too, so the next paragraph stops at the first
+ * ancestor it shares with this one.
  */
-function uniformlyScaled(el: Element): boolean {
+function uniformlyScaled(el: Element, memo?: TransformChecks): boolean {
   const view = el.ownerDocument.defaultView;
   if (view === null) return false;
+  const walked: Element[] = [];
+  let verdict = true;
   for (let node: Element | null = el; node !== null; node = flatTreeParent(node)) {
-    const style = view.getComputedStyle(node);
-    const transform = style.transform;
-    if (transform !== "" && transform !== "none") {
-      if (!transform.startsWith("matrix(")) return false;
-      const [a = 0, b = 0, c = 0, d = 0] = transform.slice(7, -1).split(",").map(parseFloat);
-      if (!(a > 0) || Math.abs(b) > 1e-6 || Math.abs(c) > 1e-6) return false;
-      if (Math.abs(a - d) > 1e-6 * a) return false;
+    const known = memo?.get(node);
+    if (known !== undefined) {
+      verdict = known;
+      break;
     }
-    const scale = style.getPropertyValue("scale");
-    if (scale !== "" && scale !== "none") {
-      const [x = 0, y = x] = scale.split(" ").map(parseFloat);
-      if (!(x > 0) || Math.abs(x - y) > 1e-6 * x) return false;
+    walked.push(node);
+    if (!ownTransformUniform(view.getComputedStyle(node))) {
+      verdict = false;
+      break;
     }
-    const rotate = style.getPropertyValue("rotate");
-    if (rotate !== "" && rotate !== "none") return false;
   }
-  return true;
+  if (memo !== undefined) for (const node of walked) memo.set(node, verdict);
+  return verdict;
+}
+
+/** Whether one element's own transform properties scale it uniformly. */
+function ownTransformUniform(style: CSSStyleDeclaration): boolean {
+  const transform = style.transform;
+  if (transform !== "" && transform !== "none") {
+    if (!transform.startsWith("matrix(")) return false;
+    const [a = 0, b = 0, c = 0, d = 0] = transform.slice(7, -1).split(",").map(parseFloat);
+    if (!(a > 0) || Math.abs(b) > 1e-6 || Math.abs(c) > 1e-6) return false;
+    if (Math.abs(a - d) > 1e-6 * a) return false;
+  }
+  const scale = style.getPropertyValue("scale");
+  if (scale !== "" && scale !== "none") {
+    const [x = 0, y = x] = scale.split(" ").map(parseFloat);
+    if (!(x > 0) || Math.abs(x - y) > 1e-6 * x) return false;
+  }
+  const rotate = style.getPropertyValue("rotate");
+  return rotate === "" || rotate === "none";
 }
 
 function flatTreeParent(el: Element): Element | null {

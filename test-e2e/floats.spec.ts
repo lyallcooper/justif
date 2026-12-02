@@ -207,3 +207,220 @@ for (const side of ["left", "right"]) {
     for (const step of run.steps) expect.soft(step.faults, `at ${step.width}px`).toEqual([]);
   });
 }
+
+// ---------------------------------------------------------------------------
+// Transforms that arrive after enhancement
+// ---------------------------------------------------------------------------
+
+/** Ancestor styling applied after enhancement, by class. */
+const LATE_TRANSFORM_CSS = `
+  #late-wrap.scaled { transform: scale(1.5); transform-origin: 0 0; }
+  #late-wrap.zoomed { zoom: 1.5; }
+  #late-wrap.mirrored { transform: scale(-1, 1); }
+  #late-wrap.turned { transform: rotate(180deg); }
+  #late { width: 356px; margin: 0; font: 17.6px/24px Georgia, serif; text-align: justify; }
+  #late > .float { float: left; width: 89px; height: 76px; margin-right: 8px; background: #ddd; }
+  #late.cap::first-letter { float: left; padding-right: 6px; font-size: 70px; line-height: 0.8; }
+`;
+/** Emphasis splits lines into several segments, so a line's painted end is
+ * not also its start: what a mirror swaps. */
+const LATE_PROSE =
+  "Among the <em>numerous</em> advantages promised by a well <em>constructed</em> Union, " +
+  "none deserves to be <em>more</em> accurately developed than its tendency to " +
+  "<em>break</em> and control the violence of <em>faction</em>. The careful setting " +
+  "of every <em>line</em> makes the relationship <em>visible</em>.";
+
+interface LateRun {
+  /** Whether the paragraph's DOM was left exactly as it was by the class
+   * change alone, with no re-layout announced. */
+  untouched: boolean;
+  enhanced: boolean;
+  skips: string[];
+  /** Word spacing on every segment after the trigger, for comparison with a
+   * paragraph that was never transformed. */
+  spacing: string[];
+}
+
+/**
+ * Enhance a paragraph (`kind`: an element float, a `::first-letter` drop cap,
+ * or neither), give its wrapper `cls`, let a frame pass, then run `trigger`:
+ * nothing, `refresh()`, a resize, or `rescan()`.
+ */
+async function lateTransform(
+  page: Page,
+  kind: "element" | "cap" | "plain",
+  cls: string,
+  trigger: "none" | "refresh" | "resize" | "rescan",
+): Promise<LateRun> {
+  return page.evaluate(
+    async ([css, prose, kind, cls, trigger]) => {
+      const style = document.createElement("style");
+      style.textContent = css;
+      document.head.append(style);
+      const wrap = document.createElement("div");
+      wrap.id = "late-wrap";
+      const p = document.createElement("p");
+      p.id = "late";
+      if (kind === "cap") p.className = "cap";
+      p.innerHTML = (kind === "element" ? `<span class="float"></span>` : "") + prose;
+      wrap.append(p);
+      document.getElementById("host")!.replaceChildren(wrap);
+      const skips: string[] = [];
+      let relayouts = 0;
+      const c = window.__justif.justify([p], {
+        protrusion: false,
+        hangingPunctuation: "none",
+        onSkip: (_p: HTMLElement, why: string) => skips.push(why),
+        onRelayout: () => relayouts++,
+      });
+      await c.ready;
+      await new Promise((r) => setTimeout(r, 200));
+      const before = p.innerHTML;
+      relayouts = 0;
+      if (cls !== "") wrap.classList.add(cls);
+      await new Promise((r) => setTimeout(r, 200));
+      const untouched = p.innerHTML === before && relayouts === 0;
+      if (trigger === "refresh") c.refresh();
+      if (trigger === "resize") p.style.width = "340px";
+      if (trigger === "rescan") c.rescan();
+      await new Promise((r) => setTimeout(r, 300));
+      const spacing = [...p.querySelectorAll<HTMLElement>(".justif-seg")].map(
+        (seg) => seg.style.wordSpacing,
+      );
+      const enhanced = p.hasAttribute("data-justif");
+      c.destroy();
+      style.remove();
+      return { untouched, enhanced, skips, spacing };
+    },
+    [LATE_TRANSFORM_CSS, LATE_PROSE, kind, cls, trigger] as const,
+  );
+}
+
+for (const kind of ["element", "cap"] as const) {
+  for (const cls of ["scaled", "zoomed"]) {
+    // Only an element float is re-read by rescan(): its float was part of the
+    // decision. A drop cap's styling key is unchanged, so rescan leaves it be.
+    const triggers =
+      kind === "element"
+        ? (["refresh", "resize", "rescan"] as const)
+        : (["refresh", "resize"] as const);
+    for (const trigger of triggers) {
+      test(`a ${kind} float paragraph ${cls} after enhancement goes native on ${trigger}`, async ({
+        page,
+      }) => {
+        // The scan declines a float in a scaled paragraph: its geometry is read
+        // in client rects, and the line widths are CSS pixels. Arriving later,
+        // the scale reaches the same mix at the next re-read. Measured before
+        // this was checked there: refresh() re-counted a 76px float as
+        // overlapping two lines instead of four, at 1.5x, and set the third
+        // line full width, which the engine pushed below the float.
+        const run = await lateTransform(page, kind, cls, trigger);
+        // Nothing observes a transform, and nothing needs to: the browser
+        // scales the rendering it already has, which stays right.
+        expect(run.untouched).toBe(true);
+        expect(run.enhanced).toBe(false);
+        expect(run.skips).toEqual(["float in a scaled or zoomed paragraph"]);
+      });
+    }
+  }
+}
+
+test("a paragraph without a float scaled after enhancement stays set in its own pixels", async ({
+  page,
+}) => {
+  const control = await lateTransform(page, "plain", "", "refresh");
+  expect(control.enhanced).toBe(true);
+  for (const cls of ["scaled", "zoomed"]) {
+    const run = await lateTransform(page, "plain", cls, "refresh");
+    expect(run.untouched, cls).toBe(true);
+    expect(run.enhanced, cls).toBe(true);
+    expect(run.skips, cls).toEqual([]);
+    // The same corrections as a paragraph that was never scaled: the pass
+    // read its client rects in its own CSS pixels. Zoom lays text out at the
+    // zoomed size, so its rects round a few thousandths of a pixel apart.
+    expect(run.spacing.length, cls).toBe(control.spacing.length);
+    run.spacing.forEach((value, i) =>
+      expect
+        .soft(parseFloat(value || "0"), `${cls} segment ${i}`)
+        .toBeCloseTo(parseFloat(control.spacing[i] || "0"), 1),
+    );
+  }
+});
+
+for (const kind of ["element", "cap", "plain"] as const) {
+  const what = kind === "plain" ? "paragraph" : `${kind} float paragraph`;
+  test(`a ${what} mirrored or turned after enhancement goes native on re-layout`, async ({
+    page,
+  }) => {
+    for (const cls of ["mirrored", "turned"]) {
+      for (const trigger of ["refresh", "resize"] as const) {
+        const run = await lateTransform(page, kind, cls, trigger);
+        expect(run.untouched, `${cls} ${trigger}`).toBe(true);
+        expect(run.enhanced, `${cls} ${trigger}`).toBe(false);
+        expect(run.skips, `${cls} ${trigger}`).toEqual([
+          "rotated, skewed or unevenly scaled by a transform",
+        ]);
+      }
+    }
+  });
+}
+
+test("a mirrored, turned or flipped paragraph stays native", async ({ page }) => {
+  // A mirror or a half turn leaves the box exactly as wide as its layout, so
+  // its width alone says nothing; but every rect in it runs the other way,
+  // and the correction pass reads a line's painted end from the wrong side.
+  // Measured in both engines before these were declined: a segment of the
+  // mirrored paragraph corrected to 58px of word spacing, where the same
+  // paragraph unmirrored needs under 3px. A vertical flip sets its lines
+  // correctly, but float geometry is counted down from the paragraph's top,
+  // and the transform check makes no exception for it.
+  const r = await page.evaluate(
+    async ([prose]) => {
+      const host = document.getElementById("host")!;
+      const transforms = [
+        "none",
+        "scale(-1, 1)",
+        "rotate(180deg)",
+        "rotateY(180deg)",
+        "none; scale: -1 1",
+        "none; rotate: 180deg",
+        "scale(1, -1)",
+      ];
+      host.innerHTML = transforms
+        .map(
+          (t) =>
+            `<div style="transform: ${t}"><p data-case="${t}" style="width: 356px; margin: 0; ` +
+            `padding-left: 40px; font: 17.6px/24px Georgia, serif; text-align: justify">` +
+            `${prose}</p></div>`,
+        )
+        .join("");
+      const cases = [...host.querySelectorAll<HTMLElement>("[data-case]")];
+      const reasons: Record<string, string> = {};
+      const c = window.__justif.justify(cases, {
+        onSkip: (p: HTMLElement, why: string) => {
+          reasons[p.dataset.case!] = why;
+        },
+      });
+      await c.ready;
+      const out = Object.fromEntries(
+        cases.map((p) => {
+          const name = p.dataset.case!;
+          return [name, p.hasAttribute("data-justif") ? "enhanced" : reasons[name]];
+        }),
+      );
+      c.destroy();
+      return out;
+    },
+    [LATE_PROSE] as const,
+  );
+  const declined = "rotated, skewed or unevenly scaled by a transform";
+  expect(r).toEqual({
+    none: "enhanced",
+    "scale(-1, 1)": declined,
+    "rotate(180deg)": declined,
+    "rotateY(180deg)": declined,
+    "none; scale: -1 1": declined,
+    "none; rotate: 180deg": declined,
+    "scale(1, -1)": declined,
+  });
+});

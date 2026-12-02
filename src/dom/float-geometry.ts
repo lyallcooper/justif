@@ -22,7 +22,7 @@
  */
 
 import { graphemes } from "../core/cjk.js";
-import { fragmentBoxesOf } from "./geometry.js";
+import { fragmentBoxesOf, type TransformChecks } from "./geometry.js";
 import { fontSpecOf, measureWidth } from "./measure.js";
 
 interface FloatGeometry {
@@ -803,6 +803,8 @@ export interface ScanBatch {
   firstLetterRoots: Map<Document | ShadowRoot, boolean>;
   /** Rules this batch may examine before the walk stops paying for itself. */
   ruleBudget: number;
+  /** Transform ancestry already checked, shared by the batch's paragraphs. */
+  transforms: TransformChecks;
 }
 
 /** Open a scan batch. Pair with endScanBatch in a finally. */
@@ -810,12 +812,14 @@ export function beginScanBatch(paragraphCount: number): ScanBatch {
   return {
     firstLetterRoots: new Map(),
     ruleBudget: paragraphCount * RULES_PER_PARAGRAPH,
+    transforms: new Map(),
   };
 }
 
 /** Close a scan batch, releasing its DOM references. */
 export function endScanBatch(batch: ScanBatch): void {
   batch.firstLetterRoots.clear();
+  batch.transforms.clear();
 }
 
 /** Nesting bound for grouping rules. @media/@supports/@layer/@container and
