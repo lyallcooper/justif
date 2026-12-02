@@ -105,6 +105,96 @@ export interface DrainHost {
   suspendWidthObservation(p: HTMLElement): void;
 }
 
+/** What keeps a paragraph in view: the window, or a scrolling element. */
+type Scroller = Element | Window;
+
+/** A paragraph held in place across one slice, by scrolling `scroller`
+ * back by however far the slice moved it from `offset`. */
+interface ScrollAnchor {
+  scroller: Scroller;
+  anchor: HTMLElement;
+  /** The anchor's top, measured from the scroller's top edge. */
+  offset: number;
+}
+
+/** The parent in the flat tree: a slotted element lays out in its slot, and a
+ * shadow root's children in its host. */
+function layoutParent(el: Element): Element | null {
+  return (
+    el.assignedSlot ??
+    el.parentElement ??
+    ((el.parentNode as ShadowRoot | null)?.host as Element | undefined) ??
+    null
+  );
+}
+
+/**
+ * The scroller whose offset decides where `el` sits on screen: its nearest
+ * ancestor that is a user-scrollable box with content overflowing it, else
+ * the window. Null when no scroll can hold it in place: it sits in a
+ * fixed-position box, or in a clipped (`overflow: hidden`) one that already
+ * overflows.
+ *
+ * A scrollable box that does not overflow is passed over: its height follows
+ * its content (the usual `overflow-x: auto` wrapper, whose block axis then
+ * computes to `auto` as well), so a change inside it moves everything after
+ * it in the scroller further out, which is the one to compensate.
+ *
+ * `memo` caches the answer per ancestor for one slice, so sibling paragraphs
+ * walk their shared chain once.
+ */
+function scrollerOf(el: Element, memo: Map<Element, Scroller | null>): Scroller | null {
+  const doc = el.ownerDocument;
+  const walked: Element[] = [];
+  let result: Scroller | null = window;
+  for (let node = layoutParent(el); node !== null; node = layoutParent(node)) {
+    const known = memo.get(node);
+    if (known !== undefined) {
+      result = known;
+      break;
+    }
+    walked.push(node);
+    if (node === doc.documentElement) break;
+    const style = getComputedStyle(node);
+    // The body's overflow belongs to the viewport unless the root claims
+    // its own, in which case the body is an ordinary box.
+    const propagated =
+      node === doc.body && getComputedStyle(doc.documentElement).overflowY === "visible";
+    if (!propagated && node.scrollHeight > node.clientHeight) {
+      const overflow = style.overflowY;
+      if (overflow === "auto" || overflow === "scroll" || overflow === "overlay") {
+        result = node;
+        break;
+      }
+      if (overflow === "hidden" || overflow === "clip") {
+        result = null;
+        break;
+      }
+    }
+    if (style.position === "fixed") {
+      result = null;
+      break;
+    }
+  }
+  for (const node of walked) memo.set(node, result);
+  return result;
+}
+
+/** Viewport y of the scroller's top edge (its padding box for an element). */
+function scrollerTop(scroller: Scroller): number {
+  return "nodeType" in scroller ? scroller.getBoundingClientRect().top + scroller.clientTop : 0;
+}
+
+/** The band of viewport y the reader can see through `scroller`. */
+function visibleBand(scroller: Scroller): { top: number; bottom: number } {
+  if (!("nodeType" in scroller)) return { top: 0, bottom: window.innerHeight };
+  const top = scrollerTop(scroller);
+  return {
+    top: Math.max(top, 0),
+    bottom: Math.min(top + scroller.clientHeight, window.innerHeight),
+  };
+}
+
 /** Bind the drain to one controller. */
 export function createDrain(queues: DrainQueues, host: DrainHost) {
   const {
@@ -259,30 +349,49 @@ export function createDrain(queues: DrainQueues, host: DrainHost) {
     // everything below it — the text visibly bounced by the straddler's
     // height delta on every step. Correction-only slices write no heights
     // and skip the geometry reads entirely.
-    let anchor: HTMLElement | null = null;
-    let anchorTop = 0;
+    //
+    // "Viewport" is the paragraph's own scroller: the window, or the
+    // overflowing pane it sits in (an app shell's article column). Each
+    // scroller holding a near-viewport paragraph gets its own anchor and is
+    // compensated by what moved inside it, so a pane is held steady and the
+    // window is never moved by a shift that happened inside a pane.
+    const anchors: ScrollAnchor[] = [];
     if (pendingCursor < pendingOrder.length) {
-      let above: HTMLElement | null = null;
-      let below: HTMLElement | null = null;
+      const byScroller = new Map<
+        Scroller,
+        { top: number; bottom: number; anchor?: HTMLElement; above?: HTMLElement; below?: HTMLElement }
+      >();
+      const memo = new Map<Element, Scroller | null>();
       for (const p of host.paragraphs) {
         if (!nearViewport.has(p)) continue;
-        const top = p.getBoundingClientRect().top;
-        if (top >= 0 && top < window.innerHeight) {
-          anchor = p;
-          anchorTop = top;
-          break;
+        const scroller = scrollerOf(p, memo);
+        if (scroller === null) continue;
+        let entry = byScroller.get(scroller);
+        if (entry === undefined) {
+          entry = visibleBand(scroller);
+          byScroller.set(scroller, entry);
         }
-        // Fallbacks when no top is inside the viewport (a single tall
-        // paragraph fills it): prefer the paragraph NEAREST above — the
-        // last one seen — so patches between it and the viewport are
-        // still compensated; the first below-viewport paragraph is the
-        // final resort.
-        if (top < 0) above = p;
-        else below ??= p;
+        if (entry.anchor !== undefined) continue;
+        const top = p.getBoundingClientRect().top;
+        if (top >= entry.top && top < entry.bottom) {
+          entry.anchor = p;
+          continue;
+        }
+        // Fallbacks when no top is inside the band (a single tall
+        // paragraph fills it): prefer the paragraph NEAREST above (the
+        // last one seen), so patches between it and the band are still
+        // compensated; the first below-band paragraph is the final resort.
+        if (top < entry.top) entry.above = p;
+        else entry.below ??= p;
       }
-      if (anchor === null) {
-        anchor = above ?? below;
-        if (anchor !== null) anchorTop = anchor.getBoundingClientRect().top;
+      for (const [scroller, entry] of byScroller) {
+        const anchor = entry.anchor ?? entry.above ?? entry.below;
+        if (anchor === undefined) continue;
+        anchors.push({
+          scroller,
+          anchor,
+          offset: anchor.getBoundingClientRect().top - scrollerTop(scroller),
+        });
       }
     }
     let wrote = false;
@@ -321,9 +430,17 @@ export function createDrain(queues: DrainQueues, host: DrainHost) {
         if (host.destroyed()) return;
       }
     }
-    if (wrote && anchor !== null) {
-      const delta = anchor.getBoundingClientRect().top - anchorTop;
-      if (Math.abs(delta) > 0.5) window.scrollBy(0, delta);
+    if (wrote) {
+      // Every delta is read before anything scrolls. Each is measured from
+      // its own scroller's edge, so scrolling the window does not change a
+      // pane's, but reads and scroll writes are still kept from interleaving.
+      const deltas = anchors.map(
+        ({ scroller, anchor, offset }) =>
+          anchor.getBoundingClientRect().top - scrollerTop(scroller) - offset,
+      );
+      anchors.forEach(({ scroller }, i) => {
+        if (Math.abs(deltas[i]!) > 0.5) scroller.scrollBy(0, deltas[i]!);
+      });
     }
     // Float paragraphs cannot wait for the deferred correction slices: a
     // beside-float line still wearing its provisional wrap-safety pad can

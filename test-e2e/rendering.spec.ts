@@ -296,6 +296,76 @@ test("onRelayout fires once per paragraph when a float flush re-breaks it", asyn
   expect(r.worst).toBe(1);
 });
 
+/** ~40 paragraphs in #host: several screens of text. */
+async function lengthenHost(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const host = document.getElementById("host")!;
+    const originals = [...host.querySelectorAll("p")];
+    for (let i = 0; i < 19; i++) {
+      for (const p of originals) {
+        const clone = p.cloneNode(true) as HTMLElement;
+        clone.removeAttribute("id");
+        for (const el of clone.querySelectorAll("[id]")) el.removeAttribute("id");
+        host.append(clone);
+      }
+    }
+  });
+}
+
+test("resize keeps text in a scrolling pane anchored, and leaves the window alone", async ({
+  page,
+}) => {
+  // The window test's app-shell counterpart: the article scrolls inside an
+  // overflow:auto pane, and the window scrolls too (a header and a footer
+  // outside the pane), so compensating the wrong scroller shows up in both.
+  await page.evaluate(() => {
+    const host = document.getElementById("host")!;
+    const pane = document.createElement("div");
+    pane.id = "pane";
+    pane.style.cssText = "height: 500px; overflow: auto; margin-top: 300px;";
+    host.before(pane);
+    pane.append(host);
+    const footer = document.createElement("div");
+    footer.style.height = "3000px";
+    pane.after(footer);
+  });
+  await lengthenHost(page);
+  await enhance(page, { hyphenate: true });
+  await page.evaluate(() => {
+    window.scrollTo(0, 200);
+    const pane = document.getElementById("pane")!;
+    pane.scrollTop = (pane.scrollHeight - pane.clientHeight) / 2;
+  });
+  await waitForQuiescence(page);
+  const r = await page.evaluate(async () => {
+    const pane = document.getElementById("pane")!;
+    const paneTop = () => pane.getBoundingClientRect().top + pane.clientTop;
+    const anchor = [...document.querySelectorAll<HTMLElement>("#host p")].find((p) => {
+      const top = p.getBoundingClientRect().top - paneTop();
+      return top >= 0 && top < pane.clientHeight;
+    });
+    if (anchor === undefined) throw new Error("no paragraph top inside the pane");
+    const offset = () => anchor.getBoundingClientRect().top - paneTop();
+    const initial = offset();
+    const scrolled = pane.scrollTop;
+    const windowBefore = window.scrollY;
+    document.getElementById("host")!.style.width = "340px";
+    let worst = 0;
+    let windowMoved = 0;
+    const t0 = performance.now();
+    while (performance.now() - t0 < 800) {
+      await new Promise((res) => setTimeout(res, 50));
+      worst = Math.max(worst, Math.abs(offset() - initial));
+      windowMoved = Math.max(windowMoved, Math.abs(window.scrollY - windowBefore));
+    }
+    return { scrolled, windowBefore, worst, windowMoved };
+  });
+  expect(r.scrolled, "test precondition: mid-pane scroll position").toBeGreaterThan(1000);
+  expect(r.windowBefore, "test precondition: the window is scrolled too").toBe(200);
+  expect(r.worst).toBeLessThan(30);
+  expect(r.windowMoved).toBe(0);
+});
+
 // ---------------------------------------------------------------------------
 // Clipboard
 // ---------------------------------------------------------------------------
