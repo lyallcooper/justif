@@ -19,12 +19,21 @@ const RELEASE_FILES = [
 const BUMPS = new Set(["patch", "minor", "major"]);
 const FLAGS = new Set(["--dry-run", "--yes", "-y"]);
 
+/** @type {Map<string, Buffer> | null} */
 let snapshots = null;
 let mutated = false;
 let staged = false;
 let committed = false;
 let abandoned = false;
 
+/**
+ * Runs a command, failing on a non-zero exit. With `capture` it returns the
+ * command's stdout; otherwise the command shares this terminal.
+ *
+ * @param {string} command
+ * @param {string[]} args
+ * @param {{ capture?: boolean }} [options]
+ */
 function run(command, args, options = {}) {
   const result = spawnSync(command, args, {
     encoding: "utf8",
@@ -42,10 +51,15 @@ function run(command, args, options = {}) {
   return options.capture ? result.stdout.trimEnd() : "";
 }
 
+/**
+ * @param {string[]} args
+ * @param {{ capture?: boolean }} [options]
+ */
 function git(args, options) {
   return run("git", args, options);
 }
 
+/** @returns {{ version: string }} */
 function packageJson() {
   return JSON.parse(readFileSync("package.json", "utf8"));
 }
@@ -81,11 +95,15 @@ function assertExpectedChanges() {
   )
     .split("\n")
     .filter(Boolean)
-    .map((line) => line.slice(3).split(" -> ").at(-1))
+    .map((line) => line.slice(3).split(" -> ").at(-1) ?? "")
     .sort();
   assertReleasePaths(changed, "Release preparation changed");
 }
 
+/**
+ * @param {string[]} paths
+ * @param {string} context
+ */
 function assertReleasePaths(paths, context) {
   const expected = [...RELEASE_FILES].sort();
   if (
@@ -116,6 +134,10 @@ function restoreSnapshots() {
   mutated = false;
 }
 
+/**
+ * @param {string} version
+ * @param {boolean} assumeYes
+ */
 async function confirmRelease(version, assumeYes) {
   if (assumeYes) {
     console.log(`Confirmed justif ${version} non-interactively via --yes`);
@@ -137,6 +159,7 @@ async function confirmRelease(version, assumeYes) {
   }
 }
 
+/** @param {string} version */
 function validatePreparedRelease(version) {
   validateReleaseMetadata({
     tag: `v${version}`,
@@ -152,6 +175,10 @@ function headSha() {
   return git(["rev-parse", "HEAD"], { capture: true });
 }
 
+/**
+ * @param {string} version
+ * @param {string} sha
+ */
 function ensureTag(version, sha) {
   const tag = `v${version}`;
   const existing = spawnSync(
@@ -183,6 +210,11 @@ function ensureTag(version, sha) {
   );
 }
 
+/**
+ * @param {string} bump
+ * @param {boolean} dryRun
+ * @param {boolean} assumeYes
+ */
 async function prepareRelease(bump, dryRun, assumeYes) {
   assertMain();
   assertClean();
@@ -285,7 +317,7 @@ async function resumeRelease() {
   )
     .split(/\s+/)
     .map(Number);
-  if (behind !== 0 || ahead > 1) {
+  if (behind !== 0 || ahead === undefined || ahead > 1) {
     throw new Error(
       `main has diverged from origin/main (behind ${behind}, ahead ${ahead})`,
     );
@@ -337,16 +369,19 @@ async function main() {
     await resumeRelease();
     return;
   }
-  if (!BUMPS.has(positional[0])) {
-    throw new Error(`Unknown release kind: ${positional[0]}`);
+  const [bump = ""] = positional;
+  if (!BUMPS.has(bump)) {
+    throw new Error(`Unknown release kind: ${bump}`);
   }
-  await prepareRelease(positional[0], dryRun, assumeYes);
+  await prepareRelease(bump, dryRun, assumeYes);
 }
 
 /**
  * Puts back whatever an unfinished run changed, says what was kept, and sets
  * the exit status. An interrupt exits the way the shell reports a signal
  * death, 128 plus the signal's number, so callers can tell it from a failure.
+ *
+ * @param {unknown} error
  */
 function abandon(error) {
   // A signal can be both seen in a child's exit and still queued for the

@@ -1,11 +1,11 @@
-import { defineConfig } from "tsup";
+import { defineConfig, type Options } from "tsup";
 
 const shared = {
-  format: ["esm"] as const,
+  format: ["esm"],
   dts: true,
-  target: "es2020" as const,
+  target: "es2020",
   treeshake: true,
-};
+} satisfies Options;
 
 export default defineConfig([
   {

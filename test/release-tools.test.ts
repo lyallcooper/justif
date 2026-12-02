@@ -1,29 +1,19 @@
 import { describe, expect, it } from "vitest";
-// @ts-ignore Release helpers are executable JavaScript tools.
-import * as releaseMetadata from "../tools/release-metadata.mjs";
-const {
+import {
   extractReleaseNotes,
   getUnreleasedNotes,
   promoteUnreleased,
   validateReleaseMetadata,
-} = releaseMetadata;
-// @ts-ignore Release helpers are executable JavaScript tools.
-import * as readmeSynchronization from "../tools/sync-version.mjs";
-const { synchronizeReadme } = readmeSynchronization;
-// @ts-ignore Release helpers are executable JavaScript tools.
-import * as packageChecking from "../tools/check-package.mjs";
-const {
+} from "../tools/release-metadata.mjs";
+import { synchronizeReadme } from "../tools/sync-version.mjs";
+import {
   collectPublishedTargets,
   legacyTypeResolutionProblems,
   resolveTypesVersions,
   validatePackResult,
-} = packageChecking;
-// @ts-ignore Release helpers are executable JavaScript tools.
-import * as releasePublishing from "../tools/publish-release.mjs";
-const { comparePublishedIntegrity } = releasePublishing;
-// @ts-ignore Release helpers are executable JavaScript tools.
-import * as ciWaiting from "../tools/wait-for-ci.mjs";
-const { selectCiRun } = ciWaiting;
+} from "../tools/check-package.mjs";
+import { comparePublishedIntegrity } from "../tools/publish-release.mjs";
+import { selectCiRun } from "../tools/wait-for-ci.mjs";
 
 const changelog = `# Changelog
 
@@ -286,7 +276,7 @@ describe("CI release gate", () => {
           headBranch: "main",
           createdAt: "2026-07-25T04:00:00Z",
         },
-      ]).databaseId,
+      ])?.databaseId,
     ).toBe(4);
   });
 });

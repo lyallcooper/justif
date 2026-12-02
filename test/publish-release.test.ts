@@ -1,9 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-// @ts-ignore Release helpers are executable JavaScript tools.
-import * as releasePublishing from "../tools/publish-release.mjs";
-// @ts-ignore A JavaScript helper: the project has no Node type declarations.
+import { parseArgs } from "../tools/publish-release.mjs";
 import { createPublishSandbox } from "./helpers/publish-sandbox.mjs";
-const { parseArgs } = releasePublishing;
 
 type Sandbox = {
   tarball: string;

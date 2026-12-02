@@ -57,14 +57,20 @@ const LANGS = [
  * notice preserved). Dual licenses qualify if ANY grant is on this list. */
 const PERMISSIVE = /\b(mit|bsd|mpl|lppl|apache|public.?domain|unlimited|wtfpl|cc0|isc|x11)\b/i;
 
+/** @param {string} name */
 const fetchText = async (name) => {
   const res = await fetch(BASE + name + ".tex");
   if (!res.ok) throw new Error(`${name}: HTTP ${res.status}`);
   return res.text();
 };
 
-/** The header is YAML-ish inside % comments; return its plain text. */
+/**
+ * The header is YAML-ish inside % comments; return its plain text.
+ *
+ * @param {string} tex
+ */
 const headerOf = (tex) => {
+  /** @type {string[]} */
   const lines = [];
   for (const line of tex.split("\n")) {
     if (!line.startsWith("%")) break;
@@ -73,6 +79,12 @@ const headerOf = (tex) => {
   return lines.join("\n");
 };
 
+/**
+ * The contents of `command{...}`, or null if the command is absent.
+ *
+ * @param {string} tex
+ * @param {string} command
+ */
 const braceBlock = (tex, command) => {
   const start = tex.indexOf(command + "{");
   if (start === -1) return null;
@@ -88,7 +100,11 @@ const braceBlock = (tex, command) => {
   return out;
 };
 
-/** Drops TeX comments: from an unescaped `%` to the end of its line. */
+/**
+ * Drops TeX comments: from an unescaped `%` to the end of its line.
+ *
+ * @param {string} s
+ */
 const stripComments = (s) =>
   s
     .split("\n")
@@ -101,8 +117,11 @@ const stripComments = (s) =>
  * to stay inside a printable run) followed by the rest of the pattern. Sorted
  * neighbours share long prefixes, so this cuts the compressed size of the
  * pattern data by roughly a third. `createHyphenator` reads it as `packed`.
+ *
+ * @param {string[]} patterns
  */
 const packPatterns = (patterns) => {
+  /** @type {string[]} */
   const tokens = [];
   let previous = "";
   for (const pattern of [...patterns].sort()) {
@@ -115,16 +134,22 @@ const packPatterns = (patterns) => {
   return tokens.join(" ");
 };
 
+/**
+ * The export-name suffix for a language id: "en-gb" becomes "EnGB".
+ *
+ * @param {string} id
+ */
 const camel = (id) =>
   id
     .split("-")
-    .map((part) => part[0].toUpperCase() + (part === "gb" || part === "us" ? part.slice(1).toUpperCase() : part.slice(1)))
+    .map((part) => part.charAt(0).toUpperCase() + (part === "gb" || part === "us" ? part.slice(1).toUpperCase() : part.slice(1)))
     .join("");
 
 await mkdir("src/hyphenation", { recursive: true });
 const generated = [];
 /** Languages that delegate to a shared patterns file (nb/nn -> hyph-no)
  * become re-exports of the first module generated from that file. */
+/** @type {Map<string, (typeof LANGS)[number]>} */
 const bySource = new Map();
 for (const lang of LANGS) {
   let tex = await fetchText(lang.file);
@@ -133,9 +158,9 @@ for (const lang of LANGS) {
   // cannot unbalance the block extraction below.
   let body = stripComments(tex);
   // Some files delegate to a shared one (e.g. hyph-nb -> hyph-no).
-  const inputRef = /\\input\s+(hyph-[a-z-]+)\.tex/.exec(body);
+  const inputFile = /\\input\s+(hyph-[a-z-]+)\.tex/.exec(body)?.[1];
   let header = headerOf(tex);
-  const sourceKey = inputRef === null ? lang.file : inputRef[1];
+  const sourceKey = inputFile ?? lang.file;
   const shared = bySource.get(sourceKey);
   if (shared !== undefined) {
     const src = `/**
@@ -151,10 +176,10 @@ export { hyphenate${camel(shared.id)} as hyphenate${camel(lang.id)} } from "./${
     console.log(`${lang.id}: re-export of ${shared.id} (${sourceKey}.tex)`);
     continue;
   }
-  if (inputRef !== null) {
-    tex = await fetchText(inputRef[1]);
+  if (inputFile !== undefined) {
+    tex = await fetchText(inputFile);
     body = stripComments(tex);
-    header += "\n\n(patterns shared via " + inputRef[1] + ".tex:)\n\n" + headerOf(tex);
+    header += "\n\n(patterns shared via " + inputFile + ".tex:)\n\n" + headerOf(tex);
   }
 
   // The licence: block runs until the next top-level header key. Files can
@@ -163,7 +188,7 @@ export { hyphenate${camel(shared.id)} as hyphenate${camel(lang.id)} } from "./${
   // free-text all-permissive grants some files use.
   const licBlock =
     /licen[cs]e:\s*\n((?:[ \t-].*\n?)*)/i.exec(header)?.[1] ?? "";
-  const names = [...licBlock.matchAll(/name:\s*([^\n]+)/g)].map((m) => m[1].trim());
+  const names = [...licBlock.matchAll(/name:\s*([^\n]+)/g)].map((m) => (m[1] ?? "").trim());
   const licence = names.join(" / ") || licBlock.trim().split("\n")[0] || "unstated";
   const allPermissive =
     names.some((n) => PERMISSIVE.test(n)) ||

@@ -11,6 +11,12 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+/**
+ * @param {string} readme
+ * @param {string} version
+ * @param {(path: string) => import("node:crypto").BinaryLike} readAsset Reads
+ *   a file of the built package, by its path inside it.
+ */
 export function synchronizeReadme(readme, version, readAsset) {
   const versioned = readme.replace(
     /\/npm\/justif@\d+\.\d+\.\d+(-[\w.]+)?\//g,
@@ -24,7 +30,7 @@ export function synchronizeReadme(readme, version, readAsset) {
     );
     if (!src) return tag;
 
-    const assetPath = src[1];
+    const assetPath = src[1] ?? "";
     if (assetPath.split("/").includes("..")) {
       throw new Error(`Unsafe README CDN asset path: ${assetPath}`);
     }
@@ -56,7 +62,7 @@ function main() {
   const { updated, scriptCount } = synchronizeReadme(
     readme,
     version,
-    readFileSync,
+    (path) => readFileSync(path),
   );
 
   if (check && updated !== readme) {
@@ -72,6 +78,11 @@ function main() {
   );
 }
 
+/**
+ * @param {string} tag
+ * @param {string} name
+ * @param {string} value
+ */
 function setAttribute(tag, name, value) {
   const existing = new RegExp(`(\\s${name}=)(?:"[^"]*"|'[^']*')`);
   if (existing.test(tag)) return tag.replace(existing, `$1"${value}"`);

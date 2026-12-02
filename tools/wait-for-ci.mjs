@@ -10,6 +10,7 @@ import { setTimeout as sleep } from "node:timers/promises";
  * fate is then the only evidence of the interrupt.
  */
 export class Interrupted extends Error {
+  /** @param {NodeJS.Signals} signal */
   constructor(signal) {
     super(`Interrupted by ${signal}`);
     this.name = "Interrupted";
@@ -17,6 +18,7 @@ export class Interrupted extends Error {
   }
 }
 
+/** @param {string[]} args */
 function gh(args) {
   const result = spawnSync("gh", args, {
     encoding: "utf8",
@@ -31,6 +33,23 @@ function gh(args) {
   return result.stdout.trim();
 }
 
+/**
+ * The fields of a `gh run list --json` entry this script reads.
+ *
+ * @typedef {object} CiRun
+ * @property {number} databaseId
+ * @property {string} status
+ * @property {string} conclusion
+ * @property {string} createdAt
+ * @property {string} url
+ * @property {string} event
+ * @property {string} headBranch
+ */
+
+/**
+ * @param {string} sha
+ * @param {string} [workflow]
+ */
 export function findCiRun(sha, workflow = "ci.yml") {
   const output = gh([
     "run",
@@ -44,10 +63,16 @@ export function findCiRun(sha, workflow = "ci.yml") {
     "--json",
     "databaseId,status,conclusion,createdAt,url,event,headBranch",
   ]);
+  /** @type {CiRun[]} */
   const runs = JSON.parse(output);
   return selectCiRun(runs);
 }
 
+/**
+ * @template {Pick<CiRun, "event" | "headBranch" | "createdAt">} Run
+ * @param {Run[]} runs
+ * @returns {Run | null}
+ */
 export function selectCiRun(runs) {
   return (
     runs
@@ -61,8 +86,12 @@ export function selectCiRun(runs) {
  * Asynchronous so that the pauses between polls yield to the event loop: a
  * blocking sleep would hold off the caller's signal handlers, and with no
  * child process running there is nothing else for Ctrl-C to stop.
+ *
+ * @param {string} sha
+ * @param {string} [workflow]
  */
 export async function waitForCi(sha, workflow = "ci.yml") {
+  /** @type {CiRun | null} */
   let run = null;
   for (let attempt = 1; attempt <= 60; attempt += 1) {
     run = findCiRun(sha, workflow);

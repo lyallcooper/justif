@@ -13,18 +13,36 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 
+/**
+ * @param {string | null} published The registry's integrity, or null when
+ *   the version is not published.
+ * @param {string} expected
+ * @returns {"missing" | "matching" | "conflict"}
+ */
 export function comparePublishedIntegrity(published, expected) {
   if (published === null) return "missing";
   return published === expected ? "matching" : "conflict";
 }
 
-/** The Subresource Integrity string npm records for a tarball's bytes. */
+/**
+ * The Subresource Integrity string npm records for a tarball's bytes.
+ *
+ * @param {import("node:crypto").BinaryLike} bytes
+ */
 export function tarballIntegrity(bytes) {
   return `sha512-${createHash("sha512").update(bytes).digest("base64")}`;
 }
 
 const SPEC_RE = /^(?:@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*@\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 
+/**
+ * Runs npm and returns its trimmed stdout, or null for a missing package
+ * when `allowMissing` is set.
+ *
+ * @param {string[]} args
+ * @param {{ allowMissing?: boolean, inherit?: boolean }} [options]
+ * @returns {string | null}
+ */
 function runNpm(args, { allowMissing = false, inherit = false } = {}) {
   const result = spawnSync("npm", args, {
     encoding: "utf8",
@@ -40,6 +58,7 @@ function runNpm(args, { allowMissing = false, inherit = false } = {}) {
   );
 }
 
+/** @param {string} spec */
 function publishedIntegrity(spec) {
   const output = runNpm(["view", spec, "dist.integrity", "--json"], {
     allowMissing: true,
@@ -53,31 +72,43 @@ function publishedIntegrity(spec) {
   }
 }
 
+/** @param {number} milliseconds */
 function sleep(milliseconds) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
 }
 
+/** @type {ReadonlyMap<string | undefined, "tarball" | "integrity" | "spec">} */
+const FLAGS = new Map([
+  ["--tarball", "tarball"],
+  ["--integrity", "integrity"],
+  ["--spec", "spec"],
+]);
+
+/** @param {string[]} args */
 export function parseArgs(args) {
+  /** @type {{ tarball?: string, integrity?: string, spec?: string }} */
   const options = {};
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index];
-    if (!["--tarball", "--integrity", "--spec"].includes(argument)) {
+    const name = FLAGS.get(argument);
+    if (name === undefined) {
       throw new Error(`Unexpected argument: ${argument}`);
     }
     const value = args[index + 1];
     if (!value) throw new Error(`Missing value for ${argument}`);
-    options[argument.slice(2)] = value;
+    options[name] = value;
     index += 1;
   }
-  if (!options.tarball || !options.integrity || !options.spec) {
+  const { tarball, integrity, spec } = options;
+  if (!tarball || !integrity || !spec) {
     throw new Error(
       "Usage: node tools/publish-release.mjs --tarball path --integrity sha512-... --spec name@version",
     );
   }
-  if (!SPEC_RE.test(options.spec)) {
-    throw new Error(`Invalid package spec: ${options.spec}`);
+  if (!SPEC_RE.test(spec)) {
+    throw new Error(`Invalid package spec: ${spec}`);
   }
-  return options;
+  return { tarball, integrity, spec };
 }
 
 function main() {

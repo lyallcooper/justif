@@ -10,7 +10,14 @@
     "forceConsistentCasingInFileNames": true,
     "verbatimModuleSyntax": true,
     "skipLibCheck": true,
-    "noEmit": true
+    "noEmit": true,
+    // No global type packages: the library runs in browsers, and Node's
+    // globals (installed for tsconfig.tools.json) must not leak into it.
+    "types": [],
+    // Tests import the JavaScript tools and helpers and read their types from
+    // JSDoc; tsconfig.tools.json is the program that checks those files.
+    "allowJs": true,
+    "checkJs": false
   },
   "include": ["bench", "src", "test", "test-e2e"]
 }

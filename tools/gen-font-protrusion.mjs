@@ -15,10 +15,24 @@
  */
 import { readFileSync } from "node:fs";
 
-const FONTS = ["ebg", "ppl", "ptm", "bch", "pmn", "ugm"];
+const FONTS = /** @type {const} */ (["ebg", "ppl", "ptm", "bch", "pmn", "ugm"]);
+
+/** Protrusion in thousandths of the glyph advance, left and right. */
+/** @typedef {{ l?: number, r?: number }} Protrusion */
+
+/**
+ * One `\SetProtrusion` block: its list name for each font whose guards
+ * select it, and its body lines with the guard each sits under (null for an
+ * unguarded line).
+ *
+ * @typedef {object} Block
+ * @property {Record<string, string>} names
+ * @property {Array<{ guard: string | null, content: string }>} body
+ */
 
 // TeX command / slot → character. Lines whose tokens aren't mapped are
 // skipped (encoding-specific slots, accent commands).
+/** @type {Record<string, string>} */
 const NAME_MAP = {
   "\\AE": "Æ", "\\OE": "Œ", "\\%": "%", "\\#": "#", "{,}": ",", "{=}": "=",
   "\\textendash": "–", "\\textemdash": "—",
@@ -33,6 +47,7 @@ const NAME_MAP = {
   "\\textbackslash": "\\", "\\textbar": "|", "\\textquotedbl": '"',
 };
 
+/** @type {string} */
 let src;
 const arg = process.argv[2];
 if (arg) src = readFileSync(arg, "latin1");
@@ -46,13 +61,21 @@ else {
 // Extract the cfg-t module.
 const mod = src.match(/%<\*cfg-t>([\s\S]*?)%<\/cfg-t>/);
 if (!mod) throw new Error("cfg-t module not found");
-const lines = mod[1].split("\n");
+const lines = (mod[1] ?? "").split("\n");
 
+/**
+ * Whether a docstrip guard such as `ppl|ptm` or `!ebg` selects the font.
+ *
+ * @param {string} guard
+ * @param {string} font
+ */
 const guardMatches = (guard, font) =>
   guard.split("|").some((t) => (t.startsWith("!") ? t.slice(1) !== font : t === font));
 
 // Split into \SetProtrusion blocks; track each block's name per font.
+/** @type {Block[]} */
 const blocks = [];
+/** @type {Block | null} */
 let current = null;
 for (const raw of lines) {
   if (raw.includes("\\SetProtrusion")) {
@@ -62,31 +85,37 @@ for (const raw of lines) {
   }
   if (current === null) continue;
   const m = raw.match(/^%<([^>]+)>(.*)$/);
-  const guard = m ? m[1] : null;
-  const content = m ? m[2] : raw;
-  const nameM = content.match(/name\s*=\s*([\w-]+)/);
-  if (nameM) {
+  const guard = m ? (m[1] ?? "") : null;
+  const content = m ? (m[2] ?? "") : raw;
+  const name = content.match(/name\s*=\s*([\w-]+)/)?.[1];
+  if (name !== undefined) {
     for (const f of FONTS) {
-      if (guard === null || guardMatches(guard, f)) current.names[f] ??= nameM[1];
+      if (guard === null || guardMatches(guard, f)) current.names[f] ??= name;
     }
     continue;
   }
   current.body.push({ guard, content });
 }
 
+/**
+ * @param {Record<string, Protrusion>} table
+ * @param {Block} block
+ * @param {string} font
+ */
 function parseInto(table, block, font) {
   for (const { guard, content } of block.body) {
     if (guard !== null && !guardMatches(guard, font)) continue;
     // One or more `token = {l, r}` assignments per line.
     for (const m of content.matchAll(/([^\s=,{}]+|\{,\}|\{=\})\s*=\s*\{([^{}]*)\}/g)) {
-      const token = m[1];
+      const token = m[1] ?? "";
       if (token === "name" || token === "load" || token === "encoding" || token === "family") continue;
       const ch = NAME_MAP[token] ?? (/^[^\\%]$|^[^\\]$/.test(token) && token.length === 1 ? token : null);
       if (ch === null || ch === undefined) continue;
-      const [l, r] = m[2].split(",").map((s) => parseInt(s.trim(), 10));
+      const [l, r] = (m[2] ?? "").split(",").map((s) => parseInt(s.trim(), 10));
+      /** @type {Protrusion} */
       const e = {};
-      if (Number.isFinite(l) && l !== 0) e.l = l;
-      if (Number.isFinite(r) && r !== 0) e.r = r;
+      if (l !== undefined && Number.isFinite(l) && l !== 0) e.l = l;
+      if (r !== undefined && Number.isFinite(r) && r !== 0) e.r = r;
       if (e.l !== undefined || e.r !== undefined) table[ch] = e;
       else delete table[ch];
     }
@@ -102,8 +131,10 @@ const CHAINS = {
   ugm: ["ugm-default", "ugm-T1"],
 };
 
+/** @type {Record<string, Record<string, Protrusion>>} */
 const out = {};
 for (const font of FONTS) {
+  /** @type {Record<string, Protrusion>} */
   const table = {};
   for (const wanted of CHAINS[font]) {
     for (const block of blocks) {

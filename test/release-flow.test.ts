@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-// @ts-ignore A JavaScript helper: the project has no Node type declarations.
 import { createReleaseSandbox } from "./helpers/release-sandbox.mjs";
 
 type Call = string[];

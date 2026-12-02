@@ -3,8 +3,8 @@
  * a local bare repository, with stand-ins for `gh` and for every `npm`
  * command except `npm version`, which goes to the real npm so the version
  * bump touches exactly the files it would in a real release. Nothing here
- * reaches GitHub or the npm registry. Plain JavaScript because the project
- * carries no Node type declarations.
+ * reaches GitHub or the npm registry. Plain JavaScript like the tool it
+ * drives; tsconfig.tools.json typechecks it against Node's types.
  */
 import { spawn, spawnSync } from "node:child_process";
 import {
@@ -28,7 +28,11 @@ const TOOLS = fileURLToPath(new URL("../../tools/", import.meta.url));
 const RELEASE = join(TOOLS, "release.mjs");
 export const START_VERSION = "1.2.3";
 
-/** The first `name` on PATH that is an executable file. */
+/**
+ * The first `name` on PATH that is an executable file.
+ *
+ * @param {string} name
+ */
 function findOnPath(name) {
   for (const directory of (process.env.PATH ?? "").split(delimiter)) {
     if (!directory) continue;
@@ -112,6 +116,7 @@ console.error("fake gh: unexpected command " + args.join(" "));
 process.exit(2);
 `;
 
+/** @param {string} version */
 const README = (version) => `# justif
 
 <script
@@ -132,7 +137,11 @@ const CHANGELOG = `# Changelog
 - The previous release.
 `;
 
-/** Rejects every push while the named file exists. */
+/**
+ * Rejects every push while the named file exists.
+ *
+ * @param {string} flag
+ */
 const PRE_RECEIVE = (flag) => `#!/bin/sh
 if [ -e "${flag}" ]; then
   echo "pushes are refused for now" >&2
@@ -170,6 +179,7 @@ export function createReleaseSandbox() {
     npm_config_update_notifier: "false",
   };
 
+  /** @param {string} path */
   const inside = (path) => {
     const full = resolve(path);
     if (full !== directory && !full.startsWith(directory + sep)) {
@@ -177,6 +187,10 @@ export function createReleaseSandbox() {
     }
     return path;
   };
+  /**
+   * @param {string} cwd
+   * @param {string[]} args
+   */
   const gitIn = (cwd, args) => {
     const result = spawnSync("git", args, { cwd: inside(cwd), env, encoding: "utf8" });
     if (result.status !== 0) {
@@ -184,11 +198,15 @@ export function createReleaseSandbox() {
     }
     return result.stdout.trim();
   };
+  /**
+   * @param {string} cwd
+   * @param {string[]} args
+   */
   const tryGitIn = (cwd, args) =>
     spawnSync("git", args, { cwd: inside(cwd), env, encoding: "utf8" });
 
   mkdirSync(bin);
-  for (const [name, source] of [["npm", FAKE_NPM], ["gh", FAKE_GH]]) {
+  for (const [name, source] of Object.entries({ npm: FAKE_NPM, gh: FAKE_GH })) {
     writeFileSync(join(bin, `${name}.mjs`), source);
     writeFileSync(join(bin, name), `#!/bin/sh\nexec "${process.execPath}" "${join(bin, `${name}.mjs`)}" "$@"\n`);
     chmodSync(join(bin, name), 0o755);
@@ -244,6 +262,15 @@ export function createReleaseSandbox() {
     /**
      * Runs the release tool in the sandbox repository. Asynchronous, so that
      * tests with separate sandboxes can run side by side.
+     *
+     * @param {string[]} args
+     * @returns {Promise<{
+     *   status: number | null,
+     *   signal: NodeJS.Signals | null,
+     *   stdout: string,
+     *   stderr: string,
+     *   calls: string[][],
+     * }>}
      */
     release(args) {
       writeFileSync(log, "");
@@ -268,24 +295,43 @@ export function createReleaseSandbox() {
         });
       });
     },
+    /**
+     * Configures the stand-ins; see FAKE_NPM and FAKE_GH. `ci` defaults to
+     * "success".
+     *
+     * @param {{ ci?: string | null, npmFail?: string, npmInterrupt?: string, ghInterrupt?: string }} state
+     */
     setState(state) {
       writeFileSync(statePath, JSON.stringify({ ci: "success", ...state }));
     },
+    /** @param {boolean} reject */
     rejectPushes(reject) {
       if (reject) writeFileSync(rejectFlag, "");
       else rmSync(rejectFlag, { force: true });
     },
+    /**
+     * @param {string} name
+     * @param {string} contents
+     */
     writeFile(name, contents) {
       writeFileSync(inside(join(repo, name)), contents);
     },
-    git: (args) => gitIn(repo, args),
-    originGit: (args) => gitIn(origin, args),
-    /** The commit `ref` names on origin, or null if it does not exist. */
+    git: (/** @type {string[]} */ args) => gitIn(repo, args),
+    originGit: (/** @type {string[]} */ args) => gitIn(origin, args),
+    /**
+     * The commit `ref` names on origin, or null if it does not exist.
+     *
+     * @param {string} ref
+     */
     originRef(ref) {
       const result = tryGitIn(origin, ["rev-parse", "--verify", "--quiet", ref]);
       return result.status === 0 ? result.stdout.trim() : null;
     },
-    /** Lands an unrelated commit on origin/main from a second clone. */
+    /**
+     * Lands an unrelated commit on origin/main from a second clone.
+     *
+     * @param {string} message
+     */
     pushFromElsewhere(message) {
       if (!existsSync(other)) {
         gitIn(directory, ["clone", "--quiet", origin, other]);

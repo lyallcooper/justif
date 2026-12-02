@@ -7,6 +7,17 @@ const VERSION_RE = new RegExp(`^${VERSION_PATTERN}$`);
 const RAW_REPOSITORY_URL =
   "https://raw.githubusercontent.com/lyallcooper/justif";
 
+/**
+ * One `## ` section of CHANGELOG.md: "Unreleased" or a version, the date in
+ * parentheses after it if any, and the section's body.
+ *
+ * @typedef {{ name: string | undefined, date: string | undefined, notes: string }} Section
+ */
+
+/**
+ * @param {string} changelog
+ * @returns {Section[]}
+ */
 export function parseChangelog(changelog) {
   const headings = [
     ...changelog.matchAll(/^## (Unreleased|[^\s(]+)(?: \(([^)]+)\))?\s*$/gm),
@@ -22,6 +33,7 @@ export function parseChangelog(changelog) {
   });
 }
 
+/** @param {string} changelog */
 export function getUnreleasedNotes(changelog) {
   const sections = parseChangelog(changelog);
   const unreleased = sections.filter((section) => section.name === "Unreleased");
@@ -30,12 +42,17 @@ export function getUnreleasedNotes(changelog) {
       `CHANGELOG.md must contain exactly one "## Unreleased" section; found ${unreleased.length}`,
     );
   }
-  if (!unreleased[0].notes) {
+  const notes = unreleased[0]?.notes;
+  if (!notes) {
     throw new Error("CHANGELOG.md has no notes under “Unreleased”");
   }
-  return unreleased[0].notes;
+  return notes;
 }
 
+/**
+ * @param {string} changelog
+ * @param {string} version
+ */
 export function extractReleaseNotes(changelog, version) {
   assertVersion(version);
   const matches = parseChangelog(changelog).filter(
@@ -46,20 +63,26 @@ export function extractReleaseNotes(changelog, version) {
       `CHANGELOG.md must contain exactly one section for ${version}; found ${matches.length}`,
     );
   }
-  if (!matches[0].date) {
+  const section = matches[0];
+  if (!section?.date) {
     throw new Error(`CHANGELOG.md section ${version} is missing its release date`);
   }
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(matches[0].date)) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(section.date)) {
     throw new Error(
-      `CHANGELOG.md section ${version} has invalid date ${matches[0].date}`,
+      `CHANGELOG.md section ${version} has invalid date ${section.date}`,
     );
   }
-  if (!matches[0].notes) {
+  if (!section.notes) {
     throw new Error(`CHANGELOG.md section ${version} has no release notes`);
   }
-  return matches[0].notes;
+  return section.notes;
 }
 
+/**
+ * @param {string} changelog
+ * @param {string} version
+ * @param {string} date
+ */
 export function promoteUnreleased(changelog, version, date) {
   assertVersion(version);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
@@ -94,25 +117,36 @@ export function promoteUnreleased(changelog, version, date) {
   return changelog.slice(0, heading.index) + replacement + changelog.slice(end);
 }
 
+/**
+ * @param {string} notes
+ * @param {string} tag
+ */
 function rewriteReleaseImageUrls(notes, tag) {
   if (!tag.startsWith("v")) {
     throw new Error(`Invalid release tag: ${tag}`);
   }
   assertVersion(tag.slice(1));
   const assetRoot = `${RAW_REPOSITORY_URL}/${tag}/`;
+  /** @param {string} path */
   const rewritePath = (path) =>
     path.startsWith("docs/images/") ? `${assetRoot}${path}` : path;
 
   return notes
     .replace(
       /\b(src|srcset)=(['"])([^'"]+)\2/g,
-      (_attribute, name, quote, value) => {
+      (
+        /** @type {string} */ _attribute,
+        /** @type {string} */ name,
+        /** @type {string} */ quote,
+        /** @type {string} */ value,
+      ) => {
         const rewritten = value
           .split(",")
           .map((candidate) => {
             const match = candidate.match(/^(\s*)(\S+)(.*)$/);
             if (!match) return candidate;
-            return `${match[1]}${rewritePath(match[2])}${match[3]}`;
+            const [, lead = "", path = "", rest = ""] = match;
+            return `${lead}${rewritePath(path)}${rest}`;
           })
           .join(",");
         return `${name}=${quote}${rewritten}${quote}`;
@@ -120,11 +154,23 @@ function rewriteReleaseImageUrls(notes, tag) {
     )
     .replace(
       /(!\[[^\]]*\]\()(docs\/images\/[^)\s]+)(\))/g,
-      (_image, opening, path, closing) =>
+      (
+        /** @type {string} */ _image,
+        /** @type {string} */ opening,
+        /** @type {string} */ path,
+        /** @type {string} */ closing,
+      ) =>
         `${opening}${rewritePath(path)}${closing}`,
     );
 }
 
+/**
+ * @param {object} metadata
+ * @param {string | undefined} metadata.tag The tag being released, if given.
+ * @param {string} metadata.packageVersion
+ * @param {string} metadata.changelog
+ * @param {string} metadata.readme
+ */
 export function validateReleaseMetadata({
   tag,
   packageVersion,
@@ -150,13 +196,13 @@ export function validateReleaseMetadata({
 
   const notes = rewriteReleaseImageUrls(
     extractReleaseNotes(changelog, packageVersion),
-    tag,
+    expectedTag,
   );
   const pins = [
     ...readme.matchAll(
       new RegExp(`/npm/justif@(${VERSION_PATTERN})/`, "g"),
     ),
-  ].map((match) => match[1]);
+  ].map((match) => match[1] ?? "");
   if (pins.length === 0) {
     throw new Error("README.md contains no versioned jsDelivr justif URL");
   }
@@ -171,17 +217,20 @@ export function validateReleaseMetadata({
   return { version: packageVersion, notes };
 }
 
+/** @param {string} version */
 function assertVersion(version) {
   if (!VERSION_RE.test(version)) {
     throw new Error(`Invalid package version: ${version}`);
   }
 }
 
+/** @param {string[]} args */
 function parseArgs(args) {
+  /** @type {Record<string, string>} */
   const options = {};
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index];
-    if (!argument.startsWith("--")) {
+    if (argument === undefined || !argument.startsWith("--")) {
       throw new Error(`Unexpected argument: ${argument}`);
     }
     const value = args[index + 1];
@@ -215,11 +264,13 @@ function main() {
     readme: readFileSync("README.md", "utf8"),
   });
 
-  if (options["notes-file"]) {
-    writeFileSync(options["notes-file"], `${result.notes}\n`);
+  const notesFile = options["notes-file"];
+  if (notesFile) {
+    writeFileSync(notesFile, `${result.notes}\n`);
   }
-  if (options["github-output"]) {
-    writeFileSync(options["github-output"], `version=${result.version}\n`, {
+  const githubOutput = options["github-output"];
+  if (githubOutput) {
+    writeFileSync(githubOutput, `version=${result.version}\n`, {
       flag: "a",
     });
   }

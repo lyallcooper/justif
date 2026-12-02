@@ -6,8 +6,9 @@ import { spawnSync } from "node:child_process";
  * npm script so that a bare `npx playwright test` gets it too, and it is cheap
  * enough to redo every run: one tiny entry, no type emit.
  *
- * Plain JS, like the scripts in tools/: the repo does not carry Node's type
- * declarations, and tsc typechecks everything under test-e2e.
+ * Plain JS, like the scripts in tools/, and typechecked with them by
+ * tsconfig.tools.json, which has Node's types; tsconfig.json, which checks
+ * the TypeScript under test-e2e, deliberately does not.
  */
 export default function globalSetup() {
   const result = spawnSync(

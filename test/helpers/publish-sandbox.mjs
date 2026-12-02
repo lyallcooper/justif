@@ -1,8 +1,8 @@
 /**
  * Runs tools/publish-release.mjs the way the Release workflow's publish job
  * does, from a directory with no package.json, against a stand-in for the
- * npm CLI. Plain JavaScript because the project carries no Node type
- * declarations.
+ * npm CLI. Plain JavaScript like the tool it drives; tsconfig.tools.json
+ * typechecks it against Node's types.
  */
 import { spawnSync } from "node:child_process";
 import {
@@ -64,7 +64,13 @@ export function createPublishSandbox() {
     tamper() {
       writeFileSync(tarball, "different bytes");
     },
-    /** Publishes with the registry already holding `published` (or nothing). */
+    /**
+     * Publishes with the registry already holding `published` (or nothing).
+     *
+     * @param {string | null} published
+     * @param {string} [spec]
+     * @returns {{ status: number | null, output: string, calls: string[][] }}
+     */
     publish(published, spec = "justif@1.2.3") {
       writeFileSync(statePath, JSON.stringify({ published, calls: [] }));
       const result = spawnSync(

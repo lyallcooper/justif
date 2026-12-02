@@ -10,6 +10,10 @@ const demo = join(root, "demo");
 const dist = join(root, "dist");
 const output = join(root, "build", "pages");
 
+/**
+ * @param {string} message
+ * @returns {never}
+ */
 function fail(message) {
   throw new Error(`build-demo: ${message}`);
 }
@@ -35,13 +39,26 @@ const SOURCE_MAP = /^\/\/# sourceMappingURL=(\S+)\s*$/gm;
 // Every module the code can load: static imports, re-exports and dynamic
 // imports. A dynamic import of a computed specifier cannot be followed, so
 // it fails the build rather than deploy a page missing what it loads.
+/**
+ * @param {string} code
+ * @param {string} file
+ * @returns {Promise<string[]>}
+ */
 async function moduleSpecifiers(code, file) {
   const ast = await parseAsync(code, { sourceType: "module", configFile: false, babelrc: false });
+  if (ast === null) fail(`${relative(root, file)} could not be parsed`);
+  /** @type {string[]} */
   const found = [];
+  /** @param {unknown} node */
   const visit = (node) => {
     if (Array.isArray(node)) return node.forEach(visit);
-    if (node === null || typeof node !== "object" || typeof node.type !== "string") return;
-    if (/^(Import|ExportNamed|ExportAll)Declaration$/.test(node.type) && node.source != null) {
+    if (!isAstNode(node)) return;
+    if (
+      (node.type === "ImportDeclaration" ||
+        node.type === "ExportNamedDeclaration" ||
+        node.type === "ExportAllDeclaration") &&
+      node.source != null
+    ) {
       found.push(node.source.value);
     }
     const dynamic =
@@ -60,7 +77,22 @@ async function moduleSpecifiers(code, file) {
   return found;
 }
 
+/**
+ * Any object with a string `type` is walked as a Babel node; the walk visits
+ * every property, so it also meets locations, comments and plain values.
+ *
+ * @param {unknown} value
+ * @returns {value is import("@babel/core").types.Node}
+ */
+function isAstNode(value) {
+  return value !== null && typeof value === "object" && typeof (/** @type {{ type?: unknown }} */ (value)).type === "string";
+}
+
 // Resolves a specifier the way the browser would and maps it into dist/.
+/**
+ * @param {string} specifier
+ * @param {string} fromFile
+ */
 function distFile(specifier, fromFile) {
   if (!/^\.{1,2}\//.test(specifier)) fail(`${relative(root, fromFile)} imports "${specifier}", which only relative paths into dist/ can satisfy`);
   const file = fileURLToPath(new URL(specifier, pathToFileURL(fromFile)));
@@ -70,22 +102,25 @@ function distFile(specifier, fromFile) {
 }
 
 const pageFile = join(demo, "index.html");
+/** @type {string[]} */
 const entries = [];
-for (const [, attributes, body] of html.matchAll(SCRIPT)) {
+for (const [, attributes = "", body = ""] of html.matchAll(SCRIPT)) {
   if (/\btype="module"/.test(attributes)) entries.push(...(await moduleSpecifiers(body, pageFile)));
 }
+/** @type {Set<string>} */
 const preloaded = new Set();
-for (const [, href] of html.matchAll(MODULEPRELOAD)) {
+for (const [, href = ""] of html.matchAll(MODULEPRELOAD)) {
   entries.push(href);
   preloaded.add(distFile(href, pageFile));
 }
 if (entries.length === 0) fail("the page imports nothing from dist/");
 
+/** @type {Map<string, string>} */
 const reached = new Map();
 const queue = entries.map((specifier) => distFile(specifier, pageFile));
 while (queue.length > 0) {
   const file = queue.shift();
-  if (reached.has(file)) continue;
+  if (file === undefined || reached.has(file)) continue;
   const code = await readFile(file, "utf8");
   reached.set(file, code);
   for (const specifier of await moduleSpecifiers(code, file)) queue.push(distFile(specifier, file));
@@ -96,8 +131,9 @@ for (const [file, code] of reached) {
   await mkdir(dirname(target), { recursive: true });
   // Ship each source map the code points at; drop the pointer where the map
   // is missing, so devtools never requests a file the site cannot serve.
+  /** @type {Set<string>} */
   const maps = new Set();
-  const shipped = code.replace(SOURCE_MAP, (line, url) => {
+  const shipped = code.replace(SOURCE_MAP, (/** @type {string} */ line, /** @type {string} */ url) => {
     const map = fileURLToPath(new URL(url, pathToFileURL(file)));
     if (!existsSync(map) || !map.startsWith(dist + sep)) return "";
     maps.add(map);
@@ -121,8 +157,8 @@ await writeFile(indexPath, html);
 // Inline scripts run under the Content-Security-Policy by hash, computed
 // from the page exactly as deployed.
 const hashes = [...html.matchAll(SCRIPT)]
-  .filter(([, attributes]) => !/\bsrc=/.test(attributes))
-  .map(([, , body]) => `'sha256-${createHash("sha256").update(body, "utf8").digest("base64")}'`);
+  .filter(([, attributes = ""]) => !/\bsrc=/.test(attributes))
+  .map(([, , body = ""]) => `'sha256-${createHash("sha256").update(body, "utf8").digest("base64")}'`);
 const headersPath = join(output, "_headers");
 const headers = await readFile(headersPath, "utf8");
 const PLACEHOLDER = "'inline-script-hashes'";

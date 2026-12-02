@@ -16,9 +16,10 @@
  * Usage: node tools/protrusion-from-tex.mjs
  */
 
+/** @type {number[]} */
 const CHARS = [];
 for (let c = 0x21; c <= 0x7e; c++) CHARS.push(c); // printable ASCII
-for (const c of "‘’‚“”„–—‐…«»¡¿") CHARS.push(c.codePointAt(0));
+for (const c of "‘’‚“”„–—‐…«»¡¿") CHARS.push(c.charCodeAt(0)); // all in the BMP
 
 const dumps = CHARS.map(
   (c) => `\\typeout{PROT ${c} = \\the\\lpcode\\font ${c} : \\the\\rpcode\\font ${c} }`,
@@ -46,6 +47,7 @@ const res = await fetch("https://texlive.net/cgi-bin/latexcgi", {
 });
 const log = await res.text();
 
+/** @type {Record<string, { l?: number, r?: number }>} */
 const table = {};
 for (const m of log.matchAll(/PROT (\d+) = (-?\d+)\s*:\s*(-?\d+)/g)) {
   const ch = String.fromCodePoint(Number(m[1]));

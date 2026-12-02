@@ -1,0 +1,34 @@
+// The Node side of the repository: build, release and research scripts, the
+// test helpers written in JavaScript, and the tool configuration files. They
+// run under Node (the version CI uses), so they get Node's types and not the
+// browser-only settings in tsconfig.json.
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    // DOM because tools/tex-compare.mjs and tools/ending-sweep.mjs hand
+    // callbacks to Playwright's page.evaluate(), which run them in the page.
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["node"],
+    "allowJs": true,
+    "checkJs": true,
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "forceConsistentCasingInFileNames": true,
+    "skipLibCheck": true,
+    "noEmit": true
+  },
+  "include": [
+    "tools/**/*.mjs",
+    "test/helpers/**/*.mjs",
+    "test-e2e/global-setup.mjs",
+    "test-e2e/tsup.optical.config.ts",
+    "tsup.config.ts",
+    "playwright.config.ts",
+    "vitest.config.ts"
+  ]
+}

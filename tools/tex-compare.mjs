@@ -43,6 +43,23 @@ const TECH_TEX =
   "next line, leaving the preceding gaps to absorb the difference. In a " +
   "narrow column, those gaps become the first thing the eye sees.";
 
+/**
+ * @typedef {object} Scenario
+ * @property {string} name
+ * @property {string} sample The demo sample to select.
+ * @property {number} measureEm
+ * @property {string} texBody The same text, as LaTeX source.
+ * @property {boolean} mono Whether the text has inline code in the mono font.
+ * @property {number} [pull] The demo's space-pull setting, when pinned.
+ */
+
+/** One set line: its words, its right edge, and its interword gaps. */
+/** @typedef {{ text: string, right: number, gaps: number[] }} Line */
+
+/** A word's horizontal extent and the top of the line it sits on. */
+/** @typedef {{ text: string, left: number, right: number, top: number }} Box */
+
+/** @type {Scenario[]} */
 const SCENARIOS = [
   {
     name: "tale @ 26em (book measure)",
@@ -68,6 +85,7 @@ const SCENARIOS = [
   },
 ];
 
+/** @param {Scenario} scenario */
 function texDocument(scenario) {
   const measureBp = scenario.measureEm * FONT_PX * PX_TO_BP;
   const mono = scenario.mono
@@ -89,6 +107,7 @@ ${mono}\\usepackage[stretch=20,shrink=20,step=5]{microtype}
 }
 
 // ── 1. Compile via texlive.net ─────────────────────────────────────
+/** @param {string} texSource */
 async function compileTex(texSource) {
   const form = new FormData();
   form.append("filecontents[]", texSource);
@@ -119,6 +138,10 @@ async function compileTex(texSource) {
 // TeX writes interword glue as TJ kern adjustments, so getTextContent
 // merges whole lines into single items. A minimal text-state machine over
 // the operator list recovers true per-word x-positions and gap widths.
+/**
+ * @param {Uint8Array} pdfBuffer
+ * @returns {Promise<Line[]>}
+ */
 async function extractPdfLines(pdfBuffer) {
   const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
   const doc = await pdfjs.getDocument({ data: new Uint8Array(pdfBuffer) }).promise;
@@ -126,11 +149,13 @@ async function extractPdfLines(pdfBuffer) {
   const ops = await page.getOperatorList();
   const { OPS } = pdfjs;
 
+  /** @type {Box[]} */
   const boxes = [];
   let x = 0;
   let y = 0;
   let fs = 1;
   let scaleX = 1; // text-matrix x-scale = microtype expansion
+  /** @type {{ left: number, text: string } | null} */
   let word = null;
   const flush = () => {
     if (word !== null && word.text.length > 0) boxes.push({ ...word, right: x, top: -y });
@@ -172,6 +197,7 @@ async function extractPdfLines(pdfBuffer) {
   flush();
 
   boxes.sort((a, b) => a.top - b.top || a.left - b.left);
+  /** @type {Array<{ refTop: number, boxes: Box[] }>} */
   const lines = [];
   for (const b of boxes) {
     const line = lines[lines.length - 1];
@@ -180,10 +206,14 @@ async function extractPdfLines(pdfBuffer) {
   }
   for (const line of lines) line.boxes.sort((a, b) => a.left - b.left);
   return lines.map((line) => {
+    /** @type {number[]} */
     const gaps = [];
-    for (let i = 1; i < line.boxes.length; i++) {
-      const w = line.boxes[i].left - line.boxes[i - 1].right;
+    /** @type {Box | undefined} */
+    let previous;
+    for (const box of line.boxes) {
+      const w = previous === undefined ? 0 : box.left - previous.right;
       if (w > 0.3) gaps.push(w);
+      previous = box;
     }
     return {
       text: line.boxes.map((b) => b.text).join(" ").replace(/\s+/g, " ").trim(),
@@ -194,6 +224,10 @@ async function extractPdfLines(pdfBuffer) {
 }
 
 // ── 3. Extract the same data from the demo (browser + justif) ──────
+/**
+ * @param {Scenario} scenario
+ * @returns {Promise<{ browser: Line[], justif: Line[] }>}
+ */
 async function extractBrowserLines(scenario) {
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1400, height: 950 } });
@@ -217,49 +251,79 @@ async function extractBrowserLines(scenario) {
   }
   await page.waitForTimeout(5000);
   const out = await page.evaluate(async (sc) => {
+    /**
+     * One of the demo's form controls, or null where the demo lacks it.
+     *
+     * @param {string} id
+     */
+    const control = (id) => {
+      const element = document.getElementById(id);
+      return element instanceof HTMLInputElement || element instanceof HTMLSelectElement ? element : null;
+    };
+    /**
+     * A control the comparison cannot run without.
+     *
+     * @param {string} id
+     */
+    const required = (id) => {
+      const element = control(id);
+      if (element === null) throw new Error(`the demo has no #${id} control`);
+      return element;
+    };
+    /** @param {string} id */
+    const checkbox = (id) => {
+      const element = control(id);
+      return element instanceof HTMLInputElement ? element : null;
+    };
     // Pin every control that affects microtype parity. TeX uses its configured
     // per-character protrusion table with no full-hang overlay.
     {
-      const protrusion = document.getElementById("protrusion");
+      const protrusion = checkbox("protrusion");
       if (protrusion && !protrusion.checked) {
         protrusion.checked = true;
         protrusion.dispatchEvent(new Event("change", { bubbles: true }));
       }
-      const hangpunct = document.getElementById("hangpunct");
+      const hangpunct = control("hangpunct");
       if (hangpunct && hangpunct.value !== "none") {
         hangpunct.value = "none";
         hangpunct.dispatchEvent(new Event("change", { bubbles: true }));
       }
-      const tracking = document.getElementById("tracking");
+      const tracking = checkbox("tracking");
       if (tracking && tracking.checked) {
         tracking.checked = false;
         tracking.dispatchEvent(new Event("change", { bubbles: true }));
       }
       // TeX runs have no short-last-line pressure; the demo defaults the
       // slider to 0.33.
-      const lastline = document.getElementById("lastline");
+      const lastline = control("lastline");
       if (lastline && Number(lastline.value) > 0) {
         lastline.value = "0";
         lastline.dispatchEvent(new Event("change", { bubbles: true }));
       }
     }
     await new Promise((r) => setTimeout(r, 400));
-    document.getElementById("sample").value = sc.sample;
-    document.getElementById("sample").dispatchEvent(new Event("change", { bubbles: true }));
+    required("sample").value = sc.sample;
+    required("sample").dispatchEvent(new Event("change", { bubbles: true }));
     await new Promise((r) => setTimeout(r, 2000));
-    document.getElementById("measure").value = String(sc.measureEm);
-    document.getElementById("measure").dispatchEvent(new Event("input", { bubbles: true }));
+    required("measure").value = String(sc.measureEm);
+    required("measure").dispatchEvent(new Event("input", { bubbles: true }));
     await new Promise((r) => setTimeout(r, 700));
 
     const range = document.createRange();
+    /**
+     * @param {string} host
+     * @returns {Line[]}
+     */
     const linesOf = (host) => {
-      const p = document.querySelectorAll(`#${host} p`)[0]; // paragraph 1
+      const p = document.querySelector(`#${host} p`); // paragraph 1
+      if (p === null) throw new Error(`#${host} has no paragraph`);
+      /** @type {Box[]} */
       const boxes = [];
       const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
       for (let n = walker.nextNode(); n; n = walker.nextNode()) {
         const re = /\S+/g;
         let m;
-        while ((m = re.exec(n.nodeValue))) {
+        while ((m = re.exec(n.nodeValue ?? ""))) {
           range.setStart(n, m.index);
           range.setEnd(n, m.index + m[0].length);
           for (const r of range.getClientRects()) {
@@ -273,6 +337,7 @@ async function extractBrowserLines(scenario) {
         if (r.width > 0) boxes.push({ text: "-", left: r.left, right: r.right, top: r.top });
       }
       boxes.sort((a, b) => a.top - b.top || a.left - b.left);
+      /** @type {Array<{ refTop: number, boxes: Box[] }>} */
       const lines = [];
       for (const b of boxes) {
         const line = lines[lines.length - 1];
@@ -281,10 +346,14 @@ async function extractBrowserLines(scenario) {
       }
       for (const line of lines) line.boxes.sort((a, b) => a.left - b.left);
       return lines.map((line) => {
+        /** @type {number[]} */
         const gaps = [];
-        for (let i = 1; i < line.boxes.length; i++) {
-          const w = line.boxes[i].left - line.boxes[i - 1].right;
+        /** @type {Box | undefined} */
+        let previous;
+        for (const box of line.boxes) {
+          const w = previous === undefined ? 0 : box.left - previous.right;
           if (w > 1) gaps.push(w);
+          previous = box;
         }
         return {
           text: line.boxes.map((b) => b.text).join(" "),
@@ -300,6 +369,10 @@ async function extractBrowserLines(scenario) {
 }
 
 // ── 4. Shared statistics ────────────────────────────────────────────
+/**
+ * @param {Line[]} lines
+ * @param {number} naturalSpace
+ */
 function stats(lines, naturalSpace) {
   const justified = lines.slice(0, -1).flatMap((l) => l.gaps);
   const ratios = justified.map((g) => g / naturalSpace);
@@ -318,13 +391,20 @@ function stats(lines, naturalSpace) {
   };
 }
 
+/**
+ * A line's last word, with a trailing hyphen normalised to U+2010; a dash
+ * for a line the renderer did not set at all.
+ *
+ * @param {Line | undefined} l
+ */
 const lastWord = (l) => {
+  if (l === undefined) return "—";
   const t = l.text.trim();
   if (/[-‐]$/.test(t)) {
     const stripped = t.replace(/\s*[-‐]+$/, "");
-    return stripped.split(" ").at(-1) + "‐";
+    return stripped.slice(stripped.lastIndexOf(" ") + 1) + "‐";
   }
-  return t.split(" ").at(-1);
+  return t.slice(t.lastIndexOf(" ") + 1);
 };
 
 // ── Run ─────────────────────────────────────────────────────────────
@@ -344,9 +424,9 @@ async function main() {
     console.log("line  browser              justif               LuaTeX+microtype");
     let agree = 0;
     for (let i = 0; i < rows; i++) {
-      const b = nat[i] ? lastWord(nat[i]) : "—";
-      const j = jus[i] ? lastWord(jus[i]) : "—";
-      const t = tex[i] ? lastWord(tex[i]) : "—";
+      const b = lastWord(nat[i]);
+      const j = lastWord(jus[i]);
+      const t = lastWord(tex[i]);
       const match = j === t;
       if (match && jus[i] && tex[i]) agree++;
       console.log(
@@ -356,6 +436,10 @@ async function main() {
     console.log(`justif ↔ TeX break agreement: ${agree}/${rows}`);
 
     console.log("           lines hyph  mean  dev   σ    loosest");
+    /**
+     * @param {string} name
+     * @param {ReturnType<typeof stats>} s
+     */
     const show = (name, s) =>
       console.log(
         `${name.padEnd(10)} ${String(s.lines).padStart(4)} ${String(s.hyphens).padStart(4)}  ${s.mean.padStart(4)}  ${s.dev.padStart(4)} ${s.sd.padStart(4)}  ${s.loosest.padStart(6)}`,

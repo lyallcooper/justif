@@ -10,6 +10,42 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 
+/**
+ * The parts of one `npm pack --json` result this script reads. It is parsed
+ * from npm's output, so every field is checked before it is trusted.
+ *
+ * @typedef {object} PackResult
+ * @property {string} [name]
+ * @property {string} [version]
+ * @property {string} [filename]
+ * @property {string} [integrity]
+ * @property {Array<{ path: string }>} [files]
+ */
+
+/**
+ * The package.json fields the published artifact is checked against.
+ *
+ * @typedef {object} PackageJson
+ * @property {string} name
+ * @property {string} version
+ * @property {string} [types]
+ * @property {string} [unpkg]
+ * @property {string} [jsdelivr]
+ * @property {Record<string, unknown>} [exports]
+ * @property {TypesVersions} [typesVersions]
+ * @property {boolean | string[]} [sideEffects]
+ */
+
+/**
+ * `typesVersions`: TypeScript version range to subpath patterns to targets.
+ *
+ * @typedef {Record<string, Record<string, string[]>>} TypesVersions
+ */
+
+/**
+ * @param {PackResult | null | undefined} packResult
+ * @param {PackageJson} packageJson
+ */
 export function validatePackResult(packResult, packageJson) {
   if (!packResult || !Array.isArray(packResult.files)) {
     throw new Error("npm pack did not return a package file list");
@@ -79,12 +115,15 @@ export function validatePackResult(packResult, packageJson) {
  * entry's declarations through `types` and every subpath's through
  * `typesVersions`. Both must lead to the declarations `exports` names, or
  * those consumers type-check against the wrong file or none at all.
+ *
+ * @param {Pick<PackageJson, "exports" | "types" | "typesVersions">} packageJson
  */
 export function legacyTypeResolutionProblems(packageJson) {
+  /** @type {string[]} */
   const problems = [];
   for (const [subpath, target] of Object.entries(packageJson.exports ?? {})) {
     const types =
-      target && typeof target === "object" && typeof target.types === "string"
+      target && typeof target === "object" && "types" in target && typeof target.types === "string"
         ? normalizePackagePath(target.types)
         : null;
     if (types === null) continue;
@@ -108,12 +147,17 @@ export function legacyTypeResolutionProblems(packageJson) {
  * Applies the `"*"` (every TypeScript version) entry of a `typesVersions`
  * map as TypeScript does: an exact key wins, then the wildcard key with the
  * longest prefix, and the first listed target is the one checked.
+ *
+ * @param {TypesVersions | undefined} typesVersions
+ * @param {string} subpath
+ * @returns {string | null}
  */
 export function resolveTypesVersions(typesVersions, subpath) {
   const paths = typesVersions?.["*"];
   if (!paths) return null;
   const exact = paths[subpath]?.[0];
   if (typeof exact === "string") return normalizePackagePath(exact);
+  /** @type {{ prefix: string, target: string } | null} */
   let best = null;
   for (const [pattern, [first] = []] of Object.entries(paths)) {
     const star = pattern.indexOf("*");
@@ -133,10 +177,12 @@ export function resolveTypesVersions(typesVersions, subpath) {
   return best === null ? null : normalizePackagePath(best.target);
 }
 
+/** @param {PackageJson} packageJson */
 export function collectPublishedTargets(packageJson) {
+  /** @type {Set<string>} */
   const targets = new Set();
   collectExportTargets(packageJson.exports, targets);
-  for (const field of ["types", "unpkg", "jsdelivr"]) {
+  for (const field of /** @type {const} */ (["types", "unpkg", "jsdelivr"])) {
     const target = packageJson[field];
     if (typeof target === "string") {
       targets.add(normalizePackagePath(target));
@@ -145,6 +191,10 @@ export function collectPublishedTargets(packageJson) {
   return targets;
 }
 
+/**
+ * @param {unknown} value
+ * @param {Set<string>} targets
+ */
 function collectExportTargets(value, targets) {
   if (typeof value === "string") {
     targets.add(normalizePackagePath(value));
@@ -156,11 +206,21 @@ function collectExportTargets(value, targets) {
   }
 }
 
+/** @param {string} path */
 function normalizePackagePath(path) {
   return path.replace(/^package\//, "").replace(/^\.\//, "");
 }
 
+/**
+ * @typedef {object} Options
+ * @property {boolean} dryRun
+ * @property {string} [pack-destination]
+ * @property {string} [github-output]
+ */
+
+/** @param {string[]} args */
 function parseArgs(args) {
+  /** @type {Options} */
   const options = { dryRun: false };
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index];
@@ -171,7 +231,7 @@ function parseArgs(args) {
     if (argument === "--pack-destination" || argument === "--github-output") {
       const value = args[index + 1];
       if (!value) throw new Error(`Missing value for ${argument}`);
-      options[argument.slice(2)] = value;
+      options[argument === "--pack-destination" ? "pack-destination" : "github-output"] = value;
       index += 1;
       continue;
     }

@@ -9,6 +9,19 @@
  */
 import { chromium } from "playwright-core";
 
+/**
+ * What the measurement page exposes: test-e2e/fixture.html's engine handle
+ * and line reader, plus the spacing override this script installs.
+ *
+ * @typedef {object} SweepGlobals
+ * @property {{
+ *   justify(paragraphs: HTMLElement[], options: object): { ready: Promise<unknown>, destroy(): void },
+ *   hyphenateEnUS(word: string): string[],
+ * }} __justif
+ * @property {(root: Element) => { contentRight: number, lines: Array<{ right: number }> }} __justifLines
+ * @property {{ stretch: number, shrink: number, pull: number }} [__sweepSpacing]
+ */
+
 const BASE = "http://localhost:5199";
 const MEASURES = [320, 450];
 const SETTINGS = [0, 0.33, 0.75, 1];
@@ -26,6 +39,7 @@ await page.waitForFunction(() => document.querySelector("[data-justif]") !== nul
 // The select sits in the collapsed dock, so set it programmatically.
 await page.evaluate(() => {
   const sel = document.getElementById("sample");
+  if (!(sel instanceof HTMLSelectElement)) throw new Error("the demo has no #sample select");
   sel.value = "alice";
   sel.dispatchEvent(new Event("change", { bubbles: true }));
 });
@@ -60,14 +74,17 @@ await page.evaluate(async () => {
 
 if (process.env.SPACING_STRETCH) {
   await page.evaluate((s) => {
-    window.__sweepSpacing = { stretch: s, shrink: 1 / 3, pull: 0.7 };
+    const globals = /** @type {typeof window & SweepGlobals} */ (window);
+    globals.__sweepSpacing = { stretch: s, shrink: 1 / 3, pull: 0.7 };
   }, Number(process.env.SPACING_STRETCH));
 }
 for (const W of MEASURES) {
   for (const v of SETTINGS) {
     const r = await page.evaluate(
       async ({ texts, W, v }) => {
+        const globals = /** @type {typeof window & SweepGlobals} */ (window);
         const host = document.getElementById("host");
+        if (host === null) throw new Error("the fixture has no #host");
         host.innerHTML = "";
         const ps = texts.map((t) => {
           const p = document.createElement("p");
@@ -76,20 +93,21 @@ for (const W of MEASURES) {
           host.append(p);
           return p;
         });
-        const ctl = window.__justif.justify(ps, {
-          hyphenate: window.__justif.hyphenateEnUS,
+        const ctl = globals.__justif.justify(ps, {
+          hyphenate: globals.__justif.hyphenateEnUS,
           protrusion: false,
           lastLineMinWidth: v,
-          ...(window.__sweepSpacing ? { spacing: window.__sweepSpacing } : {}),
+          ...(globals.__sweepSpacing ? { spacing: globals.__sweepSpacing } : {}),
         });
         await ctl.ready;
+        /** @type {number[]} */
         const endings = [];
         let hyphens = 0;
         for (const p of ps) {
           if (!p.hasAttribute("data-justif")) continue;
-          const g = window.__justifLines(p);
-          if (g.lines.length < 2) continue;
+          const g = globals.__justifLines(p);
           const last = g.lines[g.lines.length - 1];
+          if (g.lines.length < 2 || last === undefined) continue;
           endings.push(1 - (g.contentRight - last.right) / W);
           hyphens += p.querySelectorAll(".justif-hyphen").length;
         }
@@ -102,7 +120,8 @@ for (const W of MEASURES) {
     const rect = e.filter((x) => x >= 1 - 1.5 / W).length;
     const short = e.filter((x) => x < 1 / 3).length;
     const mean = e.reduce((s, x) => s + x, 0) / e.length;
-    const q = (p) => e[Math.min(e.length - 1, Math.floor(p * e.length))];
+    /** @param {number} p */
+    const q = (p) => e[Math.min(e.length - 1, Math.floor(p * e.length))] ?? NaN;
     console.log(
       `W=${W}px v=${String(v).padEnd(4)} n=${e.length}  rect=${((100 * rect) / e.length).toFixed(1).padStart(5)}%  short<⅓=${String(short).padStart(3)}  ` +
         `mean=${(100 * mean).toFixed(1)}%  p25=${(100 * q(0.25)).toFixed(1)}%  median=${(100 * q(0.5)).toFixed(1)}%  p75=${(100 * q(0.75)).toFixed(1)}%  hyphens=${r.hyphens}`,

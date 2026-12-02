@@ -10,6 +10,7 @@
  * workflow publishes the validated tarball, and npm runs no lifecycle scripts
  * for a tarball, so this hook never fires there either.
  */
+/** @type {Record<string, string>} */
 const MESSAGES = {
   version:
     "`npm version` would commit and tag without promoting CHANGELOG.md or " +
@@ -19,7 +20,7 @@ const MESSAGES = {
     "never from a local folder.",
 };
 
-const message = MESSAGES[process.argv[2]];
+const message = MESSAGES[process.argv[2] ?? ""];
 if (message === undefined) {
   console.error("Usage: node tools/refuse-manual-release.mjs version|publish");
 } else {

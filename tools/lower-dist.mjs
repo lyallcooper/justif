@@ -43,6 +43,7 @@ const VERIFY_TARGET = ["es2020", "edge88", "firefox78", "chrome87", "safari14"];
 // run, whether a file has any syntax the two plugins rewrite: binding
 // patterns, parameter defaults and rest elements.
 let hasLowerableSyntax = false;
+/** @returns {import("@babel/core").PluginObject} */
 const detectLowerableSyntax = () => ({
   pre(file) {
     hasLowerableSyntax = false;
