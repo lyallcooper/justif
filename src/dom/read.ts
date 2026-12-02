@@ -117,6 +117,11 @@ function atomicAdvance(box: AtomicBox, scale: number | null): number | null {
   if (!box.inFlow) return 0;
   const el = activeAtomicElement(box);
   if (el === null) return null;
+  // An image still loading has not sized the object yet. That includes every
+  // copy a re-render writes: Chromium starts a cloned image's load over, even
+  // from the memory cache, and lays the copy out at 0px until a later task.
+  // The controller re-measures the object once the image settles.
+  if (holdsSizingImage(el)) return null;
   const view = el.ownerDocument.defaultView;
   if (view === null) return null;
   const rect = el.getBoundingClientRect();
@@ -143,6 +148,13 @@ function atomicAdvance(box: AtomicBox, scale: number | null): number | null {
 export function atomicWidthStale(box: AtomicBox, scale: number | null): boolean {
   const width = atomicAdvance(box, scale);
   return width !== null && Math.abs(width - box.widthPx) > ATOMIC_WIDTH_EPSILON_PX;
+}
+
+/** Whether an image in this object's live rendering is still sizing it, so
+ * that nothing measured across the object describes its final layout. */
+export function atomicImageLoading(box: AtomicBox): boolean {
+  const el = box.inFlow ? activeAtomicElement(box) : null;
+  return el !== null && holdsSizingImage(el);
 }
 
 /** Refresh one object's modeled advance from its live rendering. */
@@ -718,6 +730,25 @@ function atomicFontSamples(el: Element): AtomicFontSample[] {
 }
 
 /**
+ * How a decline for an image still sizing an atomic box ends. That decline is
+ * about timing rather than styling: the controller reads such a paragraph
+ * again once every image in it has settled.
+ */
+export const IMAGE_STILL_LOADING = "holds an image that is still loading";
+
+/**
+ * Whether an image inside `el` can still change its size: one that has neither
+ * loaded (or failed) nor been given both a width and a height attribute, which
+ * size an image before its bytes do.
+ */
+export function holdsSizingImage(el: Element): boolean {
+  for (const img of el.querySelectorAll("img")) {
+    if (!img.complete && !(img.hasAttribute("width") && img.hasAttribute("height"))) return true;
+  }
+  return false;
+}
+
+/**
  * Reads one atomic box, or says why this element is not one.
  *
  * Two shapes qualify. An IN-FLOW atomic inline (`display: inline-block` and
@@ -768,13 +799,8 @@ function readAtomicBox(
   }
   // An image that has not loaded can still resize the object after it is
   // measured, for the reason images are rejected in the text itself (see
-  // REJECT_TAGS), and nothing re-measures the object when it arrives. Width
-  // and height attributes size the image before its bytes do.
-  for (const img of el.querySelectorAll("img")) {
-    if (!img.complete && !(img.hasAttribute("width") && img.hasAttribute("height"))) {
-      return `atomic <${name}> holds an image that is still loading`;
-    }
-  }
+  // REJECT_TAGS). The controller retries the paragraph once it settles.
+  if (holdsSizingImage(el)) return `atomic <${name}> ${IMAGE_STILL_LOADING}`;
   // A transform scales the rect but not the advance the box occupies, so the
   // one number this model has for the object would be the wrong one. (An
   // ancestor's uniform scale or zoom is the paragraph's too, and dividing by

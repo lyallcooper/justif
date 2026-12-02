@@ -35,8 +35,9 @@ export interface DrainQueues {
   /** Patched paragraphs awaiting the measured wrap-guarantee correction. */
   readonly pendingCorrections: Map<HTMLElement, PendingParagraph>;
   /** Corrections that could not be measured because the paragraph's content
-   * was layout-skipped (`content-visibility: auto` off-screen); retried when
-   * the paragraph approaches the viewport. */
+   * was layout-skipped (`content-visibility: auto` off-screen), or because an
+   * image was still sizing one of its objects; retried when the paragraph
+   * approaches the viewport, and when the image settles. */
   readonly hiddenCorrections: Map<HTMLElement, PendingParagraph>;
   /**
    * Paragraphs at or near the viewport, tracked passively. Drives drain
@@ -552,6 +553,10 @@ export function createDrain(queues: DrainQueues, host: DrainHost) {
     seedNearViewport,
     restartPendingOrder,
     onWidths,
+    /** Measure `p`'s parked correction in the next slice, if it has one. */
+    promote: (p: HTMLElement): void => {
+      if (promoteParked(p)) scheduleSlice();
+    },
     /** Track `p`'s viewport proximity. Both observers, always together: the
      * 50% one drives drain ordering and the first promotion stage, the
      * margin-0 one is the guaranteed reveal for parked corrections. */

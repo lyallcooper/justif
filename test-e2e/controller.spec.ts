@@ -243,6 +243,186 @@ test("a face that loads between two controllers' handlers still invalidates", as
 });
 
 // ---------------------------------------------------------------------------
+// Images arriving in atomic boxes
+// ---------------------------------------------------------------------------
+
+/**
+ * Serve a 60×20 SVG at every `**\/late-<tag>.svg` once the returned function is
+ * called. Until then an `<img>` with no declared dimensions is 0px wide.
+ */
+async function gateImage(page: Page, tag: string): Promise<() => void> {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  await page.route(`**/late-${tag}.svg*`, async (route) => {
+    await gate;
+    await route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="60" height="20"></svg>',
+    });
+  });
+  return release;
+}
+
+const IMAGE_PROSE =
+  "In olden times when wishing still helped one, there lived a king whose " +
+  "daughters were all beautiful; and the youngest was so beautiful that the sun " +
+  "itself, which has seen so much, was astonished whenever it shone in her face.";
+
+/**
+ * One paragraph in #host holding an inline-block around `img`, under a
+ * controller that records what it reports, in `window.__imageReports`.
+ * `loadFirst` lets the image settle before the controller starts.
+ */
+async function justifyImageParagraph(page: Page, img: string, loadFirst = false): Promise<void> {
+  await page.evaluate(
+    async ([img, prose, loadFirst]) => {
+      const host = document.getElementById("host")!;
+      host.innerHTML =
+        `<p id="img-p" style="margin:0">${prose} An object ` +
+        `<span class="chip" style="display:inline-block">${img}</span> sits in the text, ` +
+        `and the prose goes on after it for a little while longer.</p>`;
+      if (loadFirst) {
+        await Promise.all([...host.querySelectorAll("img")].map((el) => el.decode()));
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      const reports: string[] = [];
+      (window as unknown as { __imageReports: string[] }).__imageReports = reports;
+      const p = document.getElementById("img-p")!;
+      window.__justif.controller = window.__justif.justify(p, {
+        hyphenate: undefined,
+        protrusion: false,
+        hangingPunctuation: "none",
+        expansion: false,
+        tracking: false,
+        onSkip: (_: HTMLElement, reason: string) => reports.push(`skip: ${reason}`),
+        onRelayout: () => reports.push("relayout"),
+      });
+    },
+    [img, IMAGE_PROSE, loadFirst] as const,
+  );
+}
+
+const imageReports = (page: Page): Promise<string[]> =>
+  page.evaluate(() => (window as unknown as { __imageReports: string[] }).__imageReports);
+
+/** Let every image in the paragraph settle, then the layout after it. */
+async function settleImages(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const p = document.getElementById("img-p")!;
+    await Promise.all(
+      [...p.querySelectorAll("img")].map((img) => img.decode().catch(() => undefined)),
+    );
+  });
+  await waitForQuiescence(page);
+}
+
+/** The paragraph's model lines, as the fixture reads them. */
+const imageLines = (page: Page) =>
+  page.evaluate(() => {
+    const p = document.getElementById("img-p")!;
+    return {
+      enhanced: p.hasAttribute("data-justif"),
+      managed: window.__justif.controller!.managed.includes(p),
+      ...window.__justifObjectLines(p),
+    };
+  });
+
+function expectSetAroundObject(lines: Awaited<ReturnType<typeof imageLines>>): void {
+  expect(lines.enhanced).toBe(true);
+  expect(lines.managed).toBe(true);
+  expect(lines.lines.length).toBeGreaterThan(1);
+  for (const [i, line] of lines.lines.entries()) {
+    expect.soft(line.fragmented, `line ${i} was broken by the engine`).toBe(false);
+    if (i < lines.lines.length - 1) {
+      expect.soft(Math.abs(line.right - lines.contentRight), `line ${i}`).toBeLessThan(0.5);
+    }
+  }
+  expect(lines.objects.map((o) => Math.round(o.width))).toEqual([60]);
+}
+
+test("a paragraph declined for a loading image is enhanced once the image arrives", async ({
+  page,
+}) => {
+  // The object is 0px wide until its image loads, so the paragraph is left
+  // native rather than set around a width it is about to lose. That has to
+  // be a wait, not a verdict.
+  const release = await gateImage(page, "declined");
+  await justifyImageParagraph(page, '<img src="/late-declined.svg" alt="">');
+  const before = await imageLines(page);
+  expect(before.enhanced).toBe(false);
+  expect(await imageReports(page)).toEqual([expect.stringContaining("image")]);
+
+  release();
+  await settleImages(page);
+  expectSetAroundObject(await imageLines(page));
+  expect((await imageReports(page)).slice(1)).toEqual(["relayout"]);
+});
+
+test("an image loading in an enhanced paragraph's atomic box keeps its line set around it", async ({
+  page,
+}) => {
+  // The enhancement renders a copy of the object, and Chromium starts a
+  // copied image's load over, even from the memory cache: the copy is 0px
+  // wide until a later task, then the image's own width. Every write does
+  // this, the first and each re-layout. Measured while the copy is empty, the
+  // object read as having shrunk to nothing, the line was re-broken without
+  // it, and the image then overflowed it on arriving.
+  (await gateImage(page, "loaded"))();
+  await justifyImageParagraph(page, '<img src="/late-loaded.svg" alt="">', true);
+  expect(await imageReports(page), "test precondition: enhanced from the start").toEqual([
+    "relayout",
+  ]);
+  await settleImages(page);
+  expectSetAroundObject(await imageLines(page));
+  await page.evaluate(() => {
+    document.getElementById("host")!.style.width = "400px";
+  });
+  await settleImages(page);
+  expectSetAroundObject(await imageLines(page));
+});
+
+test("a destroyed controller leaves image loads alone", async ({ page }) => {
+  const release = await gateImage(page, "destroyed");
+  await justifyImageParagraph(page, '<img src="/late-destroyed.svg" alt="">');
+  const html = await page.evaluate(() => {
+    window.__justif.controller!.destroy();
+    return document.getElementById("img-p")!.innerHTML;
+  });
+  release();
+  await settleImages(page);
+  const after = await page.evaluate(() => ({
+    enhanced: document.getElementById("img-p")!.hasAttribute("data-justif"),
+    html: document.getElementById("img-p")!.innerHTML,
+  }));
+  expect(after).toEqual({ enhanced: false, html });
+  expect(await imageReports(page)).toEqual([expect.stringContaining("image")]);
+});
+
+test("a released paragraph is not re-laid out when its image loads", async ({ page }) => {
+  (await gateImage(page, "released"))();
+  await justifyImageParagraph(page, '<img src="/late-released.svg" alt="">', true);
+  await settleImages(page);
+  expect((await imageLines(page)).enhanced).toBe(true);
+  const release = await gateImage(page, "released-again");
+  await page.evaluate(() => {
+    const p = document.getElementById("img-p")!;
+    window.__justif.unjustify([p]);
+    // The author's own image, back in the page, loads something else.
+    p.querySelector("img")!.src = "/late-released-again.svg";
+  });
+  const reports = (await imageReports(page)).length;
+  release();
+  await settleImages(page);
+  expect(
+    await page.evaluate(() => ({
+      enhanced: document.getElementById("img-p")!.hasAttribute("data-justif"),
+      managed: window.__justif.controller!.managed.length,
+    })),
+  ).toEqual({ enhanced: false, managed: 0 });
+  expect((await imageReports(page)).length).toBe(reports);
+});
+
+// ---------------------------------------------------------------------------
 // Document listeners
 // ---------------------------------------------------------------------------
 

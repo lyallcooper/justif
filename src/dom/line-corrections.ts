@@ -31,7 +31,7 @@ import {
   fragmentBoxesOf,
   type TransformChecks,
 } from "./geometry.js";
-import { type AtomicBox, atomicWidthStale } from "./read.js";
+import { type AtomicBox, atomicImageLoading, atomicWidthStale } from "./read.js";
 import { endWithoutCollapsibleSpaces } from "./whitespace.js";
 import {
   CORRECTION_WINDOW_PX,
@@ -73,7 +73,9 @@ export type ParagraphOutcome =
    * Content currently skipped by layout (`content-visibility: auto`
    * off-screen): every glyph run measured zero, so no correction can be
    * computed. Re-queue and retry when the paragraph nears the viewport;
-   * until then the provisional wrap-safety pad keeps the lines safe.
+   * until then the provisional wrap-safety pad keeps the lines safe. Also
+   * the answer while an image is still sizing one of its objects, retried
+   * when the image settles.
    */
   | { status: "hidden" }
   /**
@@ -574,6 +576,7 @@ export function measureCorrections(
       // nothing for it. The Set exists only where objects do, and only to keep
       // an object split across two lines from being measured twice.
       let atomicResized = false;
+      let imageLoading = false;
       let seen: Set<AtomicBox> | null = null;
       for (const line of lineElements) {
         for (const entry of line) {
@@ -583,10 +586,17 @@ export function measureCorrections(
           if (seen.has(box)) continue;
           seen.add(box);
           if (atomicWidthStale(box, fragments.scale)) atomicResized = true;
+          else if (atomicImageLoading(box)) imageLoading = true;
         }
       }
       if (atomicResized) {
         outcomes.push({ status: "atomic-resized" });
+        continue;
+      }
+      // The object's width is about to change, so a correction measured now
+      // would fit the line to a layout that is about to go away.
+      if (imageLoading) {
+        outcomes.push({ status: "hidden" });
         continue;
       }
       if (detailed?.[i] === false) {

@@ -30,7 +30,12 @@ import {
   restoreStyleAttribute,
   states,
 } from "./paragraph-state.js";
-import { paragraphStyleKey, type ParagraphScan, refreshAtomicWidths } from "./read.js";
+import {
+  holdsSizingImage,
+  paragraphStyleKey,
+  type ParagraphScan,
+  refreshAtomicWidths,
+} from "./read.js";
 import { disableTextAutosizing, TEXT_AUTOSIZING_DECLARATIONS } from "./write.js";
 
 /**
@@ -177,6 +182,10 @@ export interface AdoptionRecord {
   /** Float decisions depend on descendant CSS, which the paragraph-only style
    * key cannot see. An explicit rescan always re-reads these targets. */
   readonly floatDecisions: WeakSet<HTMLElement>;
+  /** Paragraphs declined because an atomic box held an image still sizing it
+   * (`IMAGE_STILL_LOADING`). Retried by a re-read once their images settle,
+   * since nothing about their styling has to change for the answer to. */
+  readonly awaitingImages: WeakSet<HTMLElement>;
   /**
    * A re-read paragraph's saved style attribute, handed from the state being
    * dropped to the one about to replace it. Without it the new state would save
@@ -197,6 +206,7 @@ export function createAdoptionRecord(): AdoptionRecord {
     bailed: new WeakSet(),
     decidedStyleKey: new WeakMap(),
     floatDecisions: new WeakSet(),
+    awaitingImages: new WeakSet(),
     carriedStyleAttr: new WeakMap(),
   };
 }
@@ -291,6 +301,7 @@ export function createRereadPass(record: AdoptionRecord, host: RereadHost) {
       (p) =>
         record.floatDecisions.has(p) ||
         atomicChanged.has(p) ||
+        (record.awaitingImages.has(p) && !holdsSizingImage(p)) ||
         record.decidedStyleKey.get(p) !== current.get(p),
     );
     if (stale.length === 0) return [];
@@ -328,6 +339,7 @@ export function createRereadPass(record: AdoptionRecord, host: RereadHost) {
         host.queues.drop(p);
       }
       record.bailed.delete(p);
+      record.awaitingImages.delete(p);
       record.floatDecisions.delete(p);
       record.scanned.delete(p);
     }

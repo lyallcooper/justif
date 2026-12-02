@@ -30,6 +30,7 @@ import { type ParaState, restoreManagedOutput, states } from "./dom/paragraph-st
 import { createPatchPass } from "./dom/patch.js";
 import {
   contentWidthOf,
+  IMAGE_STILL_LOADING,
   type ParagraphScan,
   readParagraph,
   refreshAtomicWidths,
@@ -86,7 +87,9 @@ export interface JustifyController {
    * Returns the paragraphs it re-read. Ones whose styling is unchanged are left
    * strictly alone, so calling this on every suspicion is cheap: the check is one
    * computed-style read each. Paragraphs previously DECLINED are retried on the
-   * same terms, since a style change is exactly what can make one eligible.
+   * same terms, since a style change is exactly what can make one eligible;
+   * so is one declined while an image was still sizing an atomic box, once
+   * that image has settled (which the controller also does by itself).
    *
    * `targets` narrows the work to some of this controller's paragraphs; omitted,
    * it considers all of them. Paragraphs released by `unjustify()` stay released.
@@ -220,7 +223,8 @@ export function justify(
   /** Every decision this controller has made about each paragraph, shared with
    * the re-read pass in ./dom/reread.js that compares against them. */
   const record = createAdoptionRecord();
-  const { bailed, carriedStyleAttr, decidedStyleKey, floatDecisions, scanned } = record;
+  const { awaitingImages, bailed, carriedStyleAttr, decidedStyleKey, floatDecisions, scanned } =
+    record;
   /** Membership, for the `rescan(targets)` filter: the drop-in hands every
    * controller the same set of changed paragraphs, so this is asked once per
    * target per controller and a linear scan of `paragraphs` showed up as real
@@ -275,6 +279,7 @@ export function justify(
     decidedStyleKey.set(p, styleKeyNow(p));
     if (typeof scan === "string") {
       if (/float|shape-outside/i.test(scan)) floatDecisions.add(p);
+      if (scan.endsWith(IMAGE_STILL_LOADING)) awaitingImages.add(p);
       bailed.add(p);
       // The batch's temporary autosizing declarations are still present;
       // notify user code only after the finally block has restored them.
@@ -518,6 +523,7 @@ export function justify(
         observer?.observe(p);
         drain.observe(p);
       }
+      syncImageWatch(p);
     },
     reprobeBaselines: () => reprobeBaselines(fontProbes),
     queues,
@@ -600,6 +606,69 @@ export function justify(
     if (metricsChanged || atomicChanged || floatChanged) remeasureAll(true, "loaded");
   };
 
+  /**
+   * Re-lay out `p` if one of its atomic objects has changed width: an image
+   * inside one has loaded since the object was measured. Nothing else would
+   * notice, because the paragraph's own measure does not move when an object
+   * grows inside a line set without wrapping. Otherwise its correction, parked
+   * while the image was loading, can be measured now.
+   */
+  const relayoutResizedObjects = (p: HTMLElement): void => {
+    const state = ownedState(p);
+    if (destroyed || state === undefined) return;
+    if (!refreshAtomicWidths(state.scan)) {
+      drain.promote(p);
+      return;
+    }
+    rebuildMetrics(state);
+    state.lastPatch = "";
+    const changed = new Set<HTMLElement>();
+    const outcome = safePatch(p);
+    if (outcome.changed) changed.add(p);
+    flushPatches(outcome.pending === null ? [] : [{ p, pending: outcome.pending }], changed);
+    for (const el of changed) emitRelayout(el);
+  };
+
+  /**
+   * One capturing listener per paragraph whose layout an image can still
+   * change: `load` and `error` do not bubble, but they do pass through every
+   * ancestor on the way to the image. Kept while the paragraph is managed with
+   * an image inside an atomic object (a lazy loader can give one its source
+   * at any time), and while it waits on one to retry a decline.
+   */
+  const imageWatches = new Map<HTMLElement, () => void>();
+  const syncImageWatch = (p: HTMLElement): void => {
+    const state = ownedState(p);
+    const wanted =
+      !destroyed &&
+      (awaitingImages.has(p) ||
+        (state !== undefined &&
+          state.scan.runs.some(
+            (run) => run.atomic?.inFlow === true && run.atomic.source.querySelector("img") !== null,
+          )));
+    const stop = imageWatches.get(p);
+    if (wanted === (stop !== undefined)) return;
+    if (stop !== undefined) {
+      stop();
+      imageWatches.delete(p);
+      return;
+    }
+    const onImage = (event: Event): void => {
+      if ((event.target as Node | null)?.nodeName !== "IMG") return;
+      if (ownedState(p) !== undefined) relayoutResizedObjects(p);
+      // Re-read once every image has settled; the pass checks that itself.
+      else if (awaitingImages.has(p)) reread([p]);
+      // Released, or taken over by another controller.
+      else syncImageWatch(p);
+    };
+    p.addEventListener("load", onImage, true);
+    p.addEventListener("error", onImage, true);
+    imageWatches.set(p, () => {
+      p.removeEventListener("load", onImage, true);
+      p.removeEventListener("error", onImage, true);
+    });
+  };
+
   const attachObservers = (): void => {
     // Viewport tracking is independent of resize observation: the initial
     // flush seeds nearViewport itself, but only for what is on screen THEN —
@@ -608,6 +677,7 @@ export function justify(
     // parked corrections would never fire at all.
     for (const p of paragraphs) {
       if (ownedState(p) !== undefined) drain.observe(p);
+      syncImageWatch(p);
     }
     if (options.observeResize !== false) {
       floats.attachObserver();
@@ -776,6 +846,8 @@ export function justify(
       observer?.disconnect();
       observer = null;
       floats.disconnect();
+      for (const stop of imageWatches.values()) stop();
+      imageWatches.clear();
       for (const p of paragraphs) {
         if (ownedState(p) !== undefined) restore(p);
       }
