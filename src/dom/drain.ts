@@ -48,13 +48,6 @@ export interface DrainQueues {
    * stage, so no retry loop is possible).
    */
   readonly nearViewport: Set<Element>;
-  /**
-   * Set while the drain flushes the corrections of paragraphs it has just
-   * re-broken: a correction flush that re-breaks or gives back one of them
-   * adds it here instead of announcing it, and the drain announces each once
-   * when the flush is done. Null otherwise.
-   */
-  relayouts: Set<HTMLElement> | null;
   /** Forget every queued width and correction for `p`. */
   drop(p: HTMLElement): void;
 }
@@ -71,7 +64,6 @@ export function createDrainQueues(): DrainQueues {
     pendingCorrections,
     hiddenCorrections,
     nearViewport,
-    relayouts: null,
     drop(p) {
       pendingWidths.delete(p);
       pendingFloatRelayout.delete(p);
@@ -98,8 +90,10 @@ export interface DrainHost {
   emitRelayout(p: HTMLElement): void;
   /** Measure and apply the wrap-guarantee corrections for a batch. A thunk:
    * the correction pass is constructed after this scheduler, over the same
-   * queues. */
-  flushPatches(batch: readonly PatchEntry[]): void;
+   * queues. A paragraph the flush re-breaks or gives back is added to
+   * `relayouts` when one is passed, for the caller to announce, and announced
+   * by the flush itself otherwise. */
+  flushPatches(batch: readonly PatchEntry[], relayouts?: Set<HTMLElement>): void;
   /** Stop width observation of `p` for the rest of this frame, because it is
    * about to be re-broken inside the observer's own delivery. */
   suspendWidthObservation(p: HTMLElement): void;
@@ -458,12 +452,7 @@ export function createDrain(queues: DrainQueues, host: DrainHost) {
           pendingCorrections.delete(el);
           return { p: el, pending };
         });
-        queues.relayouts = reannounced;
-        try {
-          host.flushPatches(batch);
-        } finally {
-          queues.relayouts = null;
-        }
+        host.flushPatches(batch, reannounced);
         if (host.destroyed()) return;
       }
       for (const el of new Set([...announceAfterFlush, ...reannounced])) {

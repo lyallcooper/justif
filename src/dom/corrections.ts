@@ -120,9 +120,8 @@ export function createCorrectionPass(host: CorrectionHost) {
     batch: readonly PatchEntry[],
     /** A caller that is already collecting relayout notifications for this
      * turn. Paragraphs re-broken or given back here join that set instead of
-     * notifying immediately, so one paragraph is never announced twice.
-     * Defaults to the drain's collection while it has one open. */
-    changed: Set<HTMLElement> | undefined = host.queues.relayouts ?? undefined,
+     * notifying immediately, so one paragraph is never announced twice. */
+    changed?: Set<HTMLElement>,
   ): void => {
     if (batch.length === 0) return;
     const noteRelayout = (p: HTMLElement): void => {

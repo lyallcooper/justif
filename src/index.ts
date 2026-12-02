@@ -477,7 +477,7 @@ export function justify(
     ownedState: (p) => ownedState(p),
     safePatch: (p) => safePatch(p),
     emitRelayout: (p) => emitRelayout(p),
-    flushPatches: (batch) => flushPatches(batch),
+    flushPatches: (batch, relayouts) => flushPatches(batch, relayouts),
     suspendWidthObservation: (p) => observer?.suspend(p),
   });
 
