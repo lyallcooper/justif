@@ -171,7 +171,9 @@ export interface ClipboardParticipant {
 const clipboardParticipants = new Set<ClipboardParticipant>();
 
 const onDocumentCopy = (e: ClipboardEvent): void => {
-  if (e.clipboardData === null) return;
+  // A page handler that ran first and cancelled the event has written the
+  // clipboard itself; what it put there is not justif's to replace.
+  if (e.clipboardData === null || e.defaultPrevented) return;
   const sel = document.getSelection();
   if (sel === null || sel.rangeCount === 0 || sel.isCollapsed) return;
   let touches = false;

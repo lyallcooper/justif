@@ -142,3 +142,39 @@ test("the <style> fallback is reinstalled after it is removed", async ({ page })
   expect(r.restored).toBe("nowrap");
   expect(r.count).toBe(1);
 });
+
+// ---------------------------------------------------------------------------
+// Clipboard
+// ---------------------------------------------------------------------------
+
+test("a copy the page already handled is left alone", async ({ page }) => {
+  await enhance(page, { hyphenate: true });
+  const r = await page.evaluate(() => {
+    const p = document.getElementById("p2")!;
+    const own = (e: ClipboardEvent) => {
+      e.clipboardData!.setData("text/plain", "CUSTOM");
+      e.clipboardData!.setData("text/html", "<b>CUSTOM</b>");
+      e.preventDefault();
+    };
+    document.getElementById("host")!.addEventListener("copy", own);
+    const range = document.createRange();
+    range.selectNodeContents(p);
+    const sel = getSelection()!;
+    sel.removeAllRanges();
+    sel.addRange(range);
+    const e = new ClipboardEvent("copy", {
+      clipboardData: new DataTransfer(),
+      bubbles: true,
+      cancelable: true,
+    });
+    p.dispatchEvent(e);
+    sel.removeAllRanges();
+    document.getElementById("host")!.removeEventListener("copy", own);
+    return {
+      plain: e.clipboardData!.getData("text/plain"),
+      html: e.clipboardData!.getData("text/html"),
+    };
+  });
+  expect(r.plain).toBe("CUSTOM");
+  expect(r.html).toBe("<b>CUSTOM</b>");
+});
