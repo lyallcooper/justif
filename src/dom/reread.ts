@@ -64,6 +64,12 @@ export function styleKeyNow(p: HTMLElement): string {
  *
  * It also means a re-read raises no transitions of its own, so neither the
  * page's transition listeners nor the drop-in's watcher hear anything of it.
+ * The cost falls on transitions that are not the re-read's: one already
+ * started on a fenced paragraph is cancelled, and a value that moves while the
+ * fence is up never starts one. The drop-in's watcher hears `--justif-*`
+ * changes through exactly such a transition, and the attribute change this
+ * class makes is what wakes it to compare those values instead
+ * (src/auto-watch.ts).
  */
 export function suppressTransitions(targets: readonly HTMLElement[]): () => void {
   // A class, selecting a rule in justif's own stylesheet — NOT an inline

@@ -153,8 +153,9 @@ test("no transition event reaches the page from the watcher", async ({ page }) =
   // The segments inherit the new font the moment the class applies, so the poll
   // above does not wait for the re-read that answers it. That re-read runs with
   // transitions fenced off, and in Chromium a `--justif-*` change made before it
-  // lands inside the fence, raises no signal, and is never applied. Waiting for
-  // the re-read keeps the two changes apart, as this test means them to be.
+  // lands inside the fence. The watcher still applies it, from its comparison,
+  // but its transition never runs, which leaves this test no events to check.
+  // Waiting for the re-read keeps the two changes apart, as this test means them to be.
   await expect.poll(async () => (await rescans(page)).flat()).toContain("p2");
   await page.evaluate(() =>
     document.getElementById("p2")!.style.setProperty("--justif-tracking", "none"),

@@ -26,6 +26,20 @@
  * transition) wake a comparison of the computed values the scan reads, and only
  * paragraphs whose values moved are rescanned. Everything there is a read.
  *
+ * The transition is not enough on its own, because it does not always run. A
+ * re-read turns transitions off on the paragraphs it reads (src/dom/reread.ts),
+ * and nothing transitions on an element without a box, so a `--justif-*` change
+ * landing just before a re-read, or while its paragraph is not rendered, can
+ * have its transition cancelled before it raises a single event, or never
+ * start one. Both show on the paragraph itself, whatever caused them: the fence
+ * is a class attribute put on it and taken off again, and a paragraph that
+ * stops being rendered changes its box, and changes it again when it comes
+ * back. So a comparison of a paragraph one of those reached also reads its
+ * `--justif-*` values, against the ones its grouping was built from, and a
+ * difference there is a reconfiguration. The transition stays the signal for a
+ * change that comes with nothing else; the comparison is what keeps one whose
+ * transition a fence or a missing box took away.
+ *
  * That leaves standard-property changes nothing here hears about: ones that
  * leave every observed signal quiet, such as a CSSOM rule edit, an
  * `adoptedStyleSheets` swap, or a pseudo-class or media feature that restyles a
@@ -374,6 +388,38 @@ export function createWatcher(host: WatchHost): Watcher | null {
    * moment the engine lets go.
    */
   const baselines = new WeakMap<HTMLElement, Array<string | undefined>>();
+  /**
+   * The `--justif-*` values each marked paragraph's grouping was read from,
+   * aligned with CSS_PROPERTIES: what a comparison checks a configuration
+   * change against when the change's own transition may not have run (see the
+   * top of this file). Only marked paragraphs have one. Elsewhere the
+   * configuration is documented as read once, and a comparison that applied it
+   * on some signals and not others would make those paragraphs live in a way
+   * nobody could predict.
+   *
+   * Never moved by a comparison, only by `arm()`: a difference schedules a
+   * reconciliation, whose scan re-arms every paragraph it keeps.
+   */
+  const configurations = new WeakMap<HTMLElement, string[]>();
+  /**
+   * Paragraphs whose own attributes or box changed since a comparison last read
+   * them: the ones whose `--justif-*` transition may have gone missing. A
+   * re-read's fence is a class put on the paragraph and taken off again, and a
+   * paragraph that stops being rendered, and is rendered again, changes its box
+   * both times. So only these have their configuration read. Reading it at
+   * every comparison was measured at a quarter to a third more per paragraph in
+   * Chromium and WebKit, paid on every pass under churn, for changes the
+   * transition reports anyway.
+   */
+  const suspects = new WeakSet<HTMLElement>();
+  const configurationMoved = (p: HTMLElement, style: CSSStyleDeclaration): boolean => {
+    const read = configurations.get(p);
+    if (read === undefined) return false;
+    for (let index = 0; index < CSS_PROPERTIES.length; index++) {
+      if (style.getPropertyValue(CSS_PROPERTIES[index]!) !== read[index]) return true;
+    }
+    return false;
+  };
 
   /**
    * Read `p`'s scan properties and compare them with its baseline. Returns the
@@ -451,14 +497,20 @@ export function createWatcher(host: WatchHost): Watcher | null {
     const limit = start >= coolUntil ? Infinity : SLICE;
     const moves: Array<[HTMLElement, Array<string | undefined>]> = [];
     let compared = 0;
+    // Once one paragraph's configuration has moved, the reconciliation re-reads
+    // every paragraph's, so the rest need not be checked.
+    let reconfigured = false;
     for (const p of queue) {
       if (compared === limit) break;
       queue.delete(p);
       if (!p.isConnected) continue;
       compared++;
-      const next = compare(p);
+      const style = getComputedStyle(p);
+      const next = compare(p, style);
       if (next !== null) moves.push([p, next]);
+      if (suspects.delete(p) && !reconfigured) reconfigured = configurationMoved(p, style);
     }
+    if (reconfigured) scheduleReconcile();
     // Only a paragraph that moved can be mid-transition in a way that matters,
     // so the page's animations are only listed when one did.
     const settling = moves.length > 0 ? transitioning() : null;
@@ -493,8 +545,11 @@ export function createWatcher(host: WatchHost): Watcher | null {
     for (const record of records) {
       const target = record.target;
       if (record.type === "attributes") {
-        // The engine's and the watcher's own markers.
+        // The engine's and the watcher's own markers. Not the class a re-read
+        // fences transitions with, though: it is the signal for a `--justif-*`
+        // change the fence kept from transitioning.
         if (record.attributeName!.startsWith("data-justif") || inRendering(target)) continue;
+        if (watched.has(target as HTMLElement)) suspects.add(target as HTMLElement);
         if (isSheet(target)) touch(null);
         else touch((target as Element).parentElement ?? (target as Element));
       } else if (isSheet(target) || (target.parentNode !== null && isSheet(target.parentNode))) {
@@ -514,8 +569,11 @@ export function createWatcher(host: WatchHost): Watcher | null {
   const sized = new WeakSet<Element>();
   const onResize = (entries: ResizeObserverEntry[]): void => {
     for (const { target } of entries) {
-      if (sized.has(target)) touch(target);
-      else sized.add(target);
+      if (sized.has(target)) {
+        // Only paragraphs are observed.
+        suspects.add(target as HTMLElement);
+        touch(target);
+      } else sized.add(target);
     }
   };
   let boxes: ResizeObserver | null = null;
@@ -565,6 +623,7 @@ export function createWatcher(host: WatchHost): Watcher | null {
   };
 
   const unmark = (el: HTMLElement): void => {
+    configurations.delete(el);
     el.removeAttribute(WATCH_ATTRIBUTE);
     for (const type of TRANSITION_EVENTS) el.removeEventListener(type, onSignal);
   };
@@ -583,6 +642,8 @@ export function createWatcher(host: WatchHost): Watcher | null {
     const next = compare(el, style);
     if (next !== null) baselines.set(el, next);
     if (watcherViable(style)) {
+      // The same declaration the grouping was just read from.
+      configurations.set(el, CSS_PROPERTIES.map((property) => style.getPropertyValue(property)));
       el.setAttribute(WATCH_ATTRIBUTE, "");
       for (const type of TRANSITION_EVENTS) el.addEventListener(type, onSignal);
       return;
@@ -606,6 +667,7 @@ export function createWatcher(host: WatchHost): Watcher | null {
     boxes?.unobserve(el);
     sized.delete(el);
     baselines.delete(el);
+    suspects.delete(el);
     queue.delete(el);
   };
 
