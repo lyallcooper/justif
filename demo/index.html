@@ -3369,46 +3369,86 @@ await controller.ready;</code></pre>
     }
     return known;
   }
-  const fontLoads = new Map();
-
-  // A font is fetched before it can replace the current article face. This
-  // keeps both columns on one set of metrics and prevents a second layout
-  // when a local font finishes decoding. Self-hosted webfont options all
-  // start with a quoted family; the system options (the ui-*/system-ui
-  // stacks) are unquoted and need no fetch.
-  function loadFontFamily(family) {
-    if (!family.startsWith("'")) return Promise.resolve();
-    let pending = fontLoads.get(family);
-    if (pending !== undefined) return pending;
-
-    const specimen = "Sphinx of black quartz, judge my vow";
-    const requests = [
-      document.fonts.load(`normal 400 16px ${family}`, specimen),
-      document.fonts.load(`italic 400 16px ${family}`, specimen),
-      // Bold too: samples set weight on a few words, and families whose bold
-      // is a separate file (Coelacanth, Courier Prime) would otherwise fetch
-      // it after the first paint and reflow the line. Families with one
-      // variable file, or with no bold at all, resolve to a face already
-      // requested above and cost no extra fetch.
-      document.fonts.load(`normal 700 16px ${family}`, specimen),
-    ];
+  // Main faces whose inline code and keycaps inherit the body face.
+  const MONO_BODY = new Set(["'Courier Prime'", "'IBM Plex Mono'", "'Iosevka'"]);
+  /** The body classes and custom properties that decide which families the
+   * article text is set in. */
+  function syncFamilySelection(family) {
+    document.body.style.setProperty("--demo-family", family);
+    // Monospace main fonts: inline code has nothing to contrast with — inherit.
+    document.body.classList.toggle(
+      "mono-body",
+      MONO_BODY.has(family) || family.startsWith("ui-monospace"),
+    );
+    // Companion small-caps families: these designs ship true small caps as
+    // a separate font rather than an smcp feature.
     const scFamily = SC_FAMILIES[family];
-    if (scFamily !== undefined) {
-      requests.push(document.fonts.load(`normal 400 16px ${scFamily}`, specimen));
+    document.body.classList.toggle("sc-family", scFamily !== undefined);
+    if (scFamily !== undefined) document.body.style.setProperty("--sc-family", scFamily);
+  }
+
+  /**
+   * The faces a sample sets text in under `family`, as font shorthands
+   * mapped to the characters each one draws. They are read from the computed
+   * style of every text run in a hidden copy of the sample, under the family
+   * selection apply() will make; the page's own selection is put back in the
+   * same task, so nothing renders in between.
+   */
+  function facesForSample(sample, family) {
+    const body = document.body;
+    const saved = {
+      className: body.className,
+      demo: body.style.getPropertyValue("--demo-family"),
+      sc: body.style.getPropertyValue("--sc-family"),
+    };
+    const probe = document.createElement("div");
+    probe.className = "article";
+    probe.hidden = true;
+    probe.innerHTML = SAMPLES[sample];
+    const faces = new Map();
+    try {
+      syncFamilySelection(family);
+      body.append(probe);
+      const walker = document.createTreeWalker(probe, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+        if (!/\S/.test(node.data)) continue;
+        const style = getComputedStyle(node.parentElement);
+        const font = `${style.fontStyle} ${style.fontWeight} 16px ${style.fontFamily}`;
+        const chars = faces.get(font) ?? new Set();
+        for (const char of node.data) if (/\S/.test(char)) chars.add(char);
+        faces.set(font, chars);
+      }
+    } finally {
+      probe.remove();
+      body.className = saved.className;
+      for (const [name, value] of [["--demo-family", saved.demo], ["--sc-family", saved.sc]]) {
+        if (value === "") body.style.removeProperty(name);
+        else body.style.setProperty(name, value);
+      }
     }
+    return new Map([...faces].map(([font, chars]) => [font, [...chars].join("")]));
+  }
+
+  const fontLoads = new Map();
+  /**
+   * Fetch every face the sample needs under `family` before it can replace
+   * the current article text. This keeps both columns on one set of metrics
+   * and prevents a second layout when a face finishes decoding. Faces of
+   * system families resolve at once, with nothing to fetch.
+   */
+  function loadFontsForState(family = $("font").value, sample = $("sample").value) {
+    const key = `${sample}\n${family}`;
+    let pending = fontLoads.get(key);
+    if (pending !== undefined) return pending;
+    const requests = [...facesForSample(sample, family)].map(([font, text]) =>
+      document.fonts.load(font, text));
     pending = Promise.all(requests).catch((error) => {
       // A failed local asset should leave one stable fallback face, rather
       // than prevent the demo from becoming usable.
-      console.warn(`Could not load demo font ${family}`, error);
+      console.warn(`Could not load demo fonts for ${family}`, error);
     });
-    fontLoads.set(family, pending);
+    fontLoads.set(key, pending);
     return pending;
-  }
-
-  function loadFontsForState() {
-    const families = [$("font").value];
-    if ($("sample").value === "tech") families.push("'Courier Prime'");
-    return Promise.all(families.map(loadFontFamily));
   }
 
   let controller = null;
@@ -4072,24 +4112,14 @@ await controller.ready;</code></pre>
   async function apply() {
     const generation = ++applyGeneration;
     const family = $("font").value;
-    await loadFontFamily(family);
+    await loadFontsForState(family);
     if (generation !== applyGeneration || family !== $("font").value) return;
 
     syncHangPunct();
     applyMeasure();
-    document.body.style.setProperty("--demo-family", family);
-    // Monospace main fonts: inline code has nothing to contrast with — inherit.
-    const MONO_BODY = new Set(["'Courier Prime'", "'IBM Plex Mono'", "'Iosevka'"]);
+    syncFamilySelection(family);
     syncExpansionAvailability();
-    document.body.classList.toggle(
-      "mono-body",
-      MONO_BODY.has(family) || family.startsWith("ui-monospace"),
-    );
-    // Companion small-caps families: these designs ship true small caps as
-    // a separate font rather than an smcp feature.
     const scFamily = SC_FAMILIES[family];
-    document.body.classList.toggle("sc-family", scFamily !== undefined);
-    if (scFamily !== undefined) document.body.style.setProperty("--sc-family", scFamily);
     document.body.classList.toggle("oldstyle-figures", OLDSTYLE_FIGURES.has(family));
     // A companion caps family is a real design and needs no compensation.
     document.body.classList.toggle(
@@ -4588,7 +4618,11 @@ await controller.ready;</code></pre>
   });
 
   async function initialize() {
-    await Promise.all([loadFontFamily("'Junicode'"), loadFontsForState()]);
+    // The page's own text is set in Junicode's two (preloaded) files.
+    const ui = ["normal 400 16px 'Junicode'", "italic 400 16px 'Junicode'"];
+    const uiLoad = Promise.all(ui.map((font) => document.fonts.load(font)))
+      .catch((error) => console.warn("Could not load the page font", error));
+    await Promise.all([uiLoad, loadFontsForState()]);
     setSample();
     await apply();
     clearTimeout(window.fontGateTimeout);

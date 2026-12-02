@@ -1614,3 +1614,46 @@ test("layout controls re-lay out exactly as a fresh justify would", async ({ pag
     expect(relaid, name).toBe(rebuilt);
   }
 });
+
+test("inline code fonts are ready before any sample with code is justified", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await freshVisit(page);
+  await page.click("#dock-toggle");
+  for (const sample of ["rfc2324", "showcase", "tech"]) {
+    // Record the code face's state at the moment the new text is enhanced.
+    const status = page.evaluate(() => new Promise<string>((resolve) => {
+      const column = document.getElementById("enhanced")!;
+      const observer = new MutationObserver(() => {
+        if (column.querySelector("code .justif-seg") === null) return;
+        observer.disconnect();
+        const face = [...document.fonts].find((f) =>
+          f.family.replace(/"/g, "") === "Courier Prime" && f.style === "normal" &&
+          f.weight === "400");
+        resolve(face?.status ?? "missing");
+      });
+      observer.observe(column, { childList: true, subtree: true });
+    }));
+    await page.selectOption("#sample", sample);
+    expect(await status, sample).toBe("loaded");
+  }
+});
+
+test("a sample fetches only the faces its text is set in", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("justif-demo-params",
+      JSON.stringify({ sample: "frankenstein", font: "'Coelacanth'" }));
+  });
+  const fetched: string[] = [];
+  page.on("request", (request) => {
+    const name = new URL(request.url()).pathname.split("/").pop()!;
+    if (name.startsWith("Coelacanth") || name.startsWith("CourierPrime")) fetched.push(name);
+  });
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await freshVisit(page);
+  await expect(page.locator("#enhanced .justif-seg").first()).toBeAttached();
+  await page.waitForTimeout(500);
+  // Frankenstein is set in roman alone: no code, italics or bold.
+  expect(fetched.sort()).toEqual(["Coelacanth-Roman-0.9.0.woff2"]);
+});
