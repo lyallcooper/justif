@@ -224,8 +224,17 @@ function closingBox(para: ParagraphItems, line: Line): Box | undefined {
  */
 export function finishLine(paragraph: SegmentedParagraph, built: BuiltLine): void {
   const { scan, segments } = paragraph;
-  const last = segments[segments.length - 1];
-  if (last === undefined) return;
+  // A line has a segment of its own: layoutLines starts it at the first box
+  // after the previous break, and every box flushes a segment (an object
+  // its own, a float-excluded word an empty one). It could have none only if
+  // the breaker broke at two breakpoints with no box between them, such as a
+  // fixed-width space's break penalty and the guard penalty before a dash
+  // that follows it; the line between would be empty and maximally bad, so
+  // no break sequence the breaker prefers contains it. The check reads this
+  // line's range rather than the paragraph's last segment, which would then
+  // belong to the previous line.
+  if (segments.length === built.firstSegment) return;
+  const last = segments[segments.length - 1]!;
   const { line } = built;
   // The line's chosen break remains available. Only fixed separators
   // followed by another box on this same modeled line need welding.
