@@ -7,7 +7,10 @@
  * here, the patterns sorted and front-coded for size (see `packed` in
  * liang.ts); this file is not hyphen.tex.
  *
- * Generated — do not edit by hand.
+ * No tool writes this file. Its data is hyphen.tex's \patterns and
+ * \hyphenation lists packed exactly as tools/gen-hyphenation.mjs packs the
+ * hyph-utf8 languages; Knuth has frozen hyphen.tex, so there is nothing to
+ * refresh. Change the data only by repacking hyphen.tex that way.
  */
 import { createHyphenator } from "./liang.js";
 

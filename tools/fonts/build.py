@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --quiet
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["fonttools>=4.53", "brotli>=1.1"]
+# dependencies = ["fonttools==4.67.0", "brotli==1.2.1"]
 # ///
 """Build the demo's WOFF2 files from pinned upstream font sources.
 
@@ -9,6 +9,18 @@ Every face the demo serves is produced here, so `demo/fonts` has recorded
 provenance instead of downloads of unknown age. Run with no arguments to
 rebuild, or with --check to verify the installed files still match this
 manifest (version string, requested OpenType features, character coverage).
+
+What is pinned, and how. Every downloaded source must match the SHA-256
+recorded for it in SOURCE_SHA256, whether it comes off the network or out
+of the cache, so a source can only change by editing that table. The URLs
+are as fixed as each upstream allows: google/fonts and Courier Prime by
+commit, Coelacanth by tag, Iosevka, Inter and IBM Plex by release. CTAN
+offers no fixed URL, so Latin Modern comes from a mirror redirector and
+only the hash pins it; if CTAN ever replaces those files, the build stops
+until the hashes are updated on purpose. The fonttools and brotli versions
+are exact because both change the output bytes: fonttools 4.68 serialises
+some tables differently and 4.69 keeps every name record rather than IDs
+0-6, so either would rewrite every file here.
 
 Two rules the manifest encodes, both learned the hard way:
 
@@ -80,12 +92,18 @@ SETS = {"demo": sorted(set(DEMO)), "latin": LATIN}
 JUNICODE_FEATURES = ("smcp", "c2sc", "onum", "lnum", "pnum", "tnum")
 LATIN_MODERN_FEATURES = ("onum", "lnum", "pnum", "tnum", "zero", "aalt", "dlig")
 
-GF = "https://raw.githubusercontent.com/google/fonts/main/ofl/"
+GF_COMMIT = "1fff81abd4a2f26588c403bac6a2c0c12de95a1a"
+GF = f"https://raw.githubusercontent.com/google/fonts/{GF_COMMIT}/ofl/"
 # Roboto Slab is Apache-licensed and so lives outside google/fonts' ofl tree.
-GF_APACHE = "https://raw.githubusercontent.com/google/fonts/main/apache/"
+GF_APACHE = f"https://raw.githubusercontent.com/google/fonts/{GF_COMMIT}/apache/"
 CTAN = "https://mirror.ctan.org/fonts/lm/fonts/opentype/public/lm/"
 IOSEVKA = ("https://github.com/be5invis/Iosevka/releases/download/v34.8.0/"
            "PkgWebFont-Iosevka-34.8.0.zip")
+COURIER_PRIME = ("https://raw.githubusercontent.com/quoteunquoteapps/CourierPrime/"
+                 "7fd585a2dd4c1612c79b3308e300923d1c13df93/fonts/ttf/")
+COELACANTH = "https://github.com/Fuzzypeg/Coelacanth/raw/0.9.0/interpolatedFonts/"
+INTER = "https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip"
+IBM_PLEX = "https://registry.npmjs.org/@ibm/plex-mono-variable/-/plex-mono-variable-1.0.0.tgz"
 
 
 @dataclass(frozen=True)
@@ -130,14 +148,11 @@ MANIFEST: tuple[Family, ...] = (
         "Fuzzypeg/Coelacanth release 0.9.0, text-size instances (the fonts "
         "themselves still report 0.007).",
         (
-            Face("Coelacanth-Roman-0.9.0.woff2",
-                 "https://github.com/Fuzzypeg/Coelacanth/raw/0.9.0/interpolatedFonts/Coelacanth.otf",
+            Face("Coelacanth-Roman-0.9.0.woff2", COELACANTH + "Coelacanth.otf",
                  charset="demo", features=("smcp", "c2sc")),
-            Face("Coelacanth-Italic-0.9.0.woff2",
-                 "https://github.com/Fuzzypeg/Coelacanth/raw/0.9.0/interpolatedFonts/CoelacanthIt.otf",
+            Face("Coelacanth-Italic-0.9.0.woff2", COELACANTH + "CoelacanthIt.otf",
                  charset="demo", features=("smcp", "c2sc")),
-            Face("Coelacanth-Bold-0.9.0.woff2",
-                 "https://github.com/Fuzzypeg/Coelacanth/raw/0.9.0/interpolatedFonts/CoelacanthBold.otf",
+            Face("Coelacanth-Bold-0.9.0.woff2", COELACANTH + "CoelacanthBold.otf",
                  charset="demo", features=("smcp", "c2sc")),
         ),
     ),
@@ -267,11 +282,9 @@ MANIFEST: tuple[Family, ...] = (
         "rsms/inter release 4.1, a newer build than google/fonts serves "
         "(both report 4.001; the git hashes differ).",
         (
-            Face("Inter-Roman-4.1.woff2",
-                 "https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip",
+            Face("Inter-Roman-4.1.woff2", INTER,
                  member="InterVariable.ttf", features=("pnum", "tnum")),
-            Face("Inter-Italic-4.1.woff2",
-                 "https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip",
+            Face("Inter-Italic-4.1.woff2", INTER,
                  member="InterVariable-Italic.ttf", features=("pnum", "tnum")),
         ),
     ),
@@ -280,12 +293,9 @@ MANIFEST: tuple[Family, ...] = (
         "3.018",
         "quoteunquoteapps/CourierPrime, which google/fonts matches.",
         (
-            Face("CourierPrime-Regular-3.018.woff2",
-                 "https://raw.githubusercontent.com/quoteunquoteapps/CourierPrime/master/fonts/ttf/CourierPrime-Regular.ttf"),
-            Face("CourierPrime-Italic-3.018.woff2",
-                 "https://raw.githubusercontent.com/quoteunquoteapps/CourierPrime/master/fonts/ttf/CourierPrime-Italic.ttf"),
-            Face("CourierPrime-Bold-3.018.woff2",
-                 "https://raw.githubusercontent.com/quoteunquoteapps/CourierPrime/master/fonts/ttf/CourierPrime-Bold.ttf"),
+            Face("CourierPrime-Regular-3.018.woff2", COURIER_PRIME + "CourierPrime-Regular.ttf"),
+            Face("CourierPrime-Italic-3.018.woff2", COURIER_PRIME + "CourierPrime-Italic.ttf"),
+            Face("CourierPrime-Bold-3.018.woff2", COURIER_PRIME + "CourierPrime-Bold.ttf"),
         ),
     ),
     Family(
@@ -294,15 +304,72 @@ MANIFEST: tuple[Family, ...] = (
         "IBM's @ibm/plex-mono-variable package. Supersedes the static 2.3 "
         "faces google/fonts still serves; the variable build reports 1.000.",
         (
-            Face("IBMPlexMonoVar-Roman-1.000.woff2",
-                 "https://registry.npmjs.org/@ibm/plex-mono-variable/-/plex-mono-variable-1.0.0.tgz",
+            Face("IBMPlexMonoVar-Roman-1.000.woff2", IBM_PLEX,
                  member="package/fonts/complete/ttf/IBM Plex Mono Var-Roman.ttf"),
-            Face("IBMPlexMonoVar-Italic-1.000.woff2",
-                 "https://registry.npmjs.org/@ibm/plex-mono-variable/-/plex-mono-variable-1.0.0.tgz",
+            Face("IBMPlexMonoVar-Italic-1.000.woff2", IBM_PLEX,
                  member="package/fonts/complete/ttf/IBM Plex Mono Var-Italic.ttf"),
         ),
     ),
 )
+
+
+# SHA-256 of every remote source above. fetch() refuses a file that does not
+# match, so a moved tag, a re-uploaded release, a changed mirror file or a
+# proxy's error page fails the build instead of quietly changing a face.
+SOURCE_SHA256 = {
+    COELACANTH + "Coelacanth.otf":
+        "0549614c04f0c6903a7411908d0a0bb5dcb29332c77a711d1bf4b78740b2d2be",
+    COELACANTH + "CoelacanthIt.otf":
+        "0818b0ec362580e6ed69ee3d5b921fa525c3544a31891de48fcbe0ab506acf56",
+    COELACANTH + "CoelacanthBold.otf":
+        "58ccb0b4076d400087f2c90463e55727e5f3e386d5bcd9686471b830c28a4c26",
+    GF + "ebgaramond/EBGaramond[wght].ttf":
+        "ef9512f92f6d579e5dc75af59a5a4b1b8b47d2eda89e00b954d44520e5369027",
+    GF + "ebgaramond/EBGaramond-Italic[wght].ttf":
+        "bba2c4499c93c9612b90b9825d32b07da52fce2fe57562a1eb6b833553f93c4e",
+    GF + "alegreya/Alegreya[wght].ttf":
+        "ba5564634b93a8f8ba57b48cd4f1ae7417d2b4656fbac779028679b00de3cf12",
+    GF + "alegreya/Alegreya-Italic[wght].ttf":
+        "fa915eec76227935dc5fb678953c94b71287c360928013cfdb441dfe52f5a391",
+    GF + "sourceserif4/SourceSerif4[opsz,wght].ttf":
+        "97b2d4da6e3cb494b5a1e66ae176914d852ccabef49e0c02c0df25f3e39aca0b",
+    GF + "sourceserif4/SourceSerif4-Italic[opsz,wght].ttf":
+        "15fbc7e4679489a501998c3669272637a6646388ef7e4bd77eebb5bf967a1f42",
+    GF + "newsreader/Newsreader[opsz,wght].ttf":
+        "8a08d13f8a6c0d51be379a60af84f945f65369a67e509ee3c3bdcc421254d7c1",
+    GF + "newsreader/Newsreader-Italic[opsz,wght].ttf":
+        "796668611f80b64d5adf182fde3b6f29ed83b4e7cbec7b96937e84ac01364792",
+    GF_APACHE + "robotoslab/RobotoSlab[wght].ttf":
+        "786ae192477447d33c6672c3055fba7cbfe45184c9a79e77a14f15716ca05b16",
+    IOSEVKA:
+        "a6944a6d480455e0ea13d463df80e6aeb020b837c54bd23803243439076a91c5",
+    GF + "imfellenglish/IMFeENrm28P.ttf":
+        "fe9705bbde51af802719246d4608d08d37bde956ab99d9a590da996a5221a24c",
+    GF + "imfellenglish/IMFeENit28P.ttf":
+        "47cd75dce54b1f2e0831359d22d5e688f519d68ae45706b664fd310fd0e3ccf7",
+    GF + "imfellenglishsc/IMFeENsc28P.ttf":
+        "102324fb5434bb5da7963533426b0ad44c85bbc9e7755067535c9d11464a176b",
+    CTAN + "lmroman10-regular.otf":
+        "1aa18cfefa58132c52ce5de70db1fd1154201c19cd2b2cdaffba4906a33e6852",
+    CTAN + "lmroman10-italic.otf":
+        "c1fce25075567bb8dbf2151658c3b442690041db17a2d49fc9e55905ea5b7169",
+    CTAN + "lmromancaps10-regular.otf":
+        "1ab40332a969892c7ed6cb010193b5276ccef1da6798bcbd1a465fee23d29334",
+    GF + "robotoflex/RobotoFlex[GRAD,XOPQ,XTRA,YOPQ,YTAS,YTDE,YTFI,YTLC,YTUC,opsz,slnt,wdth,wght].ttf":
+        "9b523f7d82593df0107173849ebb8c817471a1df4b4fb2c3cbf40cfd810c8281",
+    INTER:
+        "9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e",
+    COURIER_PRIME + "CourierPrime-Regular.ttf":
+        "72f793376f8e2841656bf21d77a5de010f2929bd6956a22ee848ad0c7eb978af",
+    COURIER_PRIME + "CourierPrime-Italic.ttf":
+        "f1b9a5829789f7e56432a9f3bc7665ef4531dbba1c112639e48bef39621a006b",
+    COURIER_PRIME + "CourierPrime-Bold.ttf":
+        "ff1f38786c849d1c41fa8e447960abdb2bd75fdfb0cfcdeb524fad65a5af3638",
+    # The npm tarball, which also matches the registry's own published
+    # sha512 integrity for @ibm/plex-mono-variable@1.0.0.
+    IBM_PLEX:
+        "b16f494bb0ca5cdc687a0a950021f4e2c1d9233ade05baf971522677e5ee6be8",
+}
 
 
 def cache_dir() -> Path:
@@ -311,8 +378,22 @@ def cache_dir() -> Path:
     return path
 
 
+def check_digest(url: str, data: bytes, where: str) -> None:
+    digest = hashlib.sha256(data).hexdigest()
+    expected = SOURCE_SHA256.get(url)
+    if expected is None:
+        raise SystemExit(f"{url}: no SHA-256 recorded in SOURCE_SHA256 (this file is {digest})")
+    if digest != expected:
+        raise SystemExit(
+            f"{url}: {where} copy has SHA-256 {digest}, SOURCE_SHA256 records "
+            f"{expected}. A damaged cached copy can simply be deleted; a "
+            f"changed upstream file needs reviewing, then its hash updating "
+            f"deliberately."
+        )
+
+
 def fetch(url: str) -> bytes:
-    """Download once per run of the tool, then reuse from the cache dir."""
+    """Download once, reuse from the cache dir, and verify either way."""
     if url.startswith("local:"):
         return (OUT_DIR / url[len("local:"):]).read_bytes()
     # A stable digest: hash() is randomized per interpreter run, which would
@@ -320,10 +401,13 @@ def fetch(url: str) -> bytes:
     key = hashlib.sha256(url.encode()).hexdigest()[:16]
     cached = cache_dir() / (key + "-" + url.rsplit("/", 1)[-1][:60])
     if cached.exists():
-        return cached.read_bytes()
+        data = cached.read_bytes()
+        check_digest(url, data, f"cached ({cached})")
+        return data
     request = urllib.request.Request(url, headers={"User-Agent": "justif-font-build"})
     with urllib.request.urlopen(request, timeout=300) as response:
         data = response.read()
+    check_digest(url, data, "downloaded")
     cached.write_bytes(data)
     return data
 
@@ -348,7 +432,15 @@ def version_of(font: TTFont) -> str:
     return raw.split(";")[0].strip()
 
 
+# Saving an instanced font stamps head.modified with the current time, so
+# without a fixed clock Roboto Flex would never rebuild byte for byte. This is
+# the time its committed file was built; fontTools reads SOURCE_DATE_EPOCH in
+# place of the clock.
+INSTANCE_EPOCH = "1786441068"  # 2026-08-11 09:37:48 UTC
+
+
 def drop_axes(data: bytes, keep: tuple[str, ...]) -> bytes:
+    os.environ.setdefault("SOURCE_DATE_EPOCH", INSTANCE_EPOCH)
     with TTFont(io.BytesIO(data), fontNumber=0) as font:
         pinned = {
             axis.axisTag: axis.defaultValue

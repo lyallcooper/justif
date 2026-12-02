@@ -14,10 +14,17 @@ import { mkdir, writeFile } from "node:fs/promises";
 const BASE =
   "https://raw.githubusercontent.com/hyphenation/tex-hyphen/master/hyph-utf8/tex/generic/hyph-utf8/patterns/tex/";
 
-/** Bundled languages: web-relevant, permissively licensed. */
+/**
+ * Web-relevant languages, each generated only if its licence passes the
+ * gate below. Czech and Romanian stay listed so the gate keeps reporting on
+ * them, but neither ships: hyph-cs.tex is GPL-only and hyph-ro.tex states
+ * no licence, so both are refused (`SKIP`) on every run. en-us is not
+ * generated here: src/hyphenation/en-us.ts carries Knuth's frozen hyphen.tex
+ * (not part of hyph-utf8), packed the same way as these.
+ */
 const LANGS = [
   { id: "ca", file: "hyph-ca", name: "Catalan" },
-  { id: "cs", file: "hyph-cs", name: "Czech" },
+  { id: "cs", file: "hyph-cs", name: "Czech" }, // refused: GPL only
   { id: "da", file: "hyph-da", name: "Danish" },
   { id: "de", file: "hyph-de-1996", name: "German (reformed orthography)" },
   { id: "el", file: "hyph-el-monoton", name: "Greek (monotonic)" },
@@ -33,7 +40,7 @@ const LANGS = [
   { id: "nn", file: "hyph-nn", name: "Norwegian Nynorsk" },
   { id: "pl", file: "hyph-pl", name: "Polish" },
   { id: "pt", file: "hyph-pt", name: "Portuguese" },
-  { id: "ro", file: "hyph-ro", name: "Romanian" },
+  { id: "ro", file: "hyph-ro", name: "Romanian" }, // refused: no licence stated
   { id: "ru", file: "hyph-ru", name: "Russian" },
   { id: "sk", file: "hyph-sk", name: "Slovak" },
   { id: "sl", file: "hyph-sl", name: "Slovenian" },
@@ -77,10 +84,11 @@ const braceBlock = (tex, command) => {
   return out;
 };
 
+/** Drops TeX comments: from an unescaped `%` to the end of its line. */
 const stripComments = (s) =>
   s
     .split("\n")
-    .map((l) => l.split("%")[0])
+    .map((l) => l.replace(/(?<!\\)%.*$/, ""))
     .join("\n");
 
 /**
@@ -116,8 +124,12 @@ const generated = [];
 const bySource = new Map();
 for (const lang of LANGS) {
   let tex = await fetchText(lang.file);
+  // Everything but the header is read with comments removed first, so a
+  // commented-out `\input` is not followed and a brace inside a comment
+  // cannot unbalance the block extraction below.
+  let body = stripComments(tex);
   // Some files delegate to a shared one (e.g. hyph-nb -> hyph-no).
-  const inputRef = /\\input\s+(hyph-[a-z-]+)\.tex/.exec(tex);
+  const inputRef = /\\input\s+(hyph-[a-z-]+)\.tex/.exec(body);
   let header = headerOf(tex);
   const sourceKey = inputRef === null ? lang.file : inputRef[1];
   const shared = bySource.get(sourceKey);
@@ -137,6 +149,7 @@ export { hyphenate${camel(shared.id)} as hyphenate${camel(lang.id)} } from "./${
   }
   if (inputRef !== null) {
     tex = await fetchText(inputRef[1]);
+    body = stripComments(tex);
     header += "\n\n(patterns shared via " + inputRef[1] + ".tex:)\n\n" + headerOf(tex);
   }
 
@@ -158,15 +171,14 @@ export { hyphenate${camel(shared.id)} as hyphenate${camel(lang.id)} } from "./${
   const minsBlock = /typesetting:\s*\n\s*left:\s*(\d+)\s*\n\s*right:\s*(\d+)/.exec(header);
   if (minsBlock === null) throw new Error(`${lang.id}: no typesetting hyphenmins in header`);
   const [leftmin, rightmin] = [Number(minsBlock[1]), Number(minsBlock[2])];
-  const version = /version:\s*([^\n]+)/.exec(header)?.[1]?.trim() ?? "unknown";
+  // The file's own top-level `version:` key. Nested keys, such as a
+  // licence's `version: 1`, are indented and must not match.
+  const version = /^version:\s*([^\n]+)/m.exec(header)?.[1]?.trim() ?? "unknown";
 
-  const patterns = stripComments(braceBlock(tex, "\\patterns") ?? "")
-    .split(/\s+/)
-    .filter(Boolean);
+  const patterns = (braceBlock(body, "\\patterns") ?? "").split(/\s+/).filter(Boolean);
   if (patterns.length < 50) throw new Error(`${lang.id}: only ${patterns.length} patterns`);
-  const exceptionsRaw = braceBlock(tex, "\\hyphenation");
-  const exceptions =
-    exceptionsRaw === null ? [] : stripComments(exceptionsRaw).split(/\s+/).filter(Boolean);
+  const exceptionsRaw = braceBlock(body, "\\hyphenation");
+  const exceptions = exceptionsRaw === null ? [] : exceptionsRaw.split(/\s+/).filter(Boolean);
 
   const doc = header
     .split("\n")

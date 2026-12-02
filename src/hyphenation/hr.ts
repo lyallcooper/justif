@@ -1,6 +1,6 @@
 /**
  * Croatian hyphenation patterns, generated from CTAN hyph-utf8
- * (hyph-hr.tex, version 1) by tools/gen-hyphenation.mjs.
+ * (hyph-hr.tex, version unknown) by tools/gen-hyphenation.mjs.
  * DO NOT EDIT — regenerate instead.
  *
  * The pattern data below is NOT covered by this package's MIT license;

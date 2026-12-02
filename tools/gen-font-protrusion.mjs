@@ -8,6 +8,10 @@
  *
  * Usage: node tools/gen-font-protrusion.mjs [path-to-microtype.dtx]
  * (downloads from CTAN when no path is given; prints a TS fragment)
+ *
+ * It writes no file: each printed table replaces the entries of the same
+ * table in `TABLES` in src/core/protrusion-fonts.ts. The rest of that file,
+ * including the family-name map and `fontProtrusion`, is hand-written.
  */
 import { readFileSync } from "node:fs";
 
@@ -33,7 +37,9 @@ let src;
 const arg = process.argv[2];
 if (arg) src = readFileSync(arg, "latin1");
 else {
-  const res = await fetch("https://mirrors.ctan.org/macros/latex/contrib/microtype/microtype.dtx");
+  const url = "https://mirrors.ctan.org/macros/latex/contrib/microtype/microtype.dtx";
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
   src = Buffer.from(await res.arrayBuffer()).toString("latin1");
 }
 

@@ -1,6 +1,6 @@
 /**
  * Turkish hyphenation patterns, generated from CTAN hyph-utf8
- * (hyph-tr.tex, version 1) by tools/gen-hyphenation.mjs.
+ * (hyph-tr.tex, version unknown) by tools/gen-hyphenation.mjs.
  * DO NOT EDIT — regenerate instead.
  *
  * The pattern data below is NOT covered by this package's MIT license;
