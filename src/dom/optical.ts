@@ -250,34 +250,23 @@ export function clearOpticalCache(): void {
 }
 
 /**
- * Everything about a spec that can change a glyph's SHAPE, and so its measured
- * table — ignoring the size and spacing the page uses, since protrusion is
- * expressed in thousandths of an advance and letter/word spacing do not change
- * shapes. Exported because any cache keyed more loosely than this one silently
- * serves one variant's table for another: small caps and lowercase are
- * different glyphs at the same family, weight and style.
+ * Everything about a spec that can change what the raster pass DRAWS, and so
+ * its measured table — ignoring the size and spacing the page uses, since
+ * protrusion is expressed in thousandths of an advance and letter/word spacing
+ * do not change shapes. Exported because any cache keyed more loosely than this
+ * one silently serves one variant's table for another: small caps and
+ * lowercase are different glyphs at the same family, weight and style.
  *
- * It errs toward including too much. `stretch` and `variationSettings` cannot
- * be applied to a canvas at all (no API for either), so today they can only
- * split the cache rather than change a value — but a spec that reaches here
- * differing in them is one the raster silently cannot honour, and keying them
- * apart is the conservative direction. Numerals, ligatures and feature
- * settings genuinely reshape candidates (old-style figures are the obvious
- * case, and digits are candidates), so they belong here outright.
+ * That is exactly the state `measure` gives its canvas: the font shorthand and
+ * `fontVariantCaps`. The other fields of `OpticalFontSpec` do reshape glyphs in
+ * the page (old-style figures, ligatures, stylistic sets), but a 2D canvas has
+ * no API for any of them, nor for `stretch` or `variationSettings`, so every
+ * value of them rasterizes the default glyphs and yields the identical table.
+ * Keying them apart would only re-measure that table once per variant. Should
+ * the raster ever apply another property, it must join this key.
  */
 export function opticalFontKey(spec: OpticalFontSpec): string {
-  return [
-    `${spec.style} ${spec.weight} ${RASTER_PX}px ${spec.family}`,
-    spec.stretch,
-    spec.variationSettings,
-    spec.variantCaps,
-    spec.variantAlternates,
-    spec.variantEastAsian,
-    spec.variantPosition,
-    spec.numeric,
-    spec.ligatures,
-    spec.featureSettings,
-  ].join("|");
+  return `${spec.style} ${spec.weight} ${RASTER_PX}px ${spec.family}|${spec.variantCaps}`;
 }
 
 /**
