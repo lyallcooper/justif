@@ -91,17 +91,19 @@ export function breakParagraph(
    * applies the render floor at THIS value, not the requested one, so a
    * degraded hunt's ending stretches to what it can actually reach. */
   let achieved = opts.lastLineMinWidth;
-  // RECTANGLE HUNT (lastLineMinWidth > 0): strict passes where the ending
-  // must be render-reachable (or cost no more than tolerance) and body
-  // lines bind at the normal tolerances. Failing both means NO breaking
-  // reaches the threshold without a worse-than-tolerance line — the hunt
-  // then DESCENDS (below) rather than let pass-3 emergency pricing buy a
-  // stretched ending with a wrecked body line (emergency stretch
-  // discounts body looseness in the cost while the ending's uncapped
-  // preference dwarfs it — the optimizer would trade a rescue-grade
-  // first line for a flush ending).
-  const hunt = (minWidth: number): { end: Node | null; pass: 1 | 2 | 3 } => {
-    const o = { ...opts, lastLineMinWidth: minWidth };
+  /**
+   * The escalation both searches below share: pass 1 without hyphenation
+   * points at pretolerance (skipped when pretolerance is negative), then
+   * pass 2 with them at tolerance. A strict search stops there; the
+   * fallback ladder goes on to pass 3's emergency stretch (when there is
+   * any) and the rescue. Returns the solution of the first pass that finds
+   * one, with that pass's number (the rescue reports the pass before it);
+   * `end` is null only when a strict search fails.
+   */
+  const escalate = (
+    o: BreakOptions,
+    strictEnding: boolean,
+  ): { end: Node | null; pass: 1 | 2 | 3 } => {
     let e: Node | null = null;
     let p: 1 | 2 | 3 = 1;
     if (o.pretolerance >= 0) {
@@ -110,7 +112,7 @@ export function breakParagraph(
         hyphens: false,
         extraStretch: 0,
         rescue: false,
-        strictEnding: true,
+        strictEnding,
       });
     }
     if (e === null) {
@@ -120,11 +122,40 @@ export function breakParagraph(
         hyphens: true,
         extraStretch: 0,
         rescue: false,
-        strictEnding: true,
+        strictEnding,
       });
     }
+    if (strictEnding) return { end: e, pass: p };
+    if (e === null && emergency > 0) {
+      p = 3;
+      e = attempt(para, widths, o, {
+        tolerance: o.tolerance,
+        hyphens: true,
+        extraStretch: emergency,
+        rescue: false,
+        strictEnding: false,
+      });
+    }
+    if (e === null) e = attempt(para, widths, o, {
+        tolerance: INF_BAD,
+        hyphens: true,
+        extraStretch: emergency,
+        rescue: true,
+        strictEnding: false,
+      });
     return { end: e, pass: p };
   };
+  // RECTANGLE HUNT (lastLineMinWidth > 0): strict passes where the ending
+  // must be render-reachable (or cost no more than tolerance) and body
+  // lines bind at the normal tolerances. Failing both means NO breaking
+  // reaches the threshold without a worse-than-tolerance line — the hunt
+  // then DESCENDS (below) rather than let pass-3 emergency pricing buy a
+  // stretched ending with a wrecked body line (emergency stretch
+  // discounts body looseness in the cost while the ending's uncapped
+  // preference dwarfs it — the optimizer would trade a rescue-grade
+  // first line for a flush ending).
+  const hunt = (minWidth: number): { end: Node | null; pass: 1 | 2 | 3 } =>
+    escalate({ ...opts, lastLineMinWidth: minWidth }, true);
   if (opts.lastLineMinWidth > 0) {
     ({ end, pass } = hunt(opts.lastLineMinWidth));
     if (end === null) {
@@ -165,47 +196,8 @@ export function breakParagraph(
   // escaping the container; artificial demerits, TeX §854, then fire only
   // at genuinely unbreakable material, which overflows exactly like an
   // unbreakable word does in a browser).
-  const ladder = (o: BreakOptions): { end: Node | null; pass: 1 | 2 | 3 } => {
-    let e: Node | null = null;
-    let p: 1 | 2 | 3 = 1;
-    if (o.pretolerance >= 0) {
-      e = attempt(para, widths, o, {
-        tolerance: o.pretolerance,
-        hyphens: false,
-        extraStretch: 0,
-        rescue: false,
-        strictEnding: false,
-      });
-    }
-    if (e === null) {
-      p = 2;
-      e = attempt(para, widths, o, {
-        tolerance: o.tolerance,
-        hyphens: true,
-        extraStretch: 0,
-        rescue: false,
-        strictEnding: false,
-      });
-    }
-    if (e === null && emergency > 0) {
-      p = 3;
-      e = attempt(para, widths, o, {
-        tolerance: o.tolerance,
-        hyphens: true,
-        extraStretch: emergency,
-        rescue: false,
-        strictEnding: false,
-      });
-    }
-    if (e === null) e = attempt(para, widths, o, {
-        tolerance: INF_BAD,
-        hyphens: true,
-        extraStretch: emergency,
-        rescue: true,
-        strictEnding: false,
-      });
-    return { end: e, pass: p };
-  };
+  const ladder = (o: BreakOptions): { end: Node | null; pass: 1 | 2 | 3 } =>
+    escalate(o, false);
   if (opts.lastLineMinWidth > 0 && end !== null && achieved < opts.lastLineMinWidth) {
     // A DESCENT winner still faces the off comparison, at its achieved
     // threshold: if the off arrangement's ending renders at least as long
