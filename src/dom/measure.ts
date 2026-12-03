@@ -103,8 +103,9 @@ export interface FontSpec {
   /**
    * The language the run is shaped in, lower-cased: the engine's own computed
    * `-webkit-locale`, which follows `lang` attributes and a document's
-   * `Content-Language` default. "" when there is none, or the engine does not
-   * expose it. Part of the cache key, because fonts tailor glyphs by language
+   * `Content-Language` default. Firefox computes no such property, so there it
+   * is the nearest `lang` attribute. "" when there is none. Part of the cache
+   * key, because fonts tailor glyphs by language
    * through OpenType `locl`: a Turkish lookup keeps `f` and `i` apart, so a
    * Turkish line of fi-words is several percent wider than an English one in
    * the same face, and Catalan `l·l` is narrower.
@@ -143,8 +144,20 @@ function localeOf(value: string): string {
   return tag === "auto" ? "" : tag;
 }
 
+/**
+ * The language `el`'s text is shaped in (see `FontSpec.locale`). An engine
+ * that computes `-webkit-locale` always gives it a value, "auto" at least, so
+ * an empty one means the property is unknown to it.
+ */
+function shapingLocale(style: CSSStyleDeclaration, el: Element | undefined): string {
+  const computed = style.getPropertyValue("-webkit-locale").trim();
+  if (computed !== "") return localeOf(computed);
+  return (el?.closest("[lang]")?.getAttribute("lang") ?? "").trim().toLowerCase();
+}
+
 /** `style` as a FontSpec; `el`, the element it was computed for, supplies
- * the content language a `text-transform` maps case by. */
+ * the content language a `text-transform` maps case by, and the one its text
+ * is shaped in where the engine does not compute that. */
 export function fontSpecOf(style: CSSStyleDeclaration, el?: Element): FontSpec {
   const letterSpacing = spacingPx(style.letterSpacing);
   const wordSpacing = spacingPx(style.wordSpacing);
@@ -187,7 +200,7 @@ export function fontSpecOf(style: CSSStyleDeclaration, el?: Element): FontSpec {
     kerning: computed("font-kerning", "auto"),
     textRendering: computed("text-rendering", "auto").toLowerCase(),
     direction: style.direction === "rtl" ? "rtl" : "ltr",
-    locale: localeOf(computed("-webkit-locale", "auto")),
+    locale: shapingLocale(style, el),
     key: "",
     needsDomMeasurement: false,
   };

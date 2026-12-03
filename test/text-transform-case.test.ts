@@ -31,8 +31,15 @@ describe("caseTransformedText", () => {
 });
 
 describe("fontSpecOf content language", () => {
-  const styleWith = (textTransform: string): CSSStyleDeclaration => {
+  // `locale` is the engine's computed -webkit-locale: "auto" where it knows
+  // the property and the content has no language, absent where it does not
+  // know the property at all (Firefox).
+  const styleWith = (
+    textTransform: string,
+    locale: string | null = "auto",
+  ): CSSStyleDeclaration => {
     const computed: Record<string, string> = { "text-transform": textTransform };
+    if (locale !== null) computed["-webkit-locale"] = locale;
     return {
       fontStyle: "normal",
       fontWeight: "400",
@@ -64,5 +71,22 @@ describe("fontSpecOf content language", () => {
     expect(key("uppercase", "tr")).not.toBe(key("uppercase", "en"));
     expect(key("uppercase", "")).not.toBe(key("uppercase", null));
     expect(key("none", "tr")).toBe(key("none", "en"));
+  });
+
+  it("takes the shaping language from the engine, or from the nearest lang without one", () => {
+    const locale = (computed: string | null, lang: string | null): string =>
+      fontSpecOf(styleWith("none", computed), inLang(lang)).locale;
+    // Chromium quotes the computed value and WebKit does not.
+    expect(locale('"tr"', "en")).toBe("tr");
+    expect(locale("TR", "en")).toBe("tr");
+    expect(locale("auto", "en")).toBe("");
+    // An engine that computes nothing: the attribute stands in.
+    expect(locale(null, "tr-TR")).toBe("tr-tr");
+    expect(locale(null, "")).toBe("");
+    expect(locale(null, null)).toBe("");
+    expect(fontSpecOf(styleWith("none", null)).locale).toBe("");
+    // So widths there are keyed by language too.
+    const key = (lang: string): string => fontSpecOf(styleWith("none", null), inLang(lang)).key;
+    expect(key("tr")).not.toBe(key("en"));
   });
 });

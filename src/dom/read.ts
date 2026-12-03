@@ -715,7 +715,7 @@ function atomicFontSamples(el: Element): AtomicFontSample[] {
     if (parent === null) continue;
     let font = styles.get(parent);
     if (font === undefined) {
-      font = ctxFontOf(fontSpecOf(view.getComputedStyle(parent)));
+      font = ctxFontOf(fontSpecOf(view.getComputedStyle(parent), parent));
       styles.set(parent, font);
     }
     textByFont.set(font, (textByFont.get(font) ?? "") + text);
