@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 /**
  * @param {string} readme
  * @param {string} version
- * @param {(path: string) => import("node:crypto").BinaryLike} readAsset Reads
+ * @param {(path: string) => string | Uint8Array} readAsset Reads
  *   a file of the built package, by its path inside it.
  */
 export function synchronizeReadme(readme, version, readAsset) {
