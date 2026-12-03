@@ -1,5 +1,10 @@
-/** Deterministic line-breaker benchmarks. Run with `npm run bench`. */
-import { bench, describe } from "vitest";
+/**
+ * Deterministic line-breaker benchmarks. Run with `npm run bench`.
+ *
+ * Each test registers its cases with `context.bench` and runs them together
+ * through `bench.compare`, so every test prints as one comparison table.
+ */
+import { test } from "vitest";
 import { bundled } from "./bundled.js";
 
 // Bundled as shipped rather than imported from the sources: see bundled.ts.
@@ -20,15 +25,19 @@ const buildOptions = { ...defaultBuildOptions, hyphenate: hyphenateEnUS };
 
 const textOf = (copies: number): string => Array.from({ length: copies }, () => frogKing).join(" ");
 
-describe("breakParagraph", () => {
+test("breakParagraph", async ({ bench }) => {
+  const cases = [];
   for (const copies of [1, 4, 40]) {
     const text = textOf(copies);
     const paragraph = buildItems([{ text, run: 0 }], [mockRun()], buildOptions, mockMeasure);
 
-    bench(`${text.split(/\s+/).length} words`, () => {
-      breakParagraph(paragraph, WIDTH, defaultBreakOptions);
-    });
+    cases.push(
+      bench(`${text.split(/\s+/).length} words`, () => {
+        breakParagraph(paragraph, WIDTH, defaultBreakOptions);
+      }),
+    );
   }
+  await bench.compare(...cases);
 });
 
 /**
@@ -39,18 +48,21 @@ describe("breakParagraph", () => {
  * padded inline elements, and CJK text, whose per-cluster boxes take a
  * different path through the tokenizer.
  */
-describe("buildItems", () => {
+test("buildItems", async ({ bench }) => {
   const { buildOpts: shipped } = resolveOptions({ hyphenate: hyphenateEnUS });
   const runs = [mockRun(), mockRun({ familyKey: "mono", noHyphens: true })];
+  const cases = [];
   for (const copies of [1, 4]) {
     const text = textOf(copies);
     const words = text.split(/\s+/).length;
-    bench(`${words} words, hyphenation`, () => {
-      buildItems([{ text, run: 0 }], runs, buildOptions, mockMeasure);
-    });
-    bench(`${words} words, shipped microtypography`, () => {
-      buildItems([{ text, run: 0 }], runs, shipped, mockMeasure);
-    });
+    cases.push(
+      bench(`${words} words, hyphenation`, () => {
+        buildItems([{ text, run: 0 }], runs, buildOptions, mockMeasure);
+      }),
+      bench(`${words} words, shipped microtypography`, () => {
+        buildItems([{ text, run: 0 }], runs, shipped, mockMeasure);
+      }),
+    );
     // Every fifth word in a nowrap code run with padded edges, the shape of
     // prose dotted with inline code.
     const pieces = text.split(" ").map((word, i) =>
@@ -64,17 +76,22 @@ describe("buildItems", () => {
           }
         : { text: `${word} `, run: 0 },
     );
-    bench(`${words} words in ${pieces.length} pieces, shipped microtypography`, () => {
-      buildItems(pieces, runs, shipped, mockMeasure);
-    });
+    cases.push(
+      bench(`${words} words in ${pieces.length} pieces, shipped microtypography`, () => {
+        buildItems(pieces, runs, shipped, mockMeasure);
+      }),
+    );
   }
   const cjk =
     "吾輩は猫である。名前はまだ無い。どこで生れたかとんと見当がつかぬ。" +
     "何でも薄暗いじめじめした所でニャーニャー泣いていた事だけは記憶している。";
   const cjkText = Array.from({ length: 8 }, () => cjk).join("");
-  bench(`${cjkText.length} CJK characters`, () => {
-    buildItems([{ text: cjkText, run: 0 }], runs, shipped, mockMeasure);
-  });
+  cases.push(
+    bench(`${cjkText.length} CJK characters`, () => {
+      buildItems([{ text: cjkText, run: 0 }], runs, shipped, mockMeasure);
+    }),
+  );
+  await bench.compare(...cases);
 });
 
 /**
@@ -89,20 +106,24 @@ for (const [label, lastLineMinWidth] of [
   ["shipped defaults", undefined],
   ["lastLineMinWidth 1", 1],
 ] as const) {
-  const { buildOpts, breakOpts } = resolveOptions({
-    hyphenate: hyphenateEnUS,
-    lastLineMinWidth,
-  });
-  describe(`breakParagraph, ${label}`, () => {
+  test(`breakParagraph, ${label}`, async ({ bench }) => {
+    const { buildOpts, breakOpts } = resolveOptions({
+      hyphenate: hyphenateEnUS,
+      lastLineMinWidth,
+    });
+    const cases = [];
     for (const copies of [1, 4, 40]) {
       const text = textOf(copies);
       const paragraph = buildItems([{ text, run: 0 }], [mockRun()], buildOpts, mockMeasure);
       const words = text.split(/\s+/).length;
       for (const width of copies === 40 ? [WIDTH] : [300, 450, WIDTH]) {
-        bench(`${words} words at ${width}px`, () => {
-          breakParagraph(paragraph, width, breakOpts);
-        });
+        cases.push(
+          bench(`${words} words at ${width}px`, () => {
+            breakParagraph(paragraph, width, breakOpts);
+          }),
+        );
       }
     }
+    await bench.compare(...cases);
   });
 }
