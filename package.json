@@ -178,7 +178,7 @@
     "@babel/plugin-transform-destructuring": "^8.0.5",
     "@babel/plugin-transform-parameters": "^8.0.5",
     "@playwright/test": "^1.65.1",
-    "@types/node": "^24.19.4",
+    "@types/node": "^26.6.11",
     "esbuild": "^0.28.2",
     "pdfjs-dist": "^6.5.438",
     "prettier": "3.10.1",
@@ -188,5 +188,9 @@
     "vitest": "^5.1.2"
   },
   "unpkg": "./dist/auto.js",
-  "jsdelivr": "./dist/auto.js"
+  "jsdelivr": "./dist/auto.js",
+  "allowScripts": {
+    "esbuild": false,
+    "fsevents": false
+  }
 }

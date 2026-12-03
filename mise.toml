@@ -1,4 +1,4 @@
 # The Node version CI runs. The build's Babel 8 needs Node 24.11 or later, or
 # 22.18 or later in the Node 22 line.
 [tools]
-node = "24"
+node = "26"

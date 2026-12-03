@@ -12,7 +12,7 @@ For bugs, include steps to reproduce, what you expected, and what happened inste
 
 ## Development
 
-You need Node 24.11 or later, which is what CI uses, or 22.18 or later in the Node 22 line. The font check also needs [uv](https://docs.astral.sh/uv/).
+You need Node 24.11 or later, or 22.18 or later in the Node 22 line. CI uses Node 26. The font check also needs [uv](https://docs.astral.sh/uv/).
 
 ```sh
 npm ci

@@ -27,7 +27,7 @@ export function comparePublishedIntegrity(published, expected) {
 /**
  * The Subresource Integrity string npm records for a tarball's bytes.
  *
- * @param {import("node:crypto").BinaryLike} bytes
+ * @param {string | Uint8Array} bytes
  */
 export function tarballIntegrity(bytes) {
   return `sha512-${createHash("sha512").update(bytes).digest("base64")}`;
