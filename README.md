@@ -79,8 +79,8 @@ your `<head>`:
 <script
   type="module"
   blocking="render"
-  src="https://cdn.jsdelivr.net/npm/justif@0.9.2/dist/auto.js"
-  integrity="sha384-tn0+3WympyLDyLwzfn2wDzv3FSd1LMydAE+6/LP4Oju3lb1Zgv3KiTCeTgz5baIx"
+  src="https://cdn.jsdelivr.net/npm/justif@0.10.0/dist/auto.js"
+  integrity="sha384-KokQ65b7bWl+rKtZVBrqMn0GVwEszeFr5wgkwLvzolgWGhC8uxc6MGZ2aOAJ7X3/"
   crossorigin="anonymous"
 ></script>
 ```

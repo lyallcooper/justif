@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.10.0 (2026-12-03)
+
 ### Notable changes
 
 - **Behavior change**: the drop-in script no longer adds transitions to your
