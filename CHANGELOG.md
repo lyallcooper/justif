@@ -2,8 +2,57 @@
 
 ## Unreleased
 
+### Notable changes
+
+- **Behavior change**: the drop-in script no longer adds transitions to your
+  paragraphs in order to watch their CSS. `getComputedStyle()` now returns the
+  new value right after a style change, and paragraphs with their own
+  `transition` update automatically. In exchange, a style change that arrives
+  through `:hover`, `prefers-color-scheme`, a CSS animation, or a rule edited
+  from script now needs `window.justif.reconfigure()`. See the [README
+  section](https://github.com/lyallcooper/justif#setting-options-in-css).
+- **Behavior change**: the drop-in script now uses British hyphenation for
+  Ireland, Australia, New Zealand, India, South Africa, and other regions that
+  follow British practice.
+- **Behavior change**: a few kinds of paragraph that Justif set badly now keep
+  browser justification: paragraphs set to `display: flex` or `grid`; Khmer,
+  Myanmar, and Tibetan text; and CJK text under `word-break: keep-all`.
+- New `window.justif.destroy()` stops the drop-in script and restores every
+  paragraph.
+- Lines can now break at a zero-width space, the usual way to mark where a long
+  URL or identifier may wrap. Such text used to run past the column edge.
+- Words containing an apostrophe, such as the French _l'organisation_, and
+  Turkish words containing `İ` are now hyphenated.
+- Keyboard focus and a text selection inside a paragraph now survive a resize.
+- Paragraphs inside a scaled or zoomed container are now set to the correct
+  width.
+- The drop-in script is larger: about 70 KB gzipped, up from about 62 KB.
+
+### Various fixes
+
 - Fixed the drop-in script missing paragraphs in Safari when their stylesheet
   loaded after the script.
+- Fixed crushed or loose word spacing in text that uses `font-kerning: none`,
+  `font-size-adjust`, or `text-rendering: optimizeSpeed`, and in Turkish,
+  Catalan, and Greek text in some fonts.
+- Fixed lines running under the scrollbar in a paragraph that scrolls.
+- A hidden paragraph, such as one in a closed tab, no longer loses its
+  justification after a font load or `refresh()`.
+- Paragraphs you restored by hand are no longer justified again after a later
+  CSS change.
+- `destroy()` now restores paragraphs fully under a Content Security Policy
+  without `'unsafe-inline'`.
+- Copying a selection that extends beyond justified paragraphs now copies the
+  rest as the browser would, and the copied HTML no longer contains Justif's
+  wrapper elements. A copy handled by the page's own `copy` listener is left
+  alone.
+- Resizing an article inside its own scrolling pane no longer makes it jump.
+- Option values Justif cannot use, such as `null`, no longer throw; they take
+  the default.
+- `import "justif/auto"` is no longer removed by bundlers, and types now
+  resolve under TypeScript's `node10` module resolution.
+- `justify()` is faster on pages that mix fonts and font features, and
+  hyphenation patterns use far less memory.
 
 ## 0.9.2 (2026-09-30)
 
@@ -55,12 +104,12 @@
   >
 </picture>
 
-- Paragraphs can now begin with a floated element. Text besides the float is
+- Paragraphs can now begin with a floated element. Text beside the float is
   justified to the available width.
 - Which characters hang is now configurable. See the [README
   section](https://github.com/lyallcooper/justif#protrusion-and-hanging-punctuation)
   for configuration details.
-- Uppercase and lowercase css text transformations no longer prevent
+- Uppercase and lowercase CSS text transformations no longer prevent
   justification.
 - Resizing no longer briefly displays incorrect line breaks, especially beside
   drop caps.
@@ -77,7 +126,7 @@
 
 - Breaks can now happen properly after dashes. Lines may now end in an em or en
   dash, though a line will never start with a dash. Number ranges such as
-  "1914—1918" will prefer to stay unbroken, however.
+  "1914–1918" will prefer to stay unbroken, however.
 
 ## 0.7.1 (2026-08-03)
 
@@ -125,8 +174,8 @@
   still responsible for, excluding any it declined and any released since.
 - New `controller.applyLayoutOptions(config)` changes typography settings on a
   live controller and re-lays out in place, without the teardown and rescan that
-  `destroy()` plus `justify()` costs. Settings it does not cover — the
-  hyphenator, callbacks — are left alone.
+  `destroy()` plus `justify()` costs. Settings it does not cover (the
+  hyphenator, callbacks) are left alone.
 - Opening brackets are no longer forced fully into the margin. Measured fonts
   use their own bracket shapes; the built-in tables give parentheses a slight
   overhang and leave square brackets flush.

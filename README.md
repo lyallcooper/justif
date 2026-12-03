@@ -3,7 +3,7 @@
 _Text justification for perfectionists._
 
 Justif is a JavaScript library that applies TeX-style paragraph layout to
-existing HTML, upgrading justified text on your website to print-quality. Justif
+existing HTML, upgrading justified text on your website to print quality. Justif
 chooses line breaks across the whole paragraph and uses hyphenation and
 microtypography techniques to produce more even spacing than the browser's
 built-in justification. It makes text easier and more enjoyable to read.
@@ -141,17 +141,19 @@ observers.
 Container width changes and newly loaded web fonts are handled automatically.
 `refresh()` forces a re-measure for changes Justif cannot observe, for
 example a container width change with `observeResize: false`. After changing the
-CSS of paragraphs already justified—`hyphens`, the font, `letter-spacing`,
-`line-height`, `text-indent`, `min-width`, `contain`—call `rescan()`, which re-reads author
-CSS and re-lays out only the paragraphs whose styling actually changed.
-Paragraphs it previously declined are reconsidered too. If paragraph *content*
-changes, call `destroy()` and run `justify()` again.
+CSS of paragraphs already justified, such as the font or `hyphens`, call
+`rescan()`, which re-lays out only the paragraphs whose styling changed and
+reconsiders any it previously declined. To change Justif's own settings, call
+`applyLayoutOptions()` with the complete set; a setting left out returns to
+its default. If paragraph *content* changes, call `destroy()` and run
+`justify()` again.
 
 `justify()` accepts one `Element` or any iterable of elements. The returned
-controller exposes `ready`, `refresh()`, `rescan()`, `destroy()`, the selected
-`paragraphs`, and `managed` — the paragraphs it is still responsible for, which
-excludes any it declined and any released since. `unjustify(elements)` can
-restore elements without access to their original controller.
+controller exposes `ready`, `refresh()`, `rescan()`, `applyLayoutOptions()`,
+`destroy()`, the selected `paragraphs`, and `managed`: the paragraphs it is
+still responsible for, which excludes any it declined and any released since.
+`unjustify(elements)` can restore elements without access to their original
+controller.
 
 ### Loading and first paint
 
@@ -188,16 +190,18 @@ A few things make the loading experience smoother:
 ### Advanced: controlling the drop-in script
 
 The script exposes a `window.justif` object containing `justify`, `unjustify`,
-`controllers`, `reconfigure()`, and a `booted` promise. Most pages can ignore
-`window.justif`. It is provided for integrations that need to inspect, control,
-or safely tear down the drop-in script. Before assuming `controllers` is
-complete, await `window.justif.booted`: controllers for on-demand languages may
-be added later. If a stylesheet failed before Justif started, `booted` may
-wait until the window's `load` event.
+`controllers`, `reconfigure()`, `destroy()`, and a `booted` promise. Most pages
+can ignore `window.justif`. It is provided for integrations that need to
+inspect, control, or safely tear down the drop-in script. Before assuming
+`controllers` is complete, await `window.justif.booted`: controllers for
+on-demand languages may be added later.
 
 There is one controller per language and configuration, so a `--justif-*` change
 can add or remove entries; the array is updated in place. `booted` covers only
-the initial load, and `reconfigure()` returns a promise for later changes. A
+the initial load, and `reconfigure()` returns a promise for later changes.
+
+`window.justif.destroy()` stops the script and restores every paragraph. To
+restore only some, destroy their controllers once `booted` resolves. A
 paragraph you tear down by hand stays torn down.
 
 ```js
@@ -263,7 +267,7 @@ The returned fragments must join back to the input word. Author-provided soft
 hyphens are honored without a callback.
 
 `hyphens: none` suppresses both automatic and soft hyphenation wherever you set
-it — a paragraph, a section, or a single inline element such as `code`. It is the
+it: a paragraph, a section, or a single inline element such as `code`. It is the
 native CSS property, so the browser's own rendering matches.
 
 ## Options
@@ -276,7 +280,7 @@ applications need:
 | --- | --- | --- | --- |
 | `hyphenate` | `hyphens: none` turns it off | none | Splits a lowercase word into hyphenatable fragments |
 | `protrusion` | `--justif-protrusion` | `true` | Optically aligns glyphs at line edges; `false` disables it, or pass a character table to use built-in values plus your overrides |
-| `hangingPunctuation` | `--justif-hanging-punctuation`, `--justif-hanging-characters-start`, `--justif-hanging-characters-end` | `"line-end-only"` | Controls which line edges hang punctuation fully — `"line-end-only"`, `"first-line-and-line-ends"`, `"all-line-edges"`, or `"none"` — and which characters hang there |
+| `hangingPunctuation` | `--justif-hanging-punctuation`, `--justif-hanging-characters-start`, `--justif-hanging-characters-end` | `"line-end-only"` | Controls which line edges hang punctuation fully (`"line-end-only"`, `"first-line-and-line-ends"`, `"all-line-edges"`, or `"none"`) and which characters hang there |
 | `expansion` | `--justif-expansion` | `{ max: 0.02, shrink: 0.02, step: 0.005 }` | Uses a variable font's `wdth` axis to improve line fit; ignored when unavailable |
 | `tracking` | `--justif-tracking` | `{ max: 0.03, shrink: 0.03 }` | Uses small letter-spacing adjustments to improve line fit; `false` disables |
 | `spacing` | `--justif-space-stretch`, `--justif-space-shrink` | `{ stretch: 0.5, shrink: 1/3, pull: 0.7, boundaryShrink: 0 }` | Sets how far word spaces may stretch or shrink |
@@ -289,10 +293,8 @@ applications need:
 
 The default `lastLineMinWidth` follows the traditional “at least a third”
 guideline. Set it to `1` for rectangular paragraphs where the ending can reach
-the full measure without poor spacing. Naturally one-line elements otherwise
-stay in native layout; they become enhanced if a narrower measure makes them
-wrap, and return to native layout when they fit again. CSS
-`text-align: justify-all` is treated like the rectangular `1` mode.
+the full measure without poor spacing. CSS `text-align: justify-all` is treated
+like `1`.
 
 ### Setting options in CSS
 
@@ -313,21 +315,24 @@ blockquote {
 
 Use `none` to switch off a feature and `auto` to set it back to the default;
 `false` and `true` work as well, wherever `none` and `auto` do. Fractions can be
-written either way, so `0.33` and `33%` are the same. Invalid values are ignored
-and the default applies. One value covers both directions for
-`--justif-expansion` and `--justif-tracking`—use the JavaScript API for more
+written either way, so `0.33` and `33%` are the same. Invalid values are
+ignored, as in ordinary CSS. One value covers both directions for
+`--justif-expansion` and `--justif-tracking`; use the JavaScript API for more
 advanced configuration.
 
-Justif automatically watches for changes to your CSS and updates accordingly —
-both these properties and the ordinary ones a paragraph's layout depends on, so a
-theme toggle that switches `hyphens` or the body font re-lays out on its own.
-There are some restrictions. Older browsers (older than Chrome 117, Safari 17.4,
-Firefox 129) won't update automatically. And paragraphs that have their own
-`transition` property but don't declare the property in question will also not be
-updated, since Justif uses transitions internally to track updates. In either case
-you can use `window.justif.reconfigure()` to apply changes manually as needed.
-Changes to `min-width` and `contain` also require `reconfigure()`, because
-browsers do not emit the transition signal Justif uses to observe them.
+Justif automatically watches for changes to your CSS and updates accordingly.
+That covers both these properties and the ordinary ones a paragraph's layout
+depends on, so a theme toggle that switches `hyphens` or the body font re-lays
+out on its own. A few changes are not picked up:
+
+- any change, in older browsers (before Chrome 117, Safari 17.4, Firefox 129);
+- a `--justif-*` change on a paragraph whose own `transition` doesn't include
+  that property;
+- a change that comes with no class, attribute, stylesheet, or size change,
+  such as `:hover`, `prefers-color-scheme`, a CSS animation, or a rule edited
+  from script.
+
+Call `window.justif.reconfigure()` to apply those.
 
 ### Protrusion and hanging punctuation
 
@@ -341,11 +346,11 @@ are merged with a built-in table of values in Justif, so passing `{}` tells
 Justif to only use its built-in table and not dynamically measure characters.
 
 Justif also fully hangs punctuation into the margin at the end of every line by
-default. Set `hangingPunctuation` to `"none"` to disable it, or
-pass `"all-line-edges"` for fully hanging punctuation everywhere. Between those,
-`"first-line-and-line-ends"` is the CSS `hanging-punctuation: first` model: an
-opening quote hangs fully where it starts the paragraph, and later line starts
-set those marks flush.
+default. Set `hangingPunctuation` to `"none"` to disable it, or pass
+`"all-line-edges"` for fully hanging punctuation everywhere. Between those,
+`"first-line-and-line-ends"` is the CSS `hanging-punctuation: first force-end`
+model: an opening quote hangs fully where it starts the paragraph, and later
+line starts set those marks flush.
 
 Pass an object to choose which characters hang at each edge. Each side replaces
 the built-in set, so build from the exported `hangingCharacters` to extend it;
@@ -365,7 +370,7 @@ justify(document.querySelectorAll("p"), {
 In CSS the sets are quoted strings:
 `--justif-hanging-characters-start: "‘’“”([{"`.
 
-Protrustion and hanging are independent. With protrusion off and hanging on,
+Protrusion and hanging are independent. With protrusion off and hanging on,
 letters sit exactly flush while quotes and stops still hang. Switch off both for
 no margin effects at all.
 
@@ -401,7 +406,7 @@ uneven word spacing; lower is better.
 | `adjDemerits` | `10000` | Cost of sharply different spacing on adjacent lines |
 | `doubleHyphenDemerits` | `10000` | Cost of hyphenating two consecutive lines |
 | `finalHyphenDemerits` | `5000` | Cost of hyphenating the line immediately before the final line |
-| `emergencyStretch` | `"auto"` ≈ `3em` | Extra word-space flexibility used only when normal passes fail; `0` disables |
+| `emergencyStretch` | `"auto"` ≈ `3em` | Extra word-space flexibility in pixels, used only when normal passes fail; `0` disables |
 
 ## Supported content
 
@@ -414,39 +419,26 @@ substitutions.
 
 Inline markup such as links, `em`, `strong`, and `code` may wrap across lines.
 Horizontal padding and borders on `code`, `kbd`, badges, and other inline
-elements are included in the layout. When an inline element uses a different
-font family, the spaces beside it do not shrink. An element with
-`white-space: nowrap` never breaks inside. Padding follows
-`box-decoration-break: slice` when an element wraps. A painted inline box
-(a nontransparent background/background image, or a visible outset shadow
-that reaches an inline side) defines the optical margin at its line fragments.
-Transparent shadow reservations, inset shadows, and sharp (zero-blur)
-vertical-only underline shadows keep ordinary glyph protrusion. A blurred
-vertical shadow can reach both horizontal sides and therefore counts as a
-halo. When protrusion is enabled, its side padding and border can hang outside
-the measure when the element opens or closes at a line edge, keeping the text
-inside aligned with the surrounding prose; glyphs do not protrude through an
-unpadded halo at those real outer edges. At an internal
-`box-decoration-break: slice` edge, the element has not actually closed, so
-terminal punctuation and inserted hyphens retain their ordinary character
-protrusion. With
-`protrusion: false`, the entire painted box stays inside the measure. If a
-single unbreakable painted token fits only without its fixed insets, enabled
-tracking may use up to one additional shrink budget (6% total under the
-default) to retain those insets instead of overflowing or inventing a break
-inside code. With tracking disabled—or a token still too wide after that
-bounded fallback—ordinary overfull-line behavior remains.
+elements are included in the layout, and follow `box-decoration-break: slice`
+when an element wraps. An element with `white-space: nowrap` never breaks
+inside. When an inline element uses a different font family, the spaces beside
+it do not shrink.
+
+An inline element with a visible background or shadow sets the optical margin
+itself. Where it opens or closes at a line edge, its padding and border hang
+outside the measure, keeping the text inside aligned with the surrounding
+prose. With `protrusion: false`, the whole box stays inside the measure.
 
 ### Hard line breaks
 
 Inline `<br>` elements are preserved as real breaks. The default behavior is to
-leave the text on the line ending with `<br>` as ragged, though proceeding line
-breaks and spacing may be adjusted to try and meet the configured
-`lastLineMinWidth` value. This behavior is analagous to TeX's `\newline`, with
+leave the text on the line ending with `<br>` as ragged, though preceding line
+breaks and spacing may be adjusted to try to meet the configured
+`lastLineMinWidth` value. This behavior is analogous to TeX's `\newline`, with
 our `lastLineMinWidth` policy layered on top.
 
 If the paragraph element has a `text-align-last` value of `justify`, then Justif
-will attempt to fully justify lines ending with `<br>`. This is analagous to
+will attempt to fully justify lines ending with `<br>`. This is analogous to
 TeX's `\linebreak`.
 
 ### Browser fallback
@@ -455,7 +447,9 @@ Justif leaves a paragraph on native browser layout when it cannot reproduce it
 reliably. This includes:
 
 - mixed LTR and RTL text;
-- vertical writing, Thai, and Lao;
+- vertical writing, and scripts written without spaces between words, such as
+  Thai, Lao, and Khmer;
+- paragraphs set to `display: flex` or `grid`;
 - images, form controls, SVG, or block descendants in the text flow;
 - floats, except a single one as the paragraph's first child;
 - generated content beyond simple, unbroken text on inline descendants, or
@@ -494,14 +488,10 @@ content in a browser. The DOM-free layout engine is available from
 ### iOS Safari text sizing
 
 On iOS Safari, Justif disables automatic text inflation on enhanced
-paragraphs. Font boosting can change after measurement and uses fragment
-heuristics that measurement probes cannot reproduce, invalidating per-line
-spacing after rotation.
-
-The rest of the page keeps its own text-sizing policy. On desktop-layout pages
-that rely on Safari's inflation, enhanced prose may look smaller than
-surrounding unenhanced text. Use responsive font sizing or leave those
-paragraphs out of the justification target.
+paragraphs, because inflation changes the text's size after it has been
+measured. On desktop-layout pages that rely on Safari's inflation, enhanced
+prose may look smaller than the text around it. Use responsive font sizing or
+leave those paragraphs out of the justification target.
 
 ## AI Usage Disclosure
 
