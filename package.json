@@ -183,7 +183,7 @@
     "pdfjs-dist": "^6.5.438",
     "prettier": "3.10.1",
     "terser": "^5.51.4",
-    "tsup": "^8.0.0",
+    "tsup": "^9.0.0",
     "typescript": "^5.5.0",
     "vitest": "^4.1.12"
   },
