@@ -184,7 +184,7 @@
     "prettier": "3.10.1",
     "terser": "^5.51.4",
     "tsup": "^8.0.0",
-    "typescript": "^5.5.0",
+    "typescript": "^7.0.2",
     "vitest": "^4.1.12"
   },
   "unpkg": "./dist/auto.js",
