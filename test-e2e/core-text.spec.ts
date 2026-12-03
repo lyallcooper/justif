@@ -198,9 +198,11 @@ test("a URL breaks at its zero-width spaces exactly where the engine may", async
   let midLineGaps = 0;
   for (const r of results) {
     const where = `width ${r.width}`;
-    // Every boundary either side chose is a space or a zero-width space:
-    // nothing was invented and no character was lost or doubled.
-    expect(rejoin(r.native), where).toBe(PROSE_TEXT);
+    // Every boundary justif chose is a space or a zero-width space: nothing
+    // was invented and no character was lost or doubled. The native side is
+    // held only to its characters, since an engine may break a URL where it
+    // likes (Firefox does after "//").
+    expect(rejoin(r.native).replace(/ /g, ""), where).toBe(PROSE_TEXT.replace(/ /g, ""));
     expect(rejoin(r.justified), where).toBe(PROSE_TEXT);
     nativeBreaks += zeroWidthBreaks(r.native);
     justifiedBreaks += zeroWidthBreaks(r.justified);

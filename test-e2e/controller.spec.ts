@@ -531,7 +531,8 @@ test("the selectionchange listener lives only as long as a controller does", asy
 /**
  * Open a page whose paragraphs carry style attributes in their markup, served
  * with or without a policy that forbids inline styles. Under the policy those
- * attributes are kept as text but never applied.
+ * attributes are never applied. Chromium and WebKit still keep their text;
+ * Firefox discards it as it parses the markup.
  */
 async function openMarkupStylePage(page: Page, strict: boolean): Promise<void> {
   await page.route("**/test-e2e/markup-style.html", (route) =>
@@ -563,7 +564,7 @@ async function openMarkupStylePage(page: Page, strict: boolean): Promise<void> {
 for (const strict of [true, false]) {
   test(`a paragraph's markup style attribute comes back byte for byte (${
     strict ? "strict style-src" : "no policy"
-  })`, async ({ page }) => {
+  })`, async ({ page, browserName }) => {
     await openMarkupStylePage(page, strict);
     const r = await page.evaluate(async () => {
       const byId = (id: string) => document.getElementById(id)!;
@@ -595,7 +596,9 @@ for (const strict of [true, false]) {
     });
     expect(r.enhanced, "test precondition: every paragraph enhanced").toBe(true);
     expect(r.reread, "test precondition: the style change re-read the paragraph").toBe(true);
-    expect(r.markup.attr).toBe("color:  rgb(200, 0, 0) ;font-style:normal");
+    expect(r.markup.attr).toBe(
+      strict && browserName === "firefox" ? "" : "color:  rgb(200, 0, 0) ;font-style:normal",
+    );
     expect(r.markup.color).toBe(strict ? "rgb(0, 0, 0)" : "rgb(200, 0, 0)");
     // Untouched paragraphs get their own text back, and the policy still
     // decides whether it applies.

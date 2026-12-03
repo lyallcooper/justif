@@ -1535,6 +1535,15 @@ test("a failed re-justification is reported, not left unhandled", async ({ page 
     window.addEventListener("unhandledrejection", (event) => {
       throw new Error(`unhandled: ${String(event.reason)}`);
     });
+    // Recorded here because a console event's text does not carry a logged
+    // Error's message in every engine.
+    const logged: string[] = [];
+    (window as unknown as { __loggedErrors: string[] }).__loggedErrors = logged;
+    const error = console.error;
+    console.error = (...args: unknown[]) => {
+      logged.push(args.map((arg) => (arg instanceof Error ? arg.message : String(arg))).join(" "));
+      error(...args);
+    };
     // The next controller fails while attaching its observers, which the
     // library reports through `ready`.
     window.ResizeObserver = class {
@@ -1545,9 +1554,10 @@ test("a failed re-justification is reported, not left unhandled", async ({ page 
   });
   const outcome = Promise.race([
     page
-      .waitForEvent(
-        "console",
-        (message) => message.type() === "error" && message.text().includes("observer unavailable"),
+      .waitForFunction(() =>
+        (window as unknown as { __loggedErrors: string[] }).__loggedErrors.some((message) =>
+          message.includes("observer unavailable"),
+        ),
       )
       .then(() => "logged"),
     page.waitForEvent("pageerror").then((error) => error.message),

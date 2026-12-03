@@ -455,9 +455,14 @@ test("a paragraph that is its own scroll container is set inside its gutter", as
 }) => {
   // Playwright hides Chromium's scrollbars by default, so this test brings
   // its own browser without that switch. WebKit takes space for any scrollbar
-  // styled through ::-webkit-scrollbar.
+  // styled through ::-webkit-scrollbar. Firefox is asked for classic
+  // scrollbars in place of overlay ones, which take no space.
   const browser = await playwright[browserName].launch({
     ignoreDefaultArgs: ["--hide-scrollbars"],
+    firefoxUserPrefs: {
+      "ui.useOverlayScrollbars": 0,
+      "widget.gtk.overlay-scrollbars.enabled": false,
+    },
   });
   try {
     const page = await browser.newPage({ baseURL });
@@ -486,6 +491,10 @@ test("a paragraph that is its own scroll container is set inside its gutter", as
       }),
     );
     // The scrollbar has to actually take space, or this proves nothing.
+    test.skip(
+      browserName === "firefox" && gutters[0] === 0,
+      "this Firefox draws overlay scrollbars whatever it is asked for",
+    );
     expect(gutters[0]).toBeGreaterThan(0);
     for (const [name, verdict] of Object.entries(result)) expectFlush(name, verdict);
     // An RTL line starts at the right; it is flush at the left end too.

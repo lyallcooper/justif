@@ -471,9 +471,11 @@ test("dragging a selection carries the cleaned text and leaves other drags alone
     const sel = getSelection()!;
     sel.removeAllRanges();
     sel.addRange(range);
-    // What the engine puts in the drag data store before dragstart: the
-    // selection's text, layout characters included.
-    const raw = sel.toString();
+    // What a drag data store holds before dragstart: the selection's text,
+    // layout characters included. Read from the DOM, not sel.toString():
+    // Firefox's toString folds NBSP to a space, which would make the guard
+    // below vacuous there.
+    const raw = range.cloneContents().textContent ?? "";
     const drag = (types: Record<string, string>) => {
       const data = new DataTransfer();
       for (const [type, value] of Object.entries(types)) data.setData(type, value);

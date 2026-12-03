@@ -11,10 +11,17 @@ import { openFixture, waitForQuiescence } from "./helpers/fixture.js";
  * change with no event at all: a `FontFace` descriptor edited in place (its
  * `unicode-range`, its `family`), or an engine picking a different system
  * fallback for a script the first-listed face lacks. Most of these tests make
- * such a change on purpose, with a descriptor edit that both engines honour
- * silently, and then do what a page does next; the last lets a full-page
+ * such a change on purpose, with a descriptor edit that Chromium and WebKit
+ * honour silently, and then do what a page does next; the last lets a full-page
  * screenshot make one, as it does in Chromium.
  */
+
+// Firefox goes on drawing a FontFace as it was loaded after its descriptors
+// are edited in place, so there is no silent change for these tests to make.
+test.skip(
+  ({ browserName }) => browserName === "firefox",
+  "an in-place FontFace descriptor edit changes nothing Firefox draws",
+);
 
 test.beforeEach(async ({ page }) => {
   await openFixture(page);
