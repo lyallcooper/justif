@@ -185,7 +185,7 @@
     "terser": "^5.51.4",
     "tsup": "^8.0.0",
     "typescript": "^5.5.0",
-    "vitest": "^4.1.12"
+    "vitest": "^5.1.2"
   },
   "unpkg": "./dist/auto.js",
   "jsdelivr": "./dist/auto.js"
