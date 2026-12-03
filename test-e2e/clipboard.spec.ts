@@ -471,11 +471,13 @@ test("dragging a selection carries the cleaned text and leaves other drags alone
     const sel = getSelection()!;
     sel.removeAllRanges();
     sel.addRange(range);
-    // What a drag data store holds before dragstart: the selection's text,
-    // layout characters included. Read from the DOM, not sel.toString():
-    // Firefox's toString folds NBSP to a space, which would make the guard
-    // below vacuous there.
-    const raw = range.cloneContents().textContent ?? "";
+    // What the engine puts in the drag data store before dragstart: the
+    // selection's text.
+    const raw = sel.toString();
+    // The layout characters that text stands for. DOM truth, not
+    // sel.toString(): Firefox's toString folds NBSP to a space, which would
+    // make the guard below vacuous there.
+    const rendered = range.cloneContents().textContent ?? "";
     const drag = (types: Record<string, string>) => {
       const data = new DataTransfer();
       for (const [type, value] of Object.entries(types)) data.setData(type, value);
@@ -491,9 +493,9 @@ test("dragging a selection carries the cleaned text and leaves other drags alone
     const url = "https://example.com/";
     const link = drag({ "text/uri-list": url, "text/plain": url });
     sel.removeAllRanges();
-    return { raw, selection, link };
+    return { rendered, selection, link };
   });
-  expect(r.raw).toMatch(/[ ⁠]/);
+  expect(r.rendered).toMatch(/[ ⁠]/);
   expect(r.selection.prevented).toBe(false);
   expect(r.selection.plain).not.toMatch(/[ ⁠]/);
   expect(r.selection.plain.replace(/\s+/g, " ")).toContain("princess's golden ball");
